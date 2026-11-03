@@ -44,7 +44,7 @@ ON CONFLICT (slug) DO NOTHING;
 -- 5. Competitions
 INSERT INTO competitions (
   id, title, title_norm, description, url, canonical_url, url_hash,
-  end_date, category, category_id, competition_type_id, entry_frequency,
+  end_date, category_id, competition_type_id, entry_frequency,
   prize_value, prize_description, entry_question, entry_answer, status, source, published_at
 )
 SELECT
@@ -56,7 +56,6 @@ SELECT
   canonicalize_url(v.url),
   url_sha256(v.url),
   current_date + v.offset_days,
-  v.category,
   (SELECT id FROM prize_categories WHERE slug = v.category),
   (SELECT id FROM competition_types WHERE slug = v.comp_type),
   v.frequency,

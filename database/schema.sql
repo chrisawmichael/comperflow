@@ -71,7 +71,6 @@ CREATE TABLE IF NOT EXISTS competitions (
   url_hash char(64) NOT NULL UNIQUE,
   end_date date,
   category_id uuid REFERENCES prize_categories (id) ON DELETE SET NULL,
-  category text NOT NULL DEFAULT 'other',
   competition_type_id uuid REFERENCES competition_types (id) ON DELETE SET NULL,
   entry_frequency text
     CHECK (entry_frequency IS NULL OR entry_frequency IN ('one-off', 'daily', 'weekly', 'monthly', 'instant')),
@@ -86,6 +85,12 @@ CREATE TABLE IF NOT EXISTS competitions (
   updated_at timestamptz NOT NULL DEFAULT now(),
   published_at timestamptz
 );
+
+-- The slug lives only on prize_categories. The old duplicated text column let
+-- the two disagree after a review or a category delete, so it is dropped here
+-- and every reader now derives the slug from the foreign key.
+DROP VIEW IF EXISTS v_live_competitions;
+ALTER TABLE competitions DROP COLUMN IF EXISTS category;
 
 CREATE INDEX IF NOT EXISTS competitions_status_end_date_idx
   ON competitions (status, end_date);
@@ -183,7 +188,7 @@ CREATE OR REPLACE VIEW v_live_competitions AS
 SELECT
   c.id,
   c.title,
-  c.category,
+  cat.slug AS category,
   cat.name AS category_name,
   ct.slug AS type_slug,
   ct.name AS type_name,

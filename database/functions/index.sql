@@ -181,9 +181,9 @@ AS $$
     'url', c.url,
     'canonicalUrl', c.canonical_url,
     'endDate', to_char(c.end_date, 'YYYY-MM-DD'),
-    'category', c.category,
+    'category', coalesce((SELECT cat.slug FROM prize_categories cat WHERE cat.id = c.category_id), 'other'),
     'categoryId', c.category_id,
-    'categoryName', coalesce((SELECT cat.name FROM prize_categories cat WHERE cat.id = c.category_id), c.category),
+    'categoryName', coalesce((SELECT cat.name FROM prize_categories cat WHERE cat.id = c.category_id), 'Other'),
     'competitionTypeId', c.competition_type_id,
     'competitionType', (SELECT ct.slug FROM competition_types ct WHERE ct.id = c.competition_type_id),
     'competitionTypeName', (SELECT ct.name FROM competition_types ct WHERE ct.id = c.competition_type_id),
@@ -262,6 +262,9 @@ BEGIN
   END IF;
 
   SELECT id INTO v_category_id FROM prize_categories WHERE slug = v_category LIMIT 1;
+  IF v_category_id IS NULL THEN
+    SELECT id INTO v_category_id FROM prize_categories WHERE slug = 'other' LIMIT 1;
+  END IF;
   IF v_comp_type IS NOT NULL THEN
     SELECT id INTO v_comp_type_id FROM competition_types WHERE slug = v_comp_type LIMIT 1;
   END IF;
@@ -338,14 +341,14 @@ BEGIN
 
   INSERT INTO competitions (
     title, title_norm, description, url, canonical_url, url_hash,
-    end_date, category, category_id, competition_type_id, entry_frequency,
+    end_date, category_id, competition_type_id, entry_frequency,
     prize_value, prize_description, entry_question, entry_answer, embedding,
     status, source
   )
   VALUES (
     v_title, competition_title_key(v_title),
     coalesce(draft ->> 'description', ''), v_url, v_canonical, v_hash,
-    v_end_date, v_category, v_category_id, v_comp_type_id, v_frequency, v_prize,
+    v_end_date, v_category_id, v_comp_type_id, v_frequency, v_prize,
     nullif(draft ->> 'prizeDescription', ''),
     nullif(draft ->> 'entryQuestion', ''),
     nullif(draft ->> 'entryAnswer', ''),
@@ -399,13 +402,14 @@ BEGIN
     WHERE c.status = 'live'
   ),
   searched AS (
-    SELECT l.*
+    SELECT l.*, coalesce(cat.slug, 'other') AS category_slug
     FROM live l
     LEFT JOIN competition_types ct ON ct.id = l.competition_type_id
+    LEFT JOIN prize_categories cat ON cat.id = l.category_id
     WHERE (v_search = ''
            OR l.title ILIKE '%' || v_search || '%'
            OR l.description ILIKE '%' || v_search || '%')
-      AND (v_category = 'all' OR l.category = v_category)
+      AND (v_category = 'all' OR cat.slug = v_category)
       AND (v_type = 'all' OR ct.slug = v_type)
       AND (v_include_ended OR l.end_date IS NULL OR l.end_date >= current_date)
   ),
@@ -436,7 +440,7 @@ BEGIN
     SELECT * FROM ordered WHERE rn > v_offset AND rn <= v_offset + v_limit
   ),
   facets AS (
-    SELECT category, count(*) AS count FROM searched GROUP BY category
+    SELECT category_slug AS category, count(*) AS count FROM searched GROUP BY category_slug
   )
   SELECT jsonb_build_object(
     'items', coalesce((
@@ -710,6 +714,9 @@ BEGIN
 
   IF overrides ? 'category' THEN
     SELECT id INTO v_category_id FROM prize_categories WHERE slug = overrides ->> 'category' LIMIT 1;
+    IF v_category_id IS NULL THEN
+      RAISE EXCEPTION 'Unknown category: %', overrides ->> 'category' USING ERRCODE = '22023';
+    END IF;
   END IF;
 
   IF overrides ? 'competitionType' THEN
@@ -740,7 +747,6 @@ BEGIN
       canonical_url = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN canonicalize_url(v_url) ELSE canonical_url END,
       url_hash = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN url_sha256(v_url) ELSE url_hash END,
       end_date = CASE WHEN overrides ? 'endDate' THEN v_end_date ELSE end_date END,
-      category = CASE WHEN overrides ? 'category' THEN coalesce(overrides ->> 'category', category) ELSE category END,
       category_id = CASE WHEN v_category_id IS NOT NULL THEN v_category_id ELSE category_id END,
       competition_type_id = CASE WHEN v_comp_type_id IS NOT NULL THEN v_comp_type_id ELSE competition_type_id END,
       entry_frequency = CASE WHEN overrides ? 'entryFrequency'

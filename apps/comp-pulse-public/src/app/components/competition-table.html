@@ -1,0 +1,56 @@
+<div class="table-wrap">
+  <table class="grid" data-testid="competition-table">
+    <caption class="visually-hidden">Live UK competitions, with end dates, prizes and tracking state</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="col-main">Competition</th>
+        <th scope="col">Category</th>
+        <th scope="col">Closing</th>
+        <th scope="col" class="col-prize">Prize</th>
+        <th scope="col" class="col-track">Tracking</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.competition.id) {
+        <tr data-testid="competition-row" [attr.data-competition-id]="row.competition.id">
+          <td class="cell-main">
+            <a
+              class="title"
+              [href]="row.competition.url"
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              [attr.data-testid]="'competition-title-' + row.competition.id"
+              >{{ row.competition.title }}</a
+            >
+            <div class="sub">
+              <span class="promoter">{{ row.competition.promoter }}</span>
+              @if (row.competition.channelCount > 1) {
+                <span class="routes" [attr.data-testid]="'channel-count-' + row.competition.id">
+                  {{ row.competition.channelCount }} entry routes
+                </span>
+              }
+              @if (row.competition.entryFrequency) {
+                <span class="frequency">{{ row.competition.entryFrequency }} entry</span>
+              }
+            </div>
+          </td>
+          <td>
+            <span class="category" [attr.data-category]="row.competition.category">{{ row.category }}</span>
+          </td>
+          <td class="cell-date">
+            <span class="date tabular">{{ row.endDate }}</span>
+            <span class="pill" [class.pill--soon]="row.soon" [class.pill--closed]="row.closed">{{ row.endLabel }}</span>
+          </td>
+          <td class="cell-prize tabular">{{ row.prize }}</td>
+          <td class="cell-track">
+            <cp-tracking-toggle
+              [competitionId]="row.competition.id"
+              [state]="row.competition.trackingState"
+              (toggled)="requestTracking(row.competition.id)"
+            />
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

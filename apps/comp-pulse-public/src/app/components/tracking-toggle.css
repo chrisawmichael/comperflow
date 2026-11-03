@@ -1,0 +1,56 @@
+:host {
+  display: inline-flex;
+}
+
+.toggle {
+  --state-color: var(--neutral);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 7.6rem;
+  padding: 0.34rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--state-color);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.toggle:hover {
+  background: var(--surface-3);
+  border-color: var(--state-color);
+}
+
+.toggle:active {
+  transform: scale(0.97);
+}
+
+.toggle[data-state='entered'] {
+  --state-color: var(--entered);
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.toggle[data-state='ignored'] {
+  --state-color: var(--ignored);
+  background: rgba(248, 113, 113, 0.1);
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+.toggle__icon {
+  display: grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+.toggle__label {
+  white-space: nowrap;
+}

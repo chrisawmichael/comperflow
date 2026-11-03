@@ -1,0 +1,85 @@
+<section class="toolbar" aria-label="Filter competitions">
+  <div class="toolbar__row">
+    <label class="search">
+      <span class="visually-hidden">Search competitions</span>
+      <span class="search__icon" aria-hidden="true">⌕</span>
+      <input
+        type="search"
+        placeholder="Search competitions, promoters or prizes…"
+        autocomplete="off"
+        data-testid="search-input"
+        [value]="store.search()"
+        (input)="setSearch($event)"
+      />
+    </label>
+
+    <div class="control">
+      <label class="visually-hidden" for="category-select">Category</label>
+      <select id="category-select" data-testid="category-select" [value]="store.category()" (change)="setCategory($event)">
+        <option value="all">All categories</option>
+        @for (category of categories; track category.value) {
+          <option [value]="category.value">{{ category.label }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="control">
+      <label class="visually-hidden" for="sort-select">Sort by</label>
+      <select id="sort-select" data-testid="sort-select" [value]="store.sort()" (change)="setSort($event)">
+        @for (sort of sorts; track sort.value) {
+          <option [value]="sort.value">{{ sort.label }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="view-switch" role="group" aria-label="Layout">
+      <button
+        type="button"
+        data-testid="view-table"
+        [attr.aria-pressed]="store.viewMode() === 'table'"
+        [class.is-active]="store.viewMode() === 'table'"
+        (click)="setView('table')"
+      >
+        <span aria-hidden="true">▤</span> Table
+      </button>
+      <button
+        type="button"
+        data-testid="view-tiles"
+        [attr.aria-pressed]="store.viewMode() === 'tiles'"
+        [class.is-active]="store.viewMode() === 'tiles'"
+        (click)="setView('tiles')"
+      >
+        <span aria-hidden="true">▦</span> Tiles
+      </button>
+    </div>
+  </div>
+
+  <div class="toolbar__row toolbar__row--secondary">
+    <div class="tabs" role="group" aria-label="Tracking state">
+      @for (tab of tabs(); track tab.value) {
+        <button
+          type="button"
+          class="tab"
+          [attr.data-testid]="'filter-' + tab.value"
+          [attr.aria-pressed]="store.trackingFilter() === tab.value"
+          [class.is-active]="store.trackingFilter() === tab.value"
+          (click)="setTracking(tab.value)"
+        >
+          {{ tab.label }}
+          <span class="tab__count tabular">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+
+    <div class="toolbar__meta">
+      <span class="result-count" data-testid="result-count">
+        {{ store.competitions().length }} of {{ store.counts().all }} listings
+      </span>
+      @if (store.activeFilterCount() > 0) {
+        <button type="button" class="clear" data-testid="clear-filters" (click)="store.clearFilters()">
+          Clear filters
+        </button>
+      }
+    </div>
+  </div>
+</section>

@@ -1,0 +1,153 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": {
+    "packageManager": "npm",
+    "analytics": false
+  },
+  "newProjectRoot": "apps",
+  "projects": {
+    "comp-pulse-public": {
+      "projectType": "application",
+      "schematics": {},
+      "root": "apps/comp-pulse-public",
+      "sourceRoot": "apps/comp-pulse-public/src",
+      "prefix": "cp",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "apps/comp-pulse-public/src/main.ts",
+            "tsConfig": "apps/comp-pulse-public/tsconfig.app.json",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "apps/comp-pulse-public/public"
+              }
+            ],
+            "styles": ["apps/comp-pulse-public/src/styles.css"],
+            "outputPath": "dist/comp-pulse-public"
+          },
+          "configurations": {
+            "production": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "500kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "8kB",
+                  "maximumError": "16kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "port": 4200,
+            "proxyConfig": "apps/comp-pulse-public/proxy.conf.json"
+          },
+          "configurations": {
+            "production": {
+              "buildTarget": "comp-pulse-public:build:production"
+            },
+            "development": {
+              "buildTarget": "comp-pulse-public:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "buildTarget": "comp-pulse-public:build:development",
+            "tsConfig": "apps/comp-pulse-public/tsconfig.spec.json",
+            "runner": "vitest"
+          }
+        }
+      }
+    },
+    "comp-pulse-backoffice": {
+      "projectType": "application",
+      "schematics": {},
+      "root": "apps/comp-pulse-backoffice",
+      "sourceRoot": "apps/comp-pulse-backoffice/src",
+      "prefix": "cp",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "apps/comp-pulse-backoffice/src/main.ts",
+            "tsConfig": "apps/comp-pulse-backoffice/tsconfig.app.json",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "apps/comp-pulse-backoffice/public"
+              }
+            ],
+            "styles": ["apps/comp-pulse-backoffice/src/styles.css"],
+            "outputPath": "dist/comp-pulse-backoffice"
+          },
+          "configurations": {
+            "production": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "500kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "8kB",
+                  "maximumError": "16kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "port": 4300,
+            "proxyConfig": "apps/comp-pulse-backoffice/proxy.conf.json"
+          },
+          "configurations": {
+            "production": {
+              "buildTarget": "comp-pulse-backoffice:build:production"
+            },
+            "development": {
+              "buildTarget": "comp-pulse-backoffice:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "buildTarget": "comp-pulse-backoffice:build:development",
+            "tsConfig": "apps/comp-pulse-backoffice/tsconfig.spec.json",
+            "runner": "vitest"
+          }
+        }
+      }
+    }
+  }
+}

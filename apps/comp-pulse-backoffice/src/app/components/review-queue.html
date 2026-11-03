@@ -1,0 +1,81 @@
+<aside class="queue" aria-label="Review queue">
+  <div class="queue__head">
+    <h2>
+      Queue
+      <span class="count tabular" data-testid="queue-count">{{ store.visibleQueue().length }}</span>
+    </h2>
+    <button type="button" class="refresh" data-testid="queue-refresh" [disabled]="store.loading()" (click)="store.refresh()">
+      {{ store.loading() ? 'Loading…' : 'Reload' }}
+    </button>
+  </div>
+
+  <div class="tabs" role="group" aria-label="Queue status">
+    @for (filter of filters; track filter.value) {
+      <button
+        type="button"
+        class="tab"
+        [attr.data-testid]="'queue-filter-' + filter.value"
+        [attr.aria-pressed]="store.queueFilter() === filter.value"
+        [class.is-active]="store.queueFilter() === filter.value"
+        (click)="setFilter(filter.value)"
+      >
+        {{ filter.label }}
+      </button>
+    }
+  </div>
+
+  <label class="search">
+    <span class="visually-hidden">Filter loaded queue</span>
+    <input
+      type="search"
+      placeholder="Filter this queue…"
+      autocomplete="off"
+      data-testid="queue-search"
+      [value]="store.search()"
+      (input)="setSearch($event)"
+    />
+  </label>
+
+  @if (store.loading() && store.queue().length === 0) {
+    <div class="loading" data-testid="queue-loading">
+      @for (row of [1, 2, 3, 4]; track row) {
+        <div class="loading__row"></div>
+      }
+    </div>
+  } @else if (store.visibleQueue().length === 0) {
+    <div class="empty" data-testid="queue-empty">
+      <p>Nothing in this state.</p>
+      <p class="empty__hint">Run the ingestion agent or switch tabs.</p>
+    </div>
+  } @else {
+    <ul class="items">
+      @for (item of store.visibleQueue(); track item.id) {
+        <li>
+          <button
+            type="button"
+            class="item"
+            [class.is-selected]="store.selectedId() === item.id"
+            [attr.data-testid]="'queue-item-' + item.id"
+            [attr.aria-pressed]="store.selectedId() === item.id"
+            (click)="store.select(item.id)"
+          >
+            <span class="item__title">{{ item.title }}</span>
+            <span class="item__meta">
+              <span class="item__promoter">{{ item.promoter }}</span>
+              <span class="dot" aria-hidden="true">·</span>
+              <span>{{ item.category }}</span>
+            </span>
+            <span class="item__meta">
+              <span class="tabular">{{ formatDate(item.endDate) }}</span>
+              <span class="dot" aria-hidden="true">·</span>
+              <span class="item__prize tabular">{{ formatPrize(item.prizeValue) }}</span>
+            </span>
+            @if (item.channelCount > 1) {
+              <span class="merged">{{ item.channelCount }} entry routes merged</span>
+            }
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</aside>

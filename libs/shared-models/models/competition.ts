@@ -1,0 +1,90 @@
+import type { TrackingState } from './tracking';
+
+/**
+ * Competition domain model — the single source of truth shared by the public
+ * directory, the backoffice review panel and the local ingestion workers.
+ *
+ * Status is intentionally lower-case in TypeScript so it maps 1:1 onto the
+ * PostgreSQL `competition_status` enum without a translation layer.
+ */
+export type CompetitionStatus = 'pending' | 'live' | 'rejected' | 'archived';
+
+export const COMPETITION_STATUSES = ['pending', 'live', 'rejected', 'archived'] as const;
+
+export type CompetitionCategory =
+  | 'cash'
+  | 'cars'
+  | 'holidays'
+  | 'tech'
+  | 'gaming'
+  | 'food-drink'
+  | 'vouchers'
+  | 'tickets'
+  | 'home-garden'
+  | 'family'
+  | 'other';
+
+export interface CategoryOption {
+  readonly value: CompetitionCategory;
+  readonly label: string;
+}
+
+export const COMPETITION_CATEGORIES: readonly CategoryOption[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'cars', label: 'Cars' },
+  { value: 'holidays', label: 'Holidays' },
+  { value: 'tech', label: 'Tech' },
+  { value: 'gaming', label: 'Gaming' },
+  { value: 'food-drink', label: 'Food & Drink' },
+  { value: 'vouchers', label: 'Vouchers' },
+  { value: 'tickets', label: 'Tickets' },
+  { value: 'home-garden', label: 'Home & Garden' },
+  { value: 'family', label: 'Family' },
+  { value: 'other', label: 'Other' },
+] as const;
+
+export type EntryFrequency = 'one-off' | 'daily' | 'weekly' | 'monthly' | 'instant';
+
+export interface CompetitionChannel {
+  readonly id: string;
+  readonly url: string;
+  readonly canonicalUrl: string;
+  readonly source: string;
+  readonly discoveredAt: string;
+}
+
+export interface Competition {
+  readonly id: string;
+  readonly title: string;
+  readonly promoter: string;
+  readonly description: string;
+  /** The canonical public entry URL (tracking parameters stripped). */
+  readonly url: string;
+  readonly canonicalUrl: string;
+  /** ISO-8601 calendar date (`YYYY-MM-DD`). Null when the closing date is unknown. */
+  readonly endDate: string | null;
+  readonly category: CompetitionCategory;
+  readonly entryFrequency: EntryFrequency | null;
+  readonly prizeValue: number | null;
+  readonly prizeDescription: string | null;
+  readonly entryQuestion: string | null;
+  readonly entryAnswer: string | null;
+  readonly status: CompetitionStatus;
+  readonly trackingState: TrackingState;
+  readonly channelCount: number;
+  readonly channels?: readonly CompetitionChannel[];
+  readonly firstSeenAt: string;
+  readonly updatedAt: string;
+  readonly publishedAt: string | null;
+}
+
+/** A competition with no user-specific tracking data — used by the backoffice. */
+export type CompetitionRecord = Omit<Competition, 'trackingState' | 'channels'>;
+
+export function isCompetitionCategory(value: string): value is CompetitionCategory {
+  return COMPETITION_CATEGORIES.some((option) => option.value === value);
+}
+
+export function categoryLabel(category: string): string {
+  return COMPETITION_CATEGORIES.find((option) => option.value === category)?.label ?? 'Other';
+}

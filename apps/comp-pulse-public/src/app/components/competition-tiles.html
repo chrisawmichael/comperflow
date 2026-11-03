@@ -1,0 +1,44 @@
+<ul class="tiles" data-testid="competition-tiles">
+  @for (card of cards(); track card.competition.id) {
+    <li class="tile" data-testid="competition-tile" [attr.data-competition-id]="card.competition.id">
+      <div class="tile__top">
+        <span class="category">{{ card.category }}</span>
+        @if (card.competition.channelCount > 1) {
+          <span class="routes">{{ card.competition.channelCount }} entry routes</span>
+        }
+      </div>
+
+      <a
+        class="tile__title"
+        [href]="card.competition.url"
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        [attr.data-testid]="'competition-title-' + card.competition.id"
+        >{{ card.competition.title }}</a
+      >
+
+      <p class="tile__promoter">{{ card.competition.promoter }}</p>
+      <p class="tile__description">{{ card.competition.description }}</p>
+
+      <dl class="tile__meta">
+        <div>
+          <dt>Prize</dt>
+          <dd class="prize tabular">{{ card.prize }}</dd>
+        </div>
+        <div>
+          <dt>Closing</dt>
+          <dd class="tabular">{{ card.endDate }}</dd>
+        </div>
+      </dl>
+
+      <div class="tile__footer">
+        <span class="pill" [class.pill--soon]="card.soon" [class.pill--closed]="card.closed">{{ card.endLabel }}</span>
+        <cp-tracking-toggle
+          [competitionId]="card.competition.id"
+          [state]="card.competition.trackingState"
+          (toggled)="requestTracking(card.competition.id)"
+        />
+      </div>
+    </li>
+  }
+</ul>

@@ -1,0 +1,510 @@
+/**
+ * Integration tests against the real pgvector container.
+ * Run with `npm run db:test` (alias: `npm run test:db`).
+ *
+ * A dedicated `comp_pulse_test` database is used so the demo data stays clean.
+ */
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { Client } from 'pg';
+import { canonicalizeUrl } from '../../libs/ingest-core/canonicalize';
+import { URL_FIXTURES } from '../../libs/ingest-core/specs/url-fixtures';
+import type {
+  Competition,
+  DashboardStats,
+  DedupEvent,
+  ExtractedCompetitionDraft,
+  IngestCompetitionResponse,
+  ListCompetitionsResponse,
+  ReviewQueueResponse,
+  SetTrackingResponse,
+} from '../../libs/shared-models';
+
+const TEST_DATABASE_URL =
+  process.env['TEST_DATABASE_URL'] ?? 'postgres://comp_pulse:comp_pulse@localhost:5432/comp_pulse_test';
+
+const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
+const SEEDED_GAMING_ID = '20000000-0000-4000-8000-000000000004';
+
+let db: Client;
+
+async function call<T>(fn: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const result = await db.query<{ result: T }>(`SELECT ${fn}($1::jsonb) AS result`, [JSON.stringify(payload)]);
+  return result.rows[0].result;
+}
+
+async function cleanup(): Promise<void> {
+  await db.query("DELETE FROM dedup_events WHERE source_id LIKE 'dbtest%'");
+  await db.query("DELETE FROM competitions WHERE source LIKE 'dbtest%'");
+  await db.query("DELETE FROM promoters WHERE name_norm LIKE 'dbtest%'");
+  await db.query("DELETE FROM users WHERE email LIKE 'dbtest%'");
+
+  // Restore the demo user's tracking so tests are order-independent.
+  await db.query(
+    `INSERT INTO competition_tracking (user_id, competition_id, state) VALUES
+       ($1, '20000000-0000-4000-8000-000000000004', 'entered'),
+       ($1, '20000000-0000-4000-8000-000000000005', 'ignored'),
+       ($1, '20000000-0000-4000-8000-000000000007', 'entered')
+     ON CONFLICT (user_id, competition_id) DO UPDATE SET state = EXCLUDED.state`,
+    [DEMO_USER_ID],
+  );
+}
+
+function embedding(activeIndex: number): number[] {
+  const vector = new Array<number>(768).fill(0);
+  vector[activeIndex] = 1;
+  return vector;
+}
+
+function draft(overrides: Partial<ExtractedCompetitionDraft> = {}): ExtractedCompetitionDraft {
+  return {
+    title: 'DBTest win a luxury spa weekend',
+    promoter: 'DBTest Promoter',
+    description: 'A test listing created by the database integration suite.',
+    url: `https://dbtest.example.com/${randomUUID()}`,
+    endDate: null,
+    category: 'holidays',
+    entryFrequency: 'one-off',
+    prizeValue: 500,
+    prizeDescription: 'A spa weekend for two',
+    entryQuestion: null,
+    entryAnswer: null,
+    ...overrides,
+  };
+}
+
+before(async () => {
+  db = new Client({ connectionString: TEST_DATABASE_URL });
+  await db.connect();
+});
+
+beforeEach(async () => {
+  await cleanup();
+});
+
+after(async () => {
+  await cleanup();
+  await db.end();
+});
+
+describe('canonicalize_url (SQL) matches the TypeScript implementation', () => {
+  it('produces identical canonical URLs for every shared fixture', async () => {
+    for (const fixture of URL_FIXTURES) {
+      const result = await db.query<{ canonical: string }>('SELECT canonicalize_url($1) AS canonical', [
+        fixture.input,
+      ]);
+      assert.equal(result.rows[0].canonical, fixture.canonical, `SQL canonicalization of ${fixture.input}`);
+      assert.equal(result.rows[0].canonical, canonicalizeUrl(fixture.input), `TS canonicalization of ${fixture.input}`);
+    }
+  });
+
+  it('computes the same SHA-256 hash as Node', async () => {
+    const url = 'https://www.DBTest.example.com/win/?utm_source=x&fbclid=y';
+    const expected = createHash('sha256').update(canonicalizeUrl(url), 'utf8').digest('hex');
+    const result = await db.query<{ hash: string }>('SELECT url_sha256($1) AS hash', [url]);
+    assert.equal(result.rows[0].hash, expected);
+  });
+
+  it('rejects unsupported protocols', async () => {
+    await assert.rejects(db.query("SELECT canonicalize_url('ftp://example.com/x')"), /Unsupported URL protocol/);
+  });
+});
+
+describe('api_ingest_competition — dedup funnel', () => {
+  it('inserts a new listing as PENDING', async () => {
+    const input = draft();
+    const result = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-1',
+      draft: input,
+    });
+
+    assert.equal(result.decision, 'inserted');
+    assert.equal(result.tier, null);
+    assert.equal(result.channelAppended, false);
+    assert.ok(result.competition);
+    assert.equal(result.competition.status, 'pending');
+    assert.equal(result.competition.trackingState, 'neutral');
+    assert.equal(result.competition.channelCount, 1);
+  });
+
+  it('Tier 1: collapses tracking-parameter variants onto one record', async () => {
+    const first = draft({
+      url: 'https://dbtest.example.com/tier-one?utm_source=newsletter',
+      promoter: 'DBTest Tier One',
+    });
+    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t1-a',
+      draft: first,
+    });
+
+    const variant = draft({
+      url: 'https://www.dbtest.example.com/tier-one/?fbclid=abcdef&utm_campaign=spring',
+      promoter: 'DBTest Tier One',
+    });
+    const duplicate = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t1-b',
+      draft: variant,
+    });
+
+    assert.equal(duplicate.competitionId, inserted.competitionId);
+    assert.equal(duplicate.decision, 'duplicate');
+    assert.equal(duplicate.tier, 1);
+    // A pure tracking variant shares the same canonical channel, so no duplicate
+    // channel row is created — the raw variant is kept in the audit trail instead.
+    assert.equal(duplicate.channelAppended, false);
+
+    const counts = await db.query<{ competitions: string; channels: string; events: string }>(
+      `SELECT
+         (SELECT count(*) FROM competitions WHERE canonical_url = canonicalize_url($1)) AS competitions,
+         (SELECT count(*) FROM competition_channels WHERE competition_id = $2) AS channels,
+         (SELECT count(*) FROM dedup_events WHERE competition_id = $2) AS events`,
+      [first.url, inserted.competitionId],
+    );
+    assert.equal(counts.rows[0].competitions, '1');
+    assert.equal(counts.rows[0].channels, '1');
+    assert.equal(counts.rows[0].events, '2');
+  });
+
+  it('Tier 2: merges the same promoter and end date across different URLs', async () => {
+    const endDate = '2031-06-30';
+    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2-a',
+      draft: draft({ promoter: 'DBTest Tier Two', endDate, url: 'https://dbtest.example.com/tier-two-a' }),
+    });
+
+    const merged = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2-b',
+      draft: draft({
+        promoter: 'DBTest Tier Two Ltd',
+        endDate,
+        title: 'A differently worded duplicate',
+        url: 'https://dbtest.example.com/tier-two-b',
+      }),
+    });
+
+    assert.equal(merged.competitionId, inserted.competitionId);
+    assert.equal(merged.decision, 'merged');
+    assert.equal(merged.tier, 2);
+    assert.equal(merged.channelAppended, true);
+  });
+
+  it('Tier 3: clusters semantically similar listings at 85% cosine similarity', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t3-a',
+      draft: draft({
+        promoter: 'DBTest Semantic',
+        title: 'Win a luxury spa weekend',
+        url: 'https://dbtest.example.com/semantic-a',
+      }),
+      embedding: embedding(0),
+    });
+
+    const nearDuplicate = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t3-b',
+      draft: draft({
+        promoter: 'DBTest Semantic',
+        title: 'Luxury spa weekend for two',
+        url: 'https://dbtest.example.com/semantic-b',
+      }),
+      embedding: embedding(0),
+    });
+
+    assert.equal(nearDuplicate.decision, 'merged');
+    assert.equal(nearDuplicate.tier, 3);
+    assert.equal(nearDuplicate.competitionId, first.competitionId);
+    assert.ok((nearDuplicate.similarity ?? 0) >= 0.85);
+
+    const distinct = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t3-c',
+      draft: draft({
+        promoter: 'DBTest Semantic',
+        title: 'A completely unrelated caravan competition',
+        url: 'https://dbtest.example.com/semantic-c',
+      }),
+      embedding: embedding(1),
+    });
+    assert.equal(distinct.decision, 'inserted');
+    assert.equal(distinct.tier, null);
+  });
+
+  it('rejects embeddings of the wrong dimension', async () => {
+    await assert.rejects(
+      call('api_ingest_competition', {
+        source: 'dbtest',
+        draft: draft(),
+        embedding: [1, 0, 0],
+      }),
+      /768 dimensions/,
+    );
+  });
+});
+
+describe('api_set_tracking — tri-state lifecycle', () => {
+  it('entered → ignored → neutral removes the row completely', async () => {
+    await call<SetTrackingResponse>('api_set_tracking', {
+      userId: DEMO_USER_ID,
+      competitionId: SEEDED_GAMING_ID,
+      state: 'entered',
+    });
+    const entered = await db.query<{ state: string }>(
+      'SELECT state::text FROM competition_tracking WHERE user_id = $1 AND competition_id = $2',
+      [DEMO_USER_ID, SEEDED_GAMING_ID],
+    );
+    assert.equal(entered.rows[0].state, 'entered');
+
+    const ignored = await call<SetTrackingResponse>('api_set_tracking', {
+      userId: DEMO_USER_ID,
+      competitionId: SEEDED_GAMING_ID,
+      state: 'ignored',
+    });
+    assert.equal(ignored.state, 'ignored');
+
+    const neutral = await call<SetTrackingResponse>('api_set_tracking', {
+      userId: DEMO_USER_ID,
+      competitionId: SEEDED_GAMING_ID,
+      state: 'neutral',
+    });
+    assert.equal(neutral.state, 'neutral');
+
+    const rows = await db.query(
+      'SELECT 1 FROM competition_tracking WHERE user_id = $1 AND competition_id = $2',
+      [DEMO_USER_ID, SEEDED_GAMING_ID],
+    );
+    assert.equal(rows.rowCount, 0);
+  });
+
+  it('scopes tracking per user', async () => {
+    const userId = randomUUID();
+    await db.query("INSERT INTO users (id, email, display_name) VALUES ($1, 'dbtest-user@example.com', 'DBTest User')", [
+      userId,
+    ]);
+
+    await call('api_set_tracking', {
+      userId,
+      competitionId: SEEDED_GAMING_ID,
+      state: 'ignored',
+    });
+
+    const states = await db.query<{ demo: string | null; other: string | null }>(
+      `SELECT
+         (SELECT state::text FROM competition_tracking WHERE user_id = $1 AND competition_id = $3) AS demo,
+         (SELECT state::text FROM competition_tracking WHERE user_id = $2 AND competition_id = $3) AS other`,
+      [DEMO_USER_ID, userId, SEEDED_GAMING_ID],
+    );
+    assert.equal(states.rows[0].demo, 'entered');
+    assert.equal(states.rows[0].other, 'ignored');
+  });
+
+  it('rejects unknown states and competitions', async () => {
+    await assert.rejects(
+      call('api_set_tracking', { userId: DEMO_USER_ID, competitionId: SEEDED_GAMING_ID, state: 'unselected' }),
+      /Invalid tracking state/,
+    );
+    await assert.rejects(
+      call('api_set_tracking', { userId: DEMO_USER_ID, competitionId: randomUUID(), state: 'entered' }),
+      /Unknown competition/,
+    );
+  });
+});
+
+describe('backoffice review workflow', () => {
+  it('blocks publishing without an end date, then approves with overrides', async () => {
+    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-review-1',
+      draft: draft({ title: 'DBTest Review Candidate', endDate: null }),
+    });
+    const id = inserted.competitionId;
+
+    await assert.rejects(
+      call('api_review_competition', { competitionId: id, action: 'approve' }),
+      /end date is required/i,
+    );
+
+    const approved = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: id,
+      action: 'approve',
+      overrides: {
+        title: 'DBTest Approved Listing',
+        category: 'tech',
+        endDate: '2032-01-15',
+      },
+    });
+
+    assert.equal(approved.competition.status, 'live');
+    assert.equal(approved.competition.title, 'DBTest Approved Listing');
+    assert.equal(approved.competition.category, 'tech');
+    assert.equal(approved.competition.endDate, '2032-01-15');
+    assert.ok(approved.competition.publishedAt);
+
+    const rejected = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: id,
+      action: 'reject',
+    });
+    assert.equal(rejected.competition.status, 'rejected');
+
+    const reopened = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: id,
+      action: 'reopen',
+    });
+    assert.equal(reopened.competition.status, 'pending');
+    assert.equal(reopened.competition.publishedAt, null);
+  });
+
+  it('only archives live or rejected listings', async () => {
+    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-review-2',
+      draft: draft({ title: 'DBTest Archive Candidate', endDate: '2032-02-20' }),
+    });
+
+    await assert.rejects(
+      call('api_review_competition', { competitionId: inserted.competitionId, action: 'archive' }),
+      /Cannot archive/,
+    );
+
+    const archived = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: inserted.competitionId,
+      action: 'approve',
+    });
+    assert.equal(archived.competition.status, 'live');
+
+    const archivedResult = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: inserted.competitionId,
+      action: 'archive',
+    });
+    assert.equal(archivedResult.competition.status, 'archived');
+  });
+
+  it('returns a paged, searchable review queue', async () => {
+    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-review-3',
+      draft: draft({ title: 'DBTest Needle Listing' }),
+    });
+
+    const queue = await call<ReviewQueueResponse>('api_review_queue', { search: 'Needle' });
+    assert.ok(queue.total >= 1);
+    assert.ok(queue.items.some((item) => item.id === inserted.competitionId));
+    assert.ok(queue.items.every((item) => item.status === 'pending'));
+
+    const live = await call<ReviewQueueResponse>('api_review_queue', { status: 'live', limit: 100 });
+    assert.ok(live.total >= 10);
+    assert.ok(live.items.every((item) => item.status === 'live'));
+  });
+});
+
+describe('public directory API', () => {
+  it('lists only live, unexpired competitions with tracking counts', async () => {
+    const payload = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      limit: 100,
+    });
+
+    assert.ok(payload.total >= 10);
+    assert.ok(payload.items.every((item) => item.status === 'live'));
+    assert.ok(payload.items.every((item) => item.endDate === null || item.endDate >= isoToday()));
+    assert.equal(payload.counts.all, payload.total);
+    assert.ok(payload.counts.entered >= 2);
+    assert.ok(payload.counts.ignored >= 1);
+    assert.ok(payload.categoryFacets.length > 0);
+  });
+
+  it('filters by search, category and tracking state', async () => {
+    const search = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      search: 'OLED',
+    });
+    assert.equal(search.total, 1);
+    assert.match(search.items[0].title, /OLED/);
+
+    const gaming = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      category: 'gaming',
+    });
+    assert.ok(gaming.total >= 1);
+    assert.ok(gaming.items.every((item) => item.category === 'gaming'));
+
+    const ignored = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      trackingState: 'ignored',
+    });
+    assert.ok(ignored.total >= 1);
+    assert.ok(ignored.items.every((item) => item.trackingState === 'ignored'));
+  });
+
+  it('sorts and pages results', async () => {
+    const byPrize = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      sort: 'prize-value',
+      limit: 5,
+    });
+    const values = byPrize.items.map((item) => item.prizeValue ?? 0);
+    assert.deepEqual(values, [...values].sort((a, b) => b - a));
+
+    const endingSoon = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      sort: 'ending-soon',
+      limit: 5,
+    });
+    const dates = endingSoon.items.map((item) => item.endDate ?? '9999-12-31');
+    assert.deepEqual(dates, [...dates].sort());
+
+    const page = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      limit: 2,
+      offset: 2,
+    });
+    assert.equal(page.items.length, 2);
+    assert.ok(page.total > 2);
+  });
+
+  it('exposes competition detail with its channels', async () => {
+    const detail = await call<{ competition: Competition; channels: Array<{ source: string }> }>(
+      'api_get_competition',
+      { competitionId: SEEDED_GAMING_ID, userId: DEMO_USER_ID },
+    );
+    assert.equal(detail.competition.id, SEEDED_GAMING_ID);
+    assert.deepEqual(
+      detail.channels.map((channel) => channel.source).sort(),
+      ['mirror', 'seed'],
+    );
+  });
+});
+
+describe('dashboard and audit trail', () => {
+  it('reports catalogue health', async () => {
+    const stats = await call<DashboardStats>('api_dashboard_stats');
+    assert.ok(stats.pending >= 4);
+    assert.ok(stats.live >= 10);
+    assert.ok(stats.channels >= 10);
+    assert.ok(stats.mergedChannels >= 1);
+  });
+
+  it('records one audit event per ingestion decision', async () => {
+    const result = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-audit-1',
+      draft: draft({ title: 'DBTest Audit Listing' }),
+    });
+
+    const events = await call<{ items: DedupEvent[]; total: number }>('api_dedup_events', { limit: 10 });
+    const event = events.items.find((item) => item.competitionId === result.competitionId);
+    assert.ok(event);
+    assert.equal(event.decision, 'inserted');
+    assert.equal(event.tier, null);
+  });
+});
+
+function isoToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}

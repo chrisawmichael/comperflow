@@ -1,0 +1,24 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ReviewStore } from '../store/review-store';
+import { QUEUE_FILTERS, formatDate, formatPrize, type ReviewQueueFilter } from '../models/review';
+
+@Component({
+  selector: 'cp-review-queue',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './review-queue.html',
+  styleUrl: './review-queue.css',
+})
+export class ReviewQueue {
+  protected readonly store = inject(ReviewStore);
+  protected readonly filters = QUEUE_FILTERS;
+  protected readonly formatDate = formatDate;
+  protected readonly formatPrize = formatPrize;
+
+  protected setFilter(filter: ReviewQueueFilter): void {
+    this.store.setQueueFilter(filter);
+  }
+
+  protected setSearch(event: Event): void {
+    this.store.setSearch((event.target as HTMLInputElement).value);
+  }
+}

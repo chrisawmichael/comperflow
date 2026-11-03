@@ -1,0 +1,11 @@
+{
+  "name": "comp-pulse-public",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "ng serve comp-pulse-public",
+    "build": "ng build comp-pulse-public",
+    "test": "ng test comp-pulse-public --watch=false",
+    "e2e": "glassbox run -c e2e/glassbox.config.ts -u http://localhost:4200"
+  }
+}

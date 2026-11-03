@@ -1,0 +1,21 @@
+{
+  "name": "comp-pulse-workers",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local AI processing hub and JSON API for Comp-Pulse",
+  "type": "module",
+  "scripts": {
+    "api": "node --import tsx src/server.ts",
+    "ingest": "node --import tsx src/agent.ts",
+    "test": "node --import tsx --test \"specs/*.spec.ts\""
+  },
+  "dependencies": {
+    "@comp-pulse/ingest-core": "*",
+    "@comp-pulse/shared-models": "*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.5",
+    "tsx": "^4.21.0"
+  }
+}

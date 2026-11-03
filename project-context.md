@@ -1,0 +1,95 @@
+# Project Context: Comp-Pulse (Modern Competition Aggregator Platform)
+
+## 1. System Overview & Project Intentions
+
+You are assisting a highly experienced developer (2+ decades Frontend, Angular specialist) building **Comp-Pulse**, a modern, high-performance competition directory and tracking utility.
+
+The application aggregates free-to-enter draws, quizzes, and competitions across the UK market. It acts as a lightning-fast, data-dense production tool for "power compers" while providing an elegant layout discovery interface for casual users.
+
+### Core Strategic Imperatives:
+
+- **No "AI Slop" Branding:** The platform must never market itself as an AI product. AI functionality is hidden entirely under the hood to prevent user alienation. The public perception must be that of an ultra-fresh, self-cleaning, hyper-accurate directory.
+- **Zero-Friction Tracking:** A custom, tri-state tracking configuration for individual listings (`Neutral` ➔ `Entered` ➔ `Ignored`) allowing full reversion back to a neutral unselected state (resolving a major UX flaw in legacy sites like MSE).
+- **AI-Driven Automation:** Local AI agents handle data extraction, automatically supply quiz answers, and compute multi-layered classification, completely bypassing manual administrative labor.
+- **No Forum Bloat:** Replaces traditional chronology-based messaging boards (like Loquax) with highly performant tabular data, modern grid views, and instant client-side state manipulation.
+
+---
+
+## 2. Infrastructure & Workspace Architecture (Monorepo)
+
+The project is structured as an **Angular Monorepo Workspace** containing all public interfaces, admin panels, shared data models, database management schemas, local workers, and automated test layers in a single repository.
+
+### Hardware Workspace Parameters (Local Development Workstation)
+
+- **Host Machine:** Apple Silicon M3 Max Mac, 128 GB Unified RAM, 8 TB SSD.
+- **Local AI Context Engine:** Ollama running large, heavy-hitting local models natively (e.g., `qwen2.5:72b` at Q4/Q5 quantization, `qwen2.5:32b`, and `nomic-embed-text` for 768-dimension vector spaces).
+- **Compute Strategy:** Hardware constraints are effectively infinite for a local solo developer. Prompt strategies can safely pass massive token contexts (up to 32k tokens) and multi-post batch sets to the local LLM at zero API runtime cost.
+
+### Repository Layout
+
+```text
+comp-pulse/
+├── apps/                        # Angular Applications
+│   ├── comp-pulse-public/        # Public user directory & tracking PWA
+│   │   ├── src/
+│   │   │   ├── app/...          # Components, Services, Signals
+│   │   │   └── specs/           # ◄── Unit & Component Tests (Local Logic)
+│   │   └── e2e/                 # ◄── End-to-End Automated Tests (Full Workflows)
+│   │
+│   ├── comp-pulse-backoffice/    # Private Admin Review & Control Panel
+│       ├── src/
+│       │   ├── app/...          # Ingestion pipelines & curation views
+│       │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
+│       └── e2e/                 # ◄── End-to-End Automated Tests (Pipeline Flows)
+│
+├── libs/                        # Shared Workspace Modules
+│   └── shared-models/           # Single source of truth TypeScript types
+│
+├── database/                    # Relational Database Layer
+│   ├── docker-compose.yml       # Custom pgvector container (PostgreSQL in Docker)
+│   ├── schema.sql               # Data structures, Indexes, Constraints
+│   └── functions/               # Postgres Stored Procedures & API Layers
+│
+├── workers/                     # Local AI Processing Hub
+│   ├── agent.ts                 # TypeScript / Ollama processing engine
+│   └── package.json
+│
+├── project-context.md           # Kiro Global Context Instruction Set
+└── package.json                 # Global orchestrator commands
+```
+
+---
+
+## 3. Technical Implementation & Data Engineering Specs
+
+### Database & Deduplication Funnel
+
+- **Engine:** PostgreSQL running locally inside a Docker container using the `pgvector` extension.
+- **API Exposure Strategy:** Expose tables, views, and core business intelligence actions directly from **PostgreSQL Functions (Stored Procedures)**, which map directly to lean endpoints.
+- **Three-Tier Ingestion Deduplication Funnel:**
+  1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking tracking data without cloning records.
+  2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
+  3. **Tier 3 (Semantic Clustering):** Converts concatenated `promoter` + `title` properties into 768-dimension vectors via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
+
+### Human-In-The-Loop Data Lifecycle
+
+To keep data pristine, the automated ingestion script inserts raw AI extractions into a staging status (`PENDING`). The developer manually validates, adjusts, and updates records inside the `comp-pulse-backoffice` client application before altering statuses to `LIVE` for public visibility.
+
+---
+
+## 4. Testing Paradigm: `@mechris3/glassbox`
+
+All frontend functionality must be accompanied by robust automated tests using the proprietary **`@mechris3/glassbox`** framework, strictly divided by testing scope:
+
+- **Unit & Component Specs (`src/specs/`):** Isolated tests focusing heavily on local business logic, component initialization state stability, and data-transformation algorithms (e.g., verifying multi-state tracking signals compute correctly).
+- **End-to-End Automated Tests (`e2e/`):** High-level functional tests that replicate true user event paths and core system workflows (e.g., swapping layout visibility switches from Table to Tile view, or simulating the full backoffice pipeline submission flow).
+
+---
+
+## 5. Coding & Generation Constraints for Kiro
+
+1. **TypeScript Only:** Never output Python, pure JavaScript, or shell script workarounds for data handling. Write clean, typesafe TypeScript modules.
+2. **Modern Angular Architecture:** Prioritize native Angular Signals for component state management, modern control flow blocks (`@if`, `@switch`, `@for`), and scalable workspace lazy-loading over legacy constructors or bloated RxJS constructs.
+3. **Database-First Logic:** When requested to construct application endpoints, map them to efficient PostgreSQL function definitions passing JSON strings. Make sure scripts align with the containerised local Docker deployment.
+4. **Leverage Testing Framework Context:** When designing new components or reactive services, write or update corresponding automated test assertions using the conventions of `@mechris3/glassbox`, choosing the correct workspace test directory (`src/specs/` vs `e2e/`) based on the scope.
+5. **Assume Enterprise Compute Assets:** Do not design restrictive prompt engineering layouts out of a fear of token overhead limits. Program routines to handle multi-layered classification, deep analysis, and massive data structures natively.

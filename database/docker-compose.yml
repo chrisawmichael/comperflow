@@ -1,0 +1,28 @@
+name: comp-pulse
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: comp-pulse-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: comp_pulse
+      POSTGRES_PASSWORD: comp_pulse
+      POSTGRES_DB: comp_pulse
+      # Deterministic collation keeps ORDER BY title stable across machines.
+      POSTGRES_INITDB_ARGS: '--locale=C.UTF-8 --encoding=UTF8'
+    ports:
+      - '5432:5432'
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./functions/index.sql:/docker-entrypoint-initdb.d/02-functions.sql:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/03-seed.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U comp_pulse -d comp_pulse']
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db_data:

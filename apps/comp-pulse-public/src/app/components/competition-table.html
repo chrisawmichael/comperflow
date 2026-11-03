@@ -23,7 +23,9 @@
               >{{ row.competition.title }}</a
             >
             <div class="sub">
-              <span class="promoter">{{ row.competition.promoter }}</span>
+              @if (row.competition.promoter) {
+                <span class="promoter">{{ row.competition.promoter }}</span>
+              }
               @if (row.competition.channelCount > 1) {
                 <span class="routes" [attr.data-testid]="'channel-count-' + row.competition.id">
                   {{ row.competition.channelCount }} entry routes

@@ -13,7 +13,7 @@ export interface RawCompetitionPost {
 /** The structured listing an LLM extraction is expected to produce. */
 export interface ExtractedCompetitionDraft {
   readonly title: string;
-  readonly promoter: string;
+  readonly promoter?: string;
   readonly description: string;
   readonly url: string;
   readonly endDate: string | null;

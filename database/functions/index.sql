@@ -50,85 +50,84 @@ BEGIN
     RAISE EXCEPTION 'Cannot canonicalize an empty URL' USING ERRCODE = '22023';
   END IF;
 
-  IF work ~* '^[A-Za-z][A-Za-z0-9+.-]*:' THEN
-    scheme := lower(split_part(work, ':', 1));
-    IF scheme NOT IN ('http', 'https') THEN
-      RAISE EXCEPTION 'Unsupported URL protocol: %', scheme USING ERRCODE = '22023';
-    END IF;
-    rest := substr(work, strpos(work, ':') + 1);
+  hash_pos := position('#' IN work);
+  IF hash_pos > 0 THEN
+    work := substr(work, 1, hash_pos - 1);
+  END IF;
+
+  IF work ~* '^https?://' THEN
+    scheme := lower(substr(work, 1, position('://' IN work) - 1));
+    rest := substr(work, position('://' IN work) + 3);
   ELSE
     scheme := 'https';
     rest := work;
   END IF;
 
-  IF left(rest, 2) = '//' THEN
-    rest := substr(rest, 3);
-  END IF;
-
-  hash_pos := strpos(rest, '#');
-  IF hash_pos > 0 THEN
-    rest := left(rest, hash_pos - 1);
-  END IF;
-
-  q_pos := strpos(rest, '?');
+  q_pos := position('?' IN rest);
   IF q_pos > 0 THEN
     query_part := substr(rest, q_pos + 1);
-    rest := left(rest, q_pos - 1);
+    rest := substr(rest, 1, q_pos - 1);
   END IF;
 
-  slash_pos := strpos(rest, '/');
+  slash_pos := position('/' IN rest);
   IF slash_pos > 0 THEN
-    authority := left(rest, slash_pos - 1);
+    authority := substr(rest, 1, slash_pos - 1);
     path_part := substr(rest, slash_pos);
   ELSE
     authority := rest;
-    path_part := '';
+    path_part := '/';
   END IF;
 
-  authority := regexp_replace(authority, '^.*@', '');
-  authority := lower(authority);
-
-  IF authority ~ ':[0-9]+$' THEN
-    host := regexp_replace(authority, ':[0-9]+$', '');
-    port := substring(authority from ':([0-9]+)$');
+  IF position(':' IN authority) > 0 THEN
+    host := lower(substr(authority, 1, position(':' IN authority) - 1));
+    port := substr(authority, position(':' IN authority) + 1);
+    IF (scheme = 'http' AND port = '80') OR (scheme = 'https' AND port = '443') THEN
+      port := '';
+    END IF;
   ELSE
-    host := authority;
+    host := lower(authority);
+  END IF;
+
+  IF host LIKE 'www.%' THEN
+    host := substr(host, 5);
   END IF;
 
   IF host = '' THEN
-    RAISE EXCEPTION 'Invalid URL: %', raw USING ERRCODE = '22023';
+    RAISE EXCEPTION 'URL has an empty host: %', raw USING ERRCODE = '22023';
   END IF;
 
-  host := regexp_replace(host, '\.$', '');
-  host := regexp_replace(host, '^www\.', '');
-
-  IF (scheme = 'http' AND port = '80') OR (scheme = 'https' AND port = '443') THEN
-    port := '';
-  END IF;
-
-  out_path := regexp_replace(path_part, '/{2,}', '/', 'g');
-  IF out_path = '' THEN
-    out_path := '/';
-  END IF;
-  IF length(out_path) > 1 THEN
-    out_path := regexp_replace(out_path, '/+$', '');
+  out_path := regexp_replace(path_part, '/+', '/', 'g');
+  IF length(out_path) > 1 AND out_path LIKE '%/' THEN
+    out_path := substr(out_path, 1, length(out_path) - 1);
   END IF;
 
   IF query_part <> '' THEN
     FOREACH param IN ARRAY string_to_array(query_part, '&') LOOP
-      CONTINUE WHEN param = '';
-      key := split_part(param, '=', 1);
-      value := CASE WHEN strpos(param, '=') > 0 THEN substr(param, strpos(param, '=') + 1) ELSE '' END;
-      CONTINUE WHEN key ~* '^utm_';
-      CONTINUE WHEN lower(key) = ANY (tracking_query_params());
-      kept := kept || (key || '=' || value);
-    END LOOP;
+      IF param <> '' THEN
+        IF position('=' IN param) > 0 THEN
+          key := substr(param, 1, position('=' IN param) - 1);
+          value := substr(param, position('=' IN param) + 1);
+        ELSE
+          key := param;
+          value := '';
+        END IF;
 
-    IF array_length(kept, 1) > 0 THEN
-      SELECT array_agg(entry ORDER BY split_part(entry, '=', 1), split_part(entry, '=', 2))
-        INTO kept
-        FROM unnest(kept) AS entry;
-    END IF;
+        IF NOT (
+          lower(key) = ANY(tracking_query_params())
+          OR lower(key) LIKE 'utm_%'
+        ) THEN
+          IF value <> '' THEN
+            kept := array_append(kept, key || '=' || value);
+          ELSE
+            kept := array_append(kept, key);
+          END IF;
+        END IF;
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF array_length(kept, 1) > 0 THEN
+    SELECT array_agg(elem ORDER BY elem) INTO kept FROM unnest(kept) AS elem;
   END IF;
 
   RETURN scheme || '://' || host
@@ -143,24 +142,12 @@ RETURNS char(64)
 LANGUAGE sql
 IMMUTABLE
 AS $$
-  SELECT encode(digest(canonicalize_url(raw), 'sha256'), 'hex')::char(64);
+  SELECT encode(digest(canonicalize_url(raw), 'sha256'), 'hex');
 $$;
 
-CREATE OR REPLACE FUNCTION normalize_promoter(p_name text)
-RETURNS text
-LANGUAGE sql
-IMMUTABLE
-AS $$
-  SELECT btrim(
-    regexp_replace(
-      regexp_replace(
-        lower(btrim(coalesce(p_name, ''))),
-        '\y(limited|ltd|plc|llp|inc|co\.?|company|group|uk)\y', ' ', 'g'
-      ),
-      '[^a-z0-9]+', ' ', 'g'
-    )
-  );
-$$;
+-- ---------------------------------------------------------------------------
+-- Text normalization
+-- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION competition_title_key(p_title text)
 RETURNS text
@@ -182,12 +169,16 @@ AS $$
   SELECT jsonb_build_object(
     'id', c.id,
     'title', c.title,
-    'promoter', coalesce((SELECT p.name FROM promoters p WHERE p.id = c.promoter_id), 'Unknown promoter'),
     'description', c.description,
     'url', c.url,
     'canonicalUrl', c.canonical_url,
     'endDate', to_char(c.end_date, 'YYYY-MM-DD'),
     'category', c.category,
+    'categoryId', c.category_id,
+    'categoryName', coalesce((SELECT cat.name FROM prize_categories cat WHERE cat.id = c.category_id), c.category),
+    'competitionTypeId', c.competition_type_id,
+    'competitionType', (SELECT ct.slug FROM competition_types ct WHERE ct.id = c.competition_type_id),
+    'competitionTypeName', (SELECT ct.name FROM competition_types ct WHERE ct.id = c.competition_type_id),
     'entryFrequency', c.entry_frequency,
     'prizeValue', c.prize_value,
     'prizeDescription', c.prize_description,
@@ -200,6 +191,8 @@ AS $$
       WHERE t.competition_id = c.id AND t.user_id = p_user_id
     ), 'neutral'),
     'channelCount', (SELECT count(*) FROM competition_channels ch WHERE ch.competition_id = c.id),
+    'forumCount', (SELECT count(*) FROM competition_forums cf WHERE cf.competition_id = c.id),
+    'commentsCount', (SELECT count(*) FROM competition_comments cm WHERE cm.competition_id = c.id),
     'firstSeenAt', c.first_seen_at,
     'updatedAt', c.updated_at,
     'publishedAt', c.published_at
@@ -226,7 +219,7 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Ingestion: three-tier deduplication funnel
+-- Ingestion: URL hash & semantic clustering deduplication
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION api_ingest_competition(payload jsonb)
@@ -237,15 +230,15 @@ DECLARE
   draft jsonb := coalesce(payload -> 'draft', '{}'::jsonb);
   v_title text := btrim(coalesce(draft ->> 'title', ''));
   v_url text := btrim(coalesce(draft ->> 'url', ''));
-  v_promoter_name text := btrim(coalesce(draft ->> 'promoter', ''));
   v_category text := coalesce(nullif(draft ->> 'category', ''), 'other');
+  v_comp_type text := nullif(draft ->> 'competitionType', '');
   v_frequency text := nullif(draft ->> 'entryFrequency', '');
   v_source text := coalesce(nullif(payload ->> 'source', ''), 'manual');
-  v_source_id text := payload ->> 'sourceId';
   v_end_date date;
   v_prize numeric;
   v_embedding vector(768);
-  v_promoter_id uuid;
+  v_category_id uuid;
+  v_comp_type_id uuid;
   v_existing uuid;
   v_id uuid;
   v_similarity numeric;
@@ -259,10 +252,12 @@ BEGIN
   IF v_url = '' THEN
     RAISE EXCEPTION 'draft.url is required' USING ERRCODE = '22023';
   END IF;
-  IF v_category NOT IN ('cash', 'cars', 'holidays', 'tech', 'gaming', 'food-drink',
-                        'vouchers', 'tickets', 'home-garden', 'family', 'other') THEN
-    v_category := 'other';
+
+  SELECT id INTO v_category_id FROM prize_categories WHERE slug = v_category LIMIT 1;
+  IF v_comp_type IS NOT NULL THEN
+    SELECT id INTO v_comp_type_id FROM competition_types WHERE slug = v_comp_type LIMIT 1;
   END IF;
+
   IF v_frequency IS NOT NULL AND v_frequency NOT IN ('one-off', 'daily', 'weekly', 'monthly', 'instant') THEN
     v_frequency := NULL;
   END IF;
@@ -287,8 +282,6 @@ BEGIN
 
   IF v_existing IS NOT NULL THEN
     v_appended := append_channel(v_existing, v_url, v_source);
-    INSERT INTO dedup_events (source_id, incoming_url, canonical_url, url_hash, tier, decision, competition_id)
-    VALUES (v_source_id, v_url, v_canonical, v_hash, 1, 'duplicate', v_existing);
 
     RETURN jsonb_build_object(
       'competitionId', v_existing,
@@ -300,39 +293,7 @@ BEGIN
     );
   END IF;
 
-  IF v_promoter_name <> '' THEN
-    INSERT INTO promoters (name, name_norm)
-    VALUES (v_promoter_name, normalize_promoter(v_promoter_name))
-    ON CONFLICT (name_norm) DO NOTHING;
-    SELECT id INTO v_promoter_id FROM promoters WHERE name_norm = normalize_promoter(v_promoter_name);
-  END IF;
-
-  -- Tier 2: composite promoter + end date constraint.
-  IF v_promoter_id IS NOT NULL AND v_end_date IS NOT NULL THEN
-    SELECT c.id INTO v_existing
-    FROM competitions c
-    WHERE c.promoter_id = v_promoter_id
-      AND c.end_date = v_end_date
-      AND c.status IN ('pending', 'live')
-    LIMIT 1;
-
-    IF v_existing IS NOT NULL THEN
-      v_appended := append_channel(v_existing, v_url, v_source);
-      INSERT INTO dedup_events (source_id, incoming_url, canonical_url, url_hash, tier, decision, competition_id)
-      VALUES (v_source_id, v_url, v_canonical, v_hash, 2, 'merged', v_existing);
-
-      RETURN jsonb_build_object(
-        'competitionId', v_existing,
-        'decision', 'merged',
-        'tier', 2,
-        'similarity', NULL,
-        'channelAppended', v_appended,
-        'competition', (SELECT competition_json(c) FROM competitions c WHERE c.id = v_existing)
-      );
-    END IF;
-  END IF;
-
-  -- Tier 3: semantic clustering on promoter + title embeddings.
+  -- Tier 2: semantic clustering on title embeddings.
   IF jsonb_typeof(payload -> 'embedding') = 'array' THEN
     IF jsonb_array_length(payload -> 'embedding') <> 768 THEN
       RAISE EXCEPTION 'Embedding must have 768 dimensions' USING ERRCODE = '22023';
@@ -353,13 +314,11 @@ BEGIN
 
     IF v_similarity IS NOT NULL AND v_similarity >= 0.85 THEN
       v_appended := append_channel(v_existing, v_url, v_source);
-      INSERT INTO dedup_events (source_id, incoming_url, canonical_url, url_hash, tier, decision, competition_id, similarity)
-      VALUES (v_source_id, v_url, v_canonical, v_hash, 3, 'merged', v_existing, v_similarity);
 
       RETURN jsonb_build_object(
         'competitionId', v_existing,
         'decision', 'merged',
-        'tier', 3,
+        'tier', 2,
         'similarity', v_similarity,
         'channelAppended', v_appended,
         'competition', (SELECT competition_json(c) FROM competitions c WHERE c.id = v_existing)
@@ -370,14 +329,15 @@ BEGIN
   END IF;
 
   INSERT INTO competitions (
-    title, title_norm, promoter_id, description, url, canonical_url, url_hash,
-    end_date, category, entry_frequency, prize_value, prize_description,
-    entry_question, entry_answer, embedding, status, source
+    title, title_norm, description, url, canonical_url, url_hash,
+    end_date, category, category_id, competition_type_id, entry_frequency,
+    prize_value, prize_description, entry_question, entry_answer, embedding,
+    status, source
   )
   VALUES (
-    v_title, competition_title_key(v_title), v_promoter_id,
+    v_title, competition_title_key(v_title),
     coalesce(draft ->> 'description', ''), v_url, v_canonical, v_hash,
-    v_end_date, v_category, v_frequency, v_prize,
+    v_end_date, v_category, v_category_id, v_comp_type_id, v_frequency, v_prize,
     nullif(draft ->> 'prizeDescription', ''),
     nullif(draft ->> 'entryQuestion', ''),
     nullif(draft ->> 'entryAnswer', ''),
@@ -388,9 +348,6 @@ BEGIN
   INSERT INTO competition_channels (competition_id, url, canonical_url, url_hash, source)
   VALUES (v_id, v_url, v_canonical, v_hash, v_source)
   ON CONFLICT (url_hash) DO NOTHING;
-
-  INSERT INTO dedup_events (source_id, incoming_url, canonical_url, url_hash, tier, decision, competition_id)
-  VALUES (v_source_id, v_url, v_canonical, v_hash, NULL, 'inserted', v_id);
 
   RETURN jsonb_build_object(
     'competitionId', v_id,
@@ -416,6 +373,7 @@ DECLARE
   v_user uuid := nullif(payload ->> 'userId', '')::uuid;
   v_search text := btrim(coalesce(payload ->> 'search', ''));
   v_category text := coalesce(nullif(payload ->> 'category', ''), 'all');
+  v_type text := coalesce(nullif(payload ->> 'competitionType', ''), 'all');
   v_tracking text := coalesce(nullif(payload ->> 'trackingState', ''), 'all');
   v_sort text := coalesce(nullif(payload ->> 'sort', ''), 'ending-soon');
   v_include_ended boolean := coalesce((payload ->> 'includeEnded')::boolean, false);
@@ -428,21 +386,20 @@ BEGIN
   END IF;
 
   WITH live AS (
-    SELECT
-      c.*,
-      coalesce((SELECT p.name FROM promoters p WHERE p.id = c.promoter_id), 'Unknown promoter') AS promoter_name
+    SELECT c.*
     FROM competitions c
     WHERE c.status = 'live'
   ),
   searched AS (
-    SELECT *
-    FROM live
+    SELECT l.*
+    FROM live l
+    LEFT JOIN competition_types ct ON ct.id = l.competition_type_id
     WHERE (v_search = ''
-           OR title ILIKE '%' || v_search || '%'
-           OR description ILIKE '%' || v_search || '%'
-           OR promoter_name ILIKE '%' || v_search || '%')
-      AND (v_category = 'all' OR category = v_category)
-      AND (v_include_ended OR end_date IS NULL OR end_date >= current_date)
+           OR l.title ILIKE '%' || v_search || '%'
+           OR l.description ILIKE '%' || v_search || '%')
+      AND (v_category = 'all' OR l.category = v_category)
+      AND (v_type = 'all' OR ct.slug = v_type)
+      AND (v_include_ended OR l.end_date IS NULL OR l.end_date >= current_date)
   ),
   joined AS (
     SELECT s.*, coalesce(t.state::text, 'neutral') AS tracking
@@ -515,6 +472,35 @@ AS $$
       ) ORDER BY ch.discovered_at)
       FROM competition_channels ch
       WHERE ch.competition_id = c.id
+    ), '[]'::jsonb),
+    'forums', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', cf.id,
+        'forumId', f.id,
+        'forumSlug', f.slug,
+        'forumName', f.name,
+        'threadUrl', cf.thread_url,
+        'threadTitle', cf.thread_title,
+        'discoveredAt', cf.discovered_at
+      ) ORDER BY cf.discovered_at)
+      FROM competition_forums cf
+      JOIN forums f ON f.id = cf.forum_id
+      WHERE cf.competition_id = c.id
+    ), '[]'::jsonb),
+    'comments', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', cm.id,
+        'userId', cm.user_id,
+        'userName', u.display_name,
+        'parentId', cm.parent_id,
+        'content', cm.content,
+        'isPinned', cm.is_pinned,
+        'createdAt', cm.created_at,
+        'updatedAt', cm.updated_at
+      ) ORDER BY cm.is_pinned DESC, cm.created_at ASC)
+      FROM competition_comments cm
+      JOIN users u ON u.id = cm.user_id
+      WHERE cm.competition_id = c.id
     ), '[]'::jsonb)
   )
   FROM competitions c
@@ -556,6 +542,101 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Comments & Forum Thread APIs
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION api_add_comment(payload jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_comp_id uuid := (payload ->> 'competitionId')::uuid;
+  v_user_id uuid := (payload ->> 'userId')::uuid;
+  v_parent_id uuid := nullif(payload ->> 'parentId', '')::uuid;
+  v_content text := btrim(coalesce(payload ->> 'content', ''));
+  v_id uuid;
+BEGIN
+  IF v_content = '' THEN
+    RAISE EXCEPTION 'Comment content cannot be empty' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM competitions WHERE id = v_comp_id) THEN
+    RAISE EXCEPTION 'Competition not found' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM users WHERE id = v_user_id) THEN
+    RAISE EXCEPTION 'User not found' USING ERRCODE = '22023';
+  END IF;
+  IF v_parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM competition_comments WHERE id = v_parent_id AND competition_id = v_comp_id) THEN
+    RAISE EXCEPTION 'Parent comment not found' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO competition_comments (competition_id, user_id, parent_id, content)
+  VALUES (v_comp_id, v_user_id, v_parent_id, v_content)
+  RETURNING id INTO v_id;
+
+  RETURN jsonb_build_object(
+    'id', v_id,
+    'competitionId', v_comp_id,
+    'userId', v_user_id,
+    'parentId', v_parent_id,
+    'content', v_content,
+    'createdAt', now()
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION api_list_categories(payload jsonb DEFAULT '{}'::jsonb)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT coalesce(
+    jsonb_agg(jsonb_build_object(
+      'id', id,
+      'slug', slug,
+      'name', name,
+      'icon', icon,
+      'displayOrder', display_order
+    ) ORDER BY display_order, name),
+    '[]'::jsonb
+  )
+  FROM prize_categories;
+$$;
+
+CREATE OR REPLACE FUNCTION api_list_competition_types(payload jsonb DEFAULT '{}'::jsonb)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT coalesce(
+    jsonb_agg(jsonb_build_object(
+      'id', id,
+      'slug', slug,
+      'name', name,
+      'description', description
+    ) ORDER BY name),
+    '[]'::jsonb
+  )
+  FROM competition_types;
+$$;
+
+CREATE OR REPLACE FUNCTION api_list_forums(payload jsonb DEFAULT '{}'::jsonb)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT coalesce(
+    jsonb_agg(jsonb_build_object(
+      'id', id,
+      'slug', slug,
+      'name', name,
+      'baseUrl', base_url
+    ) ORDER BY name),
+    '[]'::jsonb
+  )
+  FROM forums;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Backoffice review
 -- ---------------------------------------------------------------------------
 
@@ -581,8 +662,7 @@ BEGIN
       WHERE (v_status = 'all' OR c.status::text = v_status)
         AND (v_search = ''
              OR c.title ILIKE '%' || v_search || '%'
-             OR coalesce(c.description, '') ILIKE '%' || v_search || '%'
-             OR coalesce((SELECT p.name FROM promoters p WHERE p.id = c.promoter_id), '') ILIKE '%' || v_search || '%')
+             OR coalesce(c.description, '') ILIKE '%' || v_search || '%')
     ),
     paged AS (
       SELECT * FROM pending ORDER BY first_seen_at DESC, id LIMIT v_limit OFFSET v_offset
@@ -607,10 +687,10 @@ DECLARE
   v_action text := coalesce(payload ->> 'action', '');
   overrides jsonb := coalesce(payload -> 'overrides', '{}'::jsonb);
   v_status competition_status;
-  v_promoter_id uuid;
-  v_promoter_name text;
   v_url text;
   v_end_date date;
+  v_category_id uuid;
+  v_comp_type_id uuid;
   v_row competitions;
 BEGIN
   IF v_id IS NULL OR NOT EXISTS (SELECT 1 FROM competitions WHERE id = v_id) THEN
@@ -620,14 +700,12 @@ BEGIN
     RAISE EXCEPTION 'Unknown review action: %', v_action USING ERRCODE = '22023';
   END IF;
 
-  IF overrides ? 'promoter' THEN
-    v_promoter_name := btrim(coalesce(overrides ->> 'promoter', ''));
-    IF v_promoter_name <> '' THEN
-      INSERT INTO promoters (name, name_norm)
-      VALUES (v_promoter_name, normalize_promoter(v_promoter_name))
-      ON CONFLICT (name_norm) DO NOTHING;
-      SELECT id INTO v_promoter_id FROM promoters WHERE name_norm = normalize_promoter(v_promoter_name);
-    END IF;
+  IF overrides ? 'category' THEN
+    SELECT id INTO v_category_id FROM prize_categories WHERE slug = overrides ->> 'category' LIMIT 1;
+  END IF;
+
+  IF overrides ? 'competitionType' THEN
+    SELECT id INTO v_comp_type_id FROM competition_types WHERE slug = overrides ->> 'competitionType' LIMIT 1;
   END IF;
 
   IF overrides ? 'url' THEN
@@ -649,16 +727,14 @@ BEGIN
       title_norm = competition_title_key(
         CASE WHEN overrides ? 'title' AND nullif(overrides ->> 'title', '') IS NOT NULL
              THEN btrim(overrides ->> 'title') ELSE title END),
-      promoter_id = CASE WHEN v_promoter_id IS NOT NULL THEN v_promoter_id ELSE promoter_id END,
       description = CASE WHEN overrides ? 'description' THEN coalesce(overrides ->> 'description', '') ELSE description END,
       url = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN v_url ELSE url END,
       canonical_url = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN canonicalize_url(v_url) ELSE canonical_url END,
       url_hash = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN url_sha256(v_url) ELSE url_hash END,
       end_date = CASE WHEN overrides ? 'endDate' THEN v_end_date ELSE end_date END,
-      category = CASE WHEN overrides ? 'category'
-                      AND overrides ->> 'category' IN ('cash', 'cars', 'holidays', 'tech', 'gaming',
-                        'food-drink', 'vouchers', 'tickets', 'home-garden', 'family', 'other')
-                      THEN overrides ->> 'category' ELSE category END,
+      category = CASE WHEN overrides ? 'category' THEN coalesce(overrides ->> 'category', category) ELSE category END,
+      category_id = CASE WHEN v_category_id IS NOT NULL THEN v_category_id ELSE category_id END,
+      competition_type_id = CASE WHEN v_comp_type_id IS NOT NULL THEN v_comp_type_id ELSE competition_type_id END,
       entry_frequency = CASE WHEN overrides ? 'entryFrequency'
                              AND overrides ->> 'entryFrequency' IN ('one-off', 'daily', 'weekly', 'monthly', 'instant')
                              THEN overrides ->> 'entryFrequency' ELSE entry_frequency END,
@@ -674,7 +750,7 @@ BEGIN
     RETURNING * INTO v_row;
   EXCEPTION
     WHEN unique_violation THEN
-      RAISE EXCEPTION 'That URL or promoter/end-date combination already exists on another listing'
+      RAISE EXCEPTION 'That URL already exists on another listing'
         USING ERRCODE = '23505';
   END;
 
@@ -721,40 +797,7 @@ AS $$
     'channels', (SELECT count(*) FROM competition_channels),
     'mergedChannels', greatest(
       (SELECT count(*) FROM competition_channels) - (SELECT count(*) FROM competitions), 0),
-    'ingestedLast24h', (SELECT count(*) FROM dedup_events WHERE created_at > now() - interval '24 hours'),
-    'lastIngestAt', (SELECT max(created_at) FROM dedup_events)
+    'forumSources', (SELECT count(*) FROM competition_forums),
+    'totalComments', (SELECT count(*) FROM competition_comments)
   );
-$$;
-
-CREATE OR REPLACE FUNCTION api_dedup_events(payload jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-STABLE
-AS $$
-DECLARE
-  v_limit int := least(greatest(coalesce((payload ->> 'limit')::int, 25), 1), 200);
-BEGIN
-  RETURN (
-    WITH recent AS (
-      SELECT * FROM dedup_events ORDER BY created_at DESC, id DESC LIMIT v_limit
-    )
-    SELECT jsonb_build_object(
-      'items', coalesce((
-        SELECT jsonb_agg(jsonb_build_object(
-          'id', e.id,
-          'sourceId', e.source_id,
-          'incomingUrl', e.incoming_url,
-          'canonicalUrl', e.canonical_url,
-          'tier', e.tier,
-          'decision', e.decision,
-          'competitionId', e.competition_id,
-          'similarity', e.similarity,
-          'createdAt', e.created_at
-        ) ORDER BY e.created_at DESC, e.id DESC)
-        FROM recent e
-      ), '[]'::jsonb),
-      'total', (SELECT count(*) FROM dedup_events)
-    )
-  );
-END;
 $$;

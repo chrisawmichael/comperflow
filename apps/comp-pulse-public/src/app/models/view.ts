@@ -37,7 +37,6 @@ export function filterCompetitions(
     }
     const haystack = [
       competition.title,
-      competition.promoter,
       competition.description,
       categoryLabel(competition.category),
     ]

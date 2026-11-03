@@ -35,9 +35,7 @@ async function call<T>(fn: string, payload: Record<string, unknown> = {}): Promi
 }
 
 async function cleanup(): Promise<void> {
-  await db.query("DELETE FROM dedup_events WHERE source_id LIKE 'dbtest%'");
   await db.query("DELETE FROM competitions WHERE source LIKE 'dbtest%'");
-  await db.query("DELETE FROM promoters WHERE name_norm LIKE 'dbtest%'");
   await db.query("DELETE FROM users WHERE email LIKE 'dbtest%'");
 
   // Restore the demo user's tracking so tests are order-independent.
@@ -60,7 +58,6 @@ function embedding(activeIndex: number): number[] {
 function draft(overrides: Partial<ExtractedCompetitionDraft> = {}): ExtractedCompetitionDraft {
   return {
     title: 'DBTest win a luxury spa weekend',
-    promoter: 'DBTest Promoter',
     description: 'A test listing created by the database integration suite.',
     url: `https://dbtest.example.com/${randomUUID()}`,
     endDate: null,
@@ -132,7 +129,6 @@ describe('api_ingest_competition — dedup funnel', () => {
   it('Tier 1: collapses tracking-parameter variants onto one record', async () => {
     const first = draft({
       url: 'https://dbtest.example.com/tier-one?utm_source=newsletter',
-      promoter: 'DBTest Tier One',
     });
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
@@ -142,7 +138,6 @@ describe('api_ingest_competition — dedup funnel', () => {
 
     const variant = draft({
       url: 'https://www.dbtest.example.com/tier-one/?fbclid=abcdef&utm_campaign=spring',
-      promoter: 'DBTest Tier One',
     });
     const duplicate = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
@@ -157,49 +152,21 @@ describe('api_ingest_competition — dedup funnel', () => {
     // channel row is created — the raw variant is kept in the audit trail instead.
     assert.equal(duplicate.channelAppended, false);
 
-    const counts = await db.query<{ competitions: string; channels: string; events: string }>(
+    const counts = await db.query<{ competitions: string; channels: string }>(
       `SELECT
          (SELECT count(*) FROM competitions WHERE canonical_url = canonicalize_url($1)) AS competitions,
-         (SELECT count(*) FROM competition_channels WHERE competition_id = $2) AS channels,
-         (SELECT count(*) FROM dedup_events WHERE competition_id = $2) AS events`,
+         (SELECT count(*) FROM competition_channels WHERE competition_id = $2) AS channels`,
       [first.url, inserted.competitionId],
     );
     assert.equal(counts.rows[0].competitions, '1');
     assert.equal(counts.rows[0].channels, '1');
-    assert.equal(counts.rows[0].events, '2');
   });
 
-  it('Tier 2: merges the same promoter and end date across different URLs', async () => {
-    const endDate = '2031-06-30';
-    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
-      source: 'dbtest',
-      sourceId: 'dbtest-t2-a',
-      draft: draft({ promoter: 'DBTest Tier Two', endDate, url: 'https://dbtest.example.com/tier-two-a' }),
-    });
-
-    const merged = await call<IngestCompetitionResponse>('api_ingest_competition', {
-      source: 'dbtest',
-      sourceId: 'dbtest-t2-b',
-      draft: draft({
-        promoter: 'DBTest Tier Two Ltd',
-        endDate,
-        title: 'A differently worded duplicate',
-        url: 'https://dbtest.example.com/tier-two-b',
-      }),
-    });
-
-    assert.equal(merged.competitionId, inserted.competitionId);
-    assert.equal(merged.decision, 'merged');
-    assert.equal(merged.tier, 2);
-    assert.equal(merged.channelAppended, true);
-  });
-
-  it('Tier 3: clusters semantically similar listings at 85% cosine similarity', async () => {
+  it('Tier 2: clusters semantically similar listings at 85% cosine similarity', async () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
-      sourceId: 'dbtest-t3-a',
+      sourceId: 'dbtest-t2-a',
       draft: draft({
-        promoter: 'DBTest Semantic',
         title: 'Win a luxury spa weekend',
         url: 'https://dbtest.example.com/semantic-a',
       }),
@@ -208,9 +175,8 @@ describe('api_ingest_competition — dedup funnel', () => {
 
     const nearDuplicate = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
-      sourceId: 'dbtest-t3-b',
+      sourceId: 'dbtest-t2-b',
       draft: draft({
-        promoter: 'DBTest Semantic',
         title: 'Luxury spa weekend for two',
         url: 'https://dbtest.example.com/semantic-b',
       }),
@@ -218,15 +184,14 @@ describe('api_ingest_competition — dedup funnel', () => {
     });
 
     assert.equal(nearDuplicate.decision, 'merged');
-    assert.equal(nearDuplicate.tier, 3);
+    assert.equal(nearDuplicate.tier, 2);
     assert.equal(nearDuplicate.competitionId, first.competitionId);
     assert.ok((nearDuplicate.similarity ?? 0) >= 0.85);
 
     const distinct = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
-      sourceId: 'dbtest-t3-c',
+      sourceId: 'dbtest-t2-c',
       draft: draft({
-        promoter: 'DBTest Semantic',
         title: 'A completely unrelated caravan competition',
         url: 'https://dbtest.example.com/semantic-c',
       }),
@@ -490,18 +455,20 @@ describe('dashboard and audit trail', () => {
     assert.ok(stats.mergedChannels >= 1);
   });
 
-  it('records one audit event per ingestion decision', async () => {
-    const result = await call<IngestCompetitionResponse>('api_ingest_competition', {
-      source: 'dbtest',
-      sourceId: 'dbtest-audit-1',
-      draft: draft({ title: 'DBTest Audit Listing' }),
-    });
+  it('allows adding and querying user comments and forum sources', async () => {
+    const categories = await call<Array<{ slug: string; name: string }>>('api_list_categories');
+    assert.ok(categories.length >= 10);
 
-    const events = await call<{ items: DedupEvent[]; total: number }>('api_dedup_events', { limit: 10 });
-    const event = events.items.find((item) => item.competitionId === result.competitionId);
-    assert.ok(event);
-    assert.equal(event.decision, 'inserted');
-    assert.equal(event.tier, null);
+    const forums = await call<Array<{ slug: string; name: string }>>('api_list_forums');
+    assert.ok(forums.length >= 3);
+
+    const comment = await call<{ id: string; content: string }>('api_add_comment', {
+      competitionId: '20000000-0000-4000-8000-000000000001',
+      userId: DEMO_USER_ID,
+      content: 'Database test comment',
+    });
+    assert.ok(comment.id);
+    assert.equal(comment.content, 'Database test comment');
   });
 });
 

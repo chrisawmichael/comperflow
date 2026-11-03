@@ -76,13 +76,24 @@ export function createApiServer(options: ApiServerOptions): Server {
         return;
       }
 
-      if (method === 'GET' && path === '/api/dedup-events') {
-        sendJson(
-          res,
-          200,
-          await options.call('api_dedup_events', { limit: parseLimit(url.searchParams.get('limit')) }),
-          corsOrigin,
-        );
+      if (method === 'GET' && path === '/api/categories') {
+        sendJson(res, 200, await options.call('api_list_categories', {}), corsOrigin);
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/competition-types') {
+        sendJson(res, 200, await options.call('api_list_competition_types', {}), corsOrigin);
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/forums') {
+        sendJson(res, 200, await options.call('api_list_forums', {}), corsOrigin);
+        return;
+      }
+
+      if (method === 'POST' && path === '/api/comments') {
+        const body = await readJson(req, 64 * 1024);
+        sendJson(res, 201, await options.call('api_add_comment', body), corsOrigin);
         return;
       }
 

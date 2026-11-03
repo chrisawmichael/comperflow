@@ -11,7 +11,10 @@ export const SQL_FUNCTIONS = [
   'api_review_queue',
   'api_review_competition',
   'api_dashboard_stats',
-  'api_dedup_events',
+  'api_add_comment',
+  'api_list_categories',
+  'api_list_competition_types',
+  'api_list_forums',
 ] as const;
 
 export type SqlFunction = (typeof SQL_FUNCTIONS)[number];

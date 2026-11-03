@@ -17,7 +17,9 @@
         >{{ card.competition.title }}</a
       >
 
-      <p class="tile__promoter">{{ card.competition.promoter }}</p>
+      @if (card.competition.promoter) {
+        <p class="tile__promoter">{{ card.competition.promoter }}</p>
+      }
       <p class="tile__description">{{ card.competition.description }}</p>
 
       <dl class="tile__meta">

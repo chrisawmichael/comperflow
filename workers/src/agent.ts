@@ -140,7 +140,11 @@ async function main(): Promise<void> {
       {
         extract: (post) => ollama.extract(post),
         embed: (draft) => ollama.embed(buildEmbeddingInput(draft)),
-        ingest: (payload) => caller.call<IngestCompetitionResponse>('api_ingest_competition', payload),
+        ingest: (payload) =>
+          caller.call<IngestCompetitionResponse>(
+            'api_ingest_competition',
+            payload as unknown as Record<string, unknown>,
+          ),
         onWarning: (message, post) => console.warn(`  ! ${post.sourceId}: ${message}`),
       },
       { limit: cli.limit },

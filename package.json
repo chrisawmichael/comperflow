@@ -16,6 +16,7 @@
     "start": "npm run start:public",
     "start:public": "ng serve comp-pulse-public",
     "start:backoffice": "ng serve comp-pulse-backoffice --port 4300",
+    "dev": "node scripts/dev.mjs",
     "build": "ng build comp-pulse-public && ng build comp-pulse-backoffice",
     "test": "npm run test:public && npm run test:backoffice",
     "test:public": "ng test comp-pulse-public --watch=false",

@@ -1,5 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { COMPETITION_CATEGORIES, isCompetitionCategory } from '@comp-pulse/shared-models';
+import {
+  COMPETITION_LABELS,
+  isCompetitionCategory,
+  type CompetitionCategory,
+} from '@comp-pulse/shared-models';
 import { ReviewStore } from '../store/review-store';
 import {
   actionButtonStyle,
@@ -10,7 +14,7 @@ import {
   type ReviewDraft,
 } from '../models/review';
 
-type TextField = Exclude<keyof ReviewDraft, 'category'>;
+type TextField = Exclude<keyof ReviewDraft, 'labels'>;
 
 @Component({
   selector: 'cp-review-editor',
@@ -20,7 +24,7 @@ type TextField = Exclude<keyof ReviewDraft, 'category'>;
 })
 export class ReviewEditor {
   protected readonly store = inject(ReviewStore);
-  protected readonly categories = COMPETITION_CATEGORIES;
+  protected readonly labels = COMPETITION_LABELS;
   protected readonly actionLabel = actionLabel;
   protected readonly actionStyle = actionButtonStyle;
   protected readonly statusLabel = statusLabel;
@@ -32,10 +36,19 @@ export class ReviewEditor {
     this.store.updateDraft(field, target.value);
   }
 
-  protected setCategory(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
-    if (isCompetitionCategory(value)) {
-      this.store.updateDraft('category', value);
+  protected hasLabel(slug: CompetitionCategory): boolean {
+    return this.store.draft()?.labels.includes(slug) ?? false;
+  }
+
+  protected toggleLabel(slug: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const draft = this.store.draft();
+    if (!draft || !isCompetitionCategory(slug)) {
+      return;
     }
+    const next = checked
+      ? [...draft.labels, slug]
+      : draft.labels.filter((value) => value !== slug);
+    this.store.updateDraft('labels', [...new Set(next)]);
   }
 }

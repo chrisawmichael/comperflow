@@ -5,13 +5,14 @@ import type {
   ReviewAction,
   ReviewOverrides,
 } from '@comp-pulse/shared-models';
+import { isCompetitionCategory } from '@comp-pulse/shared-models';
 
 export interface ReviewDraft {
   readonly title: string;
   readonly description: string;
   readonly url: string;
   readonly endDate: string;
-  readonly category: CompetitionCategory;
+  readonly labels: readonly CompetitionCategory[];
   readonly prizeValue: string;
   readonly prizeDescription: string;
   readonly entryQuestion: string;
@@ -33,7 +34,7 @@ export function draftFromCompetition(competition: Competition): ReviewDraft {
     description: competition.description,
     url: competition.url,
     endDate: competition.endDate ?? '',
-    category: competition.category,
+    labels: competition.labels.map((label) => label.slug).filter(isCompetitionCategory),
     prizeValue: competition.prizeValue === null ? '' : String(competition.prizeValue),
     prizeDescription: competition.prizeDescription ?? '',
     entryQuestion: competition.entryQuestion ?? '',
@@ -47,7 +48,7 @@ export function overridesFromDraft(draft: ReviewDraft): ReviewOverrides {
     description: draft.description.trim(),
     url: draft.url.trim() || undefined,
     endDate: draft.endDate.trim() ? draft.endDate.trim() : null,
-    category: draft.category,
+    labels: draft.labels,
     prizeValue: parsePrize(draft.prizeValue),
     prizeDescription: draft.prizeDescription.trim() || null,
     entryQuestion: draft.entryQuestion.trim() || null,

@@ -4,15 +4,15 @@ import type {
   CompetitionSort,
   TrackingState,
 } from '@comp-pulse/shared-models';
-import { categoryLabel, isCompetitionCategory } from '@comp-pulse/shared-models';
+import { isCompetitionCategory } from '@comp-pulse/shared-models';
 
 export type ViewMode = 'table' | 'tiles';
 export type TrackingFilter = TrackingState | 'all';
-export type CategoryFilter = CompetitionCategory | 'all';
+export type LabelFilter = CompetitionCategory | 'all';
 
 export interface CompetitionsFilters {
   readonly search: string;
-  readonly category: CategoryFilter;
+  readonly label: LabelFilter;
   readonly tracking: TrackingFilter;
   readonly sort: CompetitionSort;
 }
@@ -21,12 +21,12 @@ const DAY_MS = 86_400_000;
 
 export function filterCompetitions(
   items: readonly Competition[],
-  filters: Pick<CompetitionsFilters, 'search' | 'category' | 'tracking'>,
+  filters: Pick<CompetitionsFilters, 'search' | 'label' | 'tracking'>,
 ): Competition[] {
   const search = filters.search.trim().toLowerCase();
 
   return items.filter((competition) => {
-    if (filters.category !== 'all' && competition.category !== filters.category) {
+    if (filters.label !== 'all' && !competition.labels.some((label) => label.slug === filters.label)) {
       return false;
     }
     if (filters.tracking !== 'all' && competition.trackingState !== filters.tracking) {
@@ -38,7 +38,7 @@ export function filterCompetitions(
     const haystack = [
       competition.title,
       competition.description,
-      categoryLabel(competition.category),
+      ...competition.labels.map((label) => `${label.name} ${label.slug}`),
     ]
       .join(' ')
       .toLowerCase();
@@ -149,6 +149,6 @@ export function formatRelativeTime(date: Date | null, now: Date = new Date()): s
   return `Synced ${hours}h ago`;
 }
 
-export function parseCategory(value: string): CategoryFilter {
+export function parseLabel(value: string): LabelFilter {
   return isCompetitionCategory(value) ? value : 'all';
 }

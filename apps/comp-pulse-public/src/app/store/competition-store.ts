@@ -14,9 +14,9 @@ import { withTrackingState } from '../signals/tracking-update';
 import {
   filterCompetitions,
   formatRelativeTime,
-  parseCategory,
+  parseLabel,
   sortCompetitions,
-  type CategoryFilter,
+  type LabelFilter,
   type TrackingFilter,
   type ViewMode,
 } from '../models/view';
@@ -42,7 +42,7 @@ export class CompetitionStore {
   readonly lastSyncedAt = signal<Date | null>(null);
 
   readonly search = signal('');
-  readonly category = signal<CategoryFilter>('all');
+  readonly label = signal<LabelFilter>('all');
   readonly trackingFilter = signal<TrackingFilter>('all');
   readonly sort = signal<CompetitionSort>('ending-soon');
   readonly viewMode = signal<ViewMode>(readStoredViewMode());
@@ -53,7 +53,7 @@ export class CompetitionStore {
     sortCompetitions(
       filterCompetitions(this.catalogue(), {
         search: this.search(),
-        category: this.category(),
+        label: this.label(),
         tracking: this.trackingFilter(),
       }),
       this.sort(),
@@ -63,7 +63,7 @@ export class CompetitionStore {
   readonly activeFilterCount = computed(() => {
     let count = 0;
     if (this.search().trim()) count += 1;
-    if (this.category() !== 'all') count += 1;
+    if (this.label() !== 'all') count += 1;
     if (this.trackingFilter() !== 'all') count += 1;
     return count;
   });
@@ -109,8 +109,8 @@ export class CompetitionStore {
     this.search.set(value);
   }
 
-  setCategory(value: string): void {
-    this.category.set(parseCategory(value));
+  setLabel(value: string): void {
+    this.label.set(parseLabel(value));
   }
 
   setTrackingFilter(value: TrackingFilter): void {
@@ -129,7 +129,7 @@ export class CompetitionStore {
 
   clearFilters(): void {
     this.search.set('');
-    this.category.set('all');
+    this.label.set('all');
     this.trackingFilter.set('all');
   }
 
@@ -137,8 +137,10 @@ export class CompetitionStore {
     this.error.set(null);
   }
 
-  categoryCount(category: CompetitionCategory): number {
-    return this.catalogue().filter((competition) => competition.category === category).length;
+  labelCount(label: CompetitionCategory): number {
+    return this.catalogue().filter((competition) =>
+      competition.labels.some((entry) => entry.slug === label),
+    ).length;
   }
 
   /**

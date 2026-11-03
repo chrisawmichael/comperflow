@@ -30,8 +30,18 @@ CREATE TABLE IF NOT EXISTS users (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2. Prize Categories (e.g. Cash, Cars, Holidays, Tech, Gaming, Vouchers)
-CREATE TABLE IF NOT EXISTS prize_categories (
+-- 2. Labels (e.g. Cash, Cars, Holidays, Tech, Gaming, Vouchers). A competition
+-- can carry several, so the catalogue is related through competition_labels.
+DO $$
+BEGIN
+  IF to_regclass('public.prize_categories') IS NOT NULL
+     AND to_regclass('public.labels') IS NULL THEN
+    ALTER TABLE prize_categories RENAME TO labels;
+  END IF;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS labels (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL UNIQUE,
   name text NOT NULL,
@@ -40,7 +50,8 @@ CREATE TABLE IF NOT EXISTS prize_categories (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS prize_categories_order_idx ON prize_categories (display_order, name);
+DROP INDEX IF EXISTS prize_categories_order_idx;
+CREATE INDEX IF NOT EXISTS labels_order_idx ON labels (display_order, name);
 
 -- 3. Competition Types (e.g. Simple Web Form, Gleam, Rafflecopter, Facebook, Instagram)
 CREATE TABLE IF NOT EXISTS competition_types (
@@ -70,7 +81,6 @@ CREATE TABLE IF NOT EXISTS competitions (
   canonical_url text NOT NULL,
   url_hash char(64) NOT NULL UNIQUE,
   end_date date,
-  category_id uuid REFERENCES prize_categories (id) ON DELETE SET NULL,
   competition_type_id uuid REFERENCES competition_types (id) ON DELETE SET NULL,
   entry_frequency text
     CHECK (entry_frequency IS NULL OR entry_frequency IN ('one-off', 'daily', 'weekly', 'monthly', 'instant')),
@@ -86,22 +96,45 @@ CREATE TABLE IF NOT EXISTS competitions (
   published_at timestamptz
 );
 
--- The slug lives only on prize_categories. The old duplicated text column let
--- the two disagree after a review or a category delete, so it is dropped here
--- and every reader now derives the slug from the foreign key.
-DROP VIEW IF EXISTS v_live_competitions;
-ALTER TABLE competitions DROP COLUMN IF EXISTS category;
-
 CREATE INDEX IF NOT EXISTS competitions_status_end_date_idx
   ON competitions (status, end_date);
 CREATE INDEX IF NOT EXISTS competitions_title_trgm_idx
   ON competitions USING gin (title gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS competitions_embedding_idx
   ON competitions USING hnsw (embedding vector_cosine_ops);
-CREATE INDEX IF NOT EXISTS competitions_category_idx
-  ON competitions (category_id);
 CREATE INDEX IF NOT EXISTS competitions_type_idx
   ON competitions (competition_type_id);
+
+-- 5b. Labels attached to a competition (many-to-many)
+CREATE TABLE IF NOT EXISTS competition_labels (
+  competition_id uuid NOT NULL REFERENCES competitions (id) ON DELETE CASCADE,
+  label_id uuid NOT NULL REFERENCES labels (id) ON DELETE CASCADE,
+  discovered_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (competition_id, label_id)
+);
+
+CREATE INDEX IF NOT EXISTS competition_labels_label_idx
+  ON competition_labels (label_id, competition_id);
+
+-- Existing volumes still carry the old single category; fold it into the join
+-- table before the column goes away.
+DROP VIEW IF EXISTS v_live_competitions;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'competitions'
+      AND column_name = 'category_id'
+  ) THEN
+    INSERT INTO competition_labels (competition_id, label_id)
+    SELECT id, category_id FROM competitions WHERE category_id IS NOT NULL
+    ON CONFLICT DO NOTHING;
+
+    ALTER TABLE competitions DROP COLUMN category_id;
+  END IF;
+END
+$$;
 
 -- 6. Forum sources (where competitions were found; one comp can be on multiple forums)
 CREATE TABLE IF NOT EXISTS competition_forums (
@@ -188,8 +221,10 @@ CREATE OR REPLACE VIEW v_live_competitions AS
 SELECT
   c.id,
   c.title,
-  cat.slug AS category,
-  cat.name AS category_name,
+  (SELECT array_agg(lbl.slug ORDER BY lbl.display_order, lbl.slug)
+     FROM competition_labels cl
+     JOIN labels lbl ON lbl.id = cl.label_id
+    WHERE cl.competition_id = c.id) AS labels,
   ct.slug AS type_slug,
   ct.name AS type_name,
   c.end_date,
@@ -199,7 +234,6 @@ SELECT
   c.source,
   c.published_at
 FROM competitions c
-LEFT JOIN prize_categories cat ON cat.id = c.category_id
 LEFT JOIN competition_types ct ON ct.id = c.competition_type_id
 WHERE c.status = 'live'
   AND (c.end_date IS NULL OR c.end_date >= current_date);

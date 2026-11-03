@@ -181,9 +181,18 @@ AS $$
     'url', c.url,
     'canonicalUrl', c.canonical_url,
     'endDate', to_char(c.end_date, 'YYYY-MM-DD'),
-    'category', coalesce((SELECT cat.slug FROM prize_categories cat WHERE cat.id = c.category_id), 'other'),
-    'categoryId', c.category_id,
-    'categoryName', coalesce((SELECT cat.name FROM prize_categories cat WHERE cat.id = c.category_id), 'Other'),
+    'labels', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', lbl.id,
+        'slug', lbl.slug,
+        'name', lbl.name,
+        'icon', lbl.icon,
+        'displayOrder', lbl.display_order
+      ) ORDER BY lbl.display_order, lbl.slug)
+      FROM competition_labels cl
+      JOIN labels lbl ON lbl.id = cl.label_id
+      WHERE cl.competition_id = c.id
+    ), '[]'::jsonb),
     'competitionTypeId', c.competition_type_id,
     'competitionType', (SELECT ct.slug FROM competition_types ct WHERE ct.id = c.competition_type_id),
     'competitionTypeName', (SELECT ct.name FROM competition_types ct WHERE ct.id = c.competition_type_id),
@@ -238,14 +247,13 @@ DECLARE
   draft jsonb := coalesce(payload -> 'draft', '{}'::jsonb);
   v_title text := btrim(coalesce(draft ->> 'title', ''));
   v_url text := btrim(coalesce(draft ->> 'url', ''));
-  v_category text := coalesce(nullif(draft ->> 'category', ''), 'other');
   v_comp_type text := nullif(draft ->> 'competitionType', '');
   v_frequency text := nullif(draft ->> 'entryFrequency', '');
   v_source text := coalesce(nullif(payload ->> 'source', ''), 'manual');
   v_end_date date;
   v_prize numeric;
   v_embedding vector(768);
-  v_category_id uuid;
+  v_label_slugs text[] := '{}';
   v_comp_type_id uuid;
   v_existing uuid;
   v_id uuid;
@@ -261,10 +269,18 @@ BEGIN
     RAISE EXCEPTION 'draft.url is required' USING ERRCODE = '22023';
   END IF;
 
-  SELECT id INTO v_category_id FROM prize_categories WHERE slug = v_category LIMIT 1;
-  IF v_category_id IS NULL THEN
-    SELECT id INTO v_category_id FROM prize_categories WHERE slug = 'other' LIMIT 1;
+  IF jsonb_typeof(draft -> 'labels') = 'array' THEN
+    SELECT coalesce(array_agg(DISTINCT value), '{}')
+      INTO v_label_slugs
+      FROM jsonb_array_elements_text(draft -> 'labels') AS value;
+  ELSIF nullif(draft ->> 'category', '') IS NOT NULL THEN
+    -- Accepted so an older worker build keeps ingesting during a deploy.
+    v_label_slugs := ARRAY[draft ->> 'category'];
   END IF;
+  IF coalesce(array_length(v_label_slugs, 1), 0) = 0 THEN
+    v_label_slugs := ARRAY['other'];
+  END IF;
+
   IF v_comp_type IS NOT NULL THEN
     SELECT id INTO v_comp_type_id FROM competition_types WHERE slug = v_comp_type LIMIT 1;
   END IF;
@@ -341,20 +357,32 @@ BEGIN
 
   INSERT INTO competitions (
     title, title_norm, description, url, canonical_url, url_hash,
-    end_date, category_id, competition_type_id, entry_frequency,
+    end_date, competition_type_id, entry_frequency,
     prize_value, prize_description, entry_question, entry_answer, embedding,
     status, source
   )
   VALUES (
     v_title, competition_title_key(v_title),
     coalesce(draft ->> 'description', ''), v_url, v_canonical, v_hash,
-    v_end_date, v_category_id, v_comp_type_id, v_frequency, v_prize,
+    v_end_date, v_comp_type_id, v_frequency, v_prize,
     nullif(draft ->> 'prizeDescription', ''),
     nullif(draft ->> 'entryQuestion', ''),
     nullif(draft ->> 'entryAnswer', ''),
     v_embedding, 'pending', v_source
   )
   RETURNING id INTO v_id;
+
+  INSERT INTO competition_labels (competition_id, label_id)
+  SELECT v_id, lbl.id
+  FROM labels lbl
+  WHERE lbl.slug = ANY(v_label_slugs)
+  ON CONFLICT DO NOTHING;
+
+  IF NOT EXISTS (SELECT 1 FROM competition_labels WHERE competition_id = v_id) THEN
+    INSERT INTO competition_labels (competition_id, label_id)
+    SELECT v_id, lbl.id FROM labels lbl WHERE lbl.slug = 'other'
+    ON CONFLICT DO NOTHING;
+  END IF;
 
   INSERT INTO competition_channels (competition_id, url, canonical_url, url_hash, source)
   VALUES (v_id, v_url, v_canonical, v_hash, v_source)
@@ -383,7 +411,7 @@ AS $$
 DECLARE
   v_user uuid := nullif(payload ->> 'userId', '')::uuid;
   v_search text := btrim(coalesce(payload ->> 'search', ''));
-  v_category text := coalesce(nullif(payload ->> 'category', ''), 'all');
+  v_label text := coalesce(nullif(payload ->> 'label', ''), nullif(payload ->> 'category', ''), 'all');
   v_type text := coalesce(nullif(payload ->> 'competitionType', ''), 'all');
   v_tracking text := coalesce(nullif(payload ->> 'trackingState', ''), 'all');
   v_sort text := coalesce(nullif(payload ->> 'sort', ''), 'ending-soon');
@@ -401,17 +429,25 @@ BEGIN
     FROM competitions c
     WHERE c.status = 'live'
   ),
-  searched AS (
-    SELECT l.*, coalesce(cat.slug, 'other') AS category_slug
+  candidates AS (
+    SELECT l.*
     FROM live l
     LEFT JOIN competition_types ct ON ct.id = l.competition_type_id
-    LEFT JOIN prize_categories cat ON cat.id = l.category_id
     WHERE (v_search = ''
            OR l.title ILIKE '%' || v_search || '%'
            OR l.description ILIKE '%' || v_search || '%')
-      AND (v_category = 'all' OR cat.slug = v_category)
       AND (v_type = 'all' OR ct.slug = v_type)
       AND (v_include_ended OR l.end_date IS NULL OR l.end_date >= current_date)
+  ),
+  searched AS (
+    SELECT c.*
+    FROM candidates c
+    WHERE v_label = 'all' OR EXISTS (
+      SELECT 1
+      FROM competition_labels cl
+      JOIN labels lbl ON lbl.id = cl.label_id
+      WHERE cl.competition_id = c.id AND lbl.slug = v_label
+    )
   ),
   joined AS (
     SELECT s.*, coalesce(t.state::text, 'neutral') AS tracking
@@ -440,7 +476,11 @@ BEGIN
     SELECT * FROM ordered WHERE rn > v_offset AND rn <= v_offset + v_limit
   ),
   facets AS (
-    SELECT category_slug AS category, count(*) AS count FROM searched GROUP BY category_slug
+    SELECT lbl.slug AS label, count(*) AS count
+    FROM candidates c
+    JOIN competition_labels cl ON cl.competition_id = c.id
+    JOIN labels lbl ON lbl.id = cl.label_id
+    GROUP BY lbl.slug
   )
   SELECT jsonb_build_object(
     'items', coalesce((
@@ -456,8 +496,8 @@ BEGIN
         'ignored', count(*) FILTER (WHERE tracking = 'ignored')
       ) FROM joined
     ),
-    'categoryFacets', coalesce((
-      SELECT jsonb_agg(jsonb_build_object('category', category, 'count', count) ORDER BY count DESC, category)
+    'labelFacets', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('label', label, 'count', count) ORDER BY count DESC, label)
       FROM facets
     ), '[]'::jsonb)
   )
@@ -596,7 +636,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION api_list_categories(payload jsonb DEFAULT '{}'::jsonb)
+CREATE OR REPLACE FUNCTION api_list_labels(payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb
 LANGUAGE sql
 STABLE
@@ -611,7 +651,7 @@ AS $$
     ) ORDER BY display_order, name),
     '[]'::jsonb
   )
-  FROM prize_categories;
+  FROM labels;
 $$;
 
 CREATE OR REPLACE FUNCTION api_list_competition_types(payload jsonb DEFAULT '{}'::jsonb)
@@ -701,7 +741,7 @@ DECLARE
   v_status competition_status;
   v_url text;
   v_end_date date;
-  v_category_id uuid;
+  v_label_ids uuid[];
   v_comp_type_id uuid;
   v_row competitions;
 BEGIN
@@ -712,10 +752,15 @@ BEGIN
     RAISE EXCEPTION 'Unknown review action: %', v_action USING ERRCODE = '22023';
   END IF;
 
-  IF overrides ? 'category' THEN
-    SELECT id INTO v_category_id FROM prize_categories WHERE slug = overrides ->> 'category' LIMIT 1;
-    IF v_category_id IS NULL THEN
-      RAISE EXCEPTION 'Unknown category: %', overrides ->> 'category' USING ERRCODE = '22023';
+  IF overrides ? 'labels' THEN
+    IF jsonb_typeof(overrides -> 'labels') <> 'array' THEN
+      RAISE EXCEPTION 'overrides.labels must be an array of slugs' USING ERRCODE = '22023';
+    END IF;
+    SELECT array_agg(lbl.id) INTO v_label_ids
+    FROM jsonb_array_elements_text(overrides -> 'labels') AS elem(slug)
+    JOIN labels lbl ON lbl.slug = elem.slug;
+    IF coalesce(array_length(v_label_ids, 1), 0) <> jsonb_array_length(overrides -> 'labels') THEN
+      RAISE EXCEPTION 'Unknown label in %', overrides -> 'labels' USING ERRCODE = '22023';
     END IF;
   END IF;
 
@@ -747,7 +792,6 @@ BEGIN
       canonical_url = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN canonicalize_url(v_url) ELSE canonical_url END,
       url_hash = CASE WHEN v_url IS NOT NULL AND v_url <> '' THEN url_sha256(v_url) ELSE url_hash END,
       end_date = CASE WHEN overrides ? 'endDate' THEN v_end_date ELSE end_date END,
-      category_id = CASE WHEN v_category_id IS NOT NULL THEN v_category_id ELSE category_id END,
       competition_type_id = CASE WHEN v_comp_type_id IS NOT NULL THEN v_comp_type_id ELSE competition_type_id END,
       entry_frequency = CASE WHEN overrides ? 'entryFrequency'
                              AND overrides ->> 'entryFrequency' IN ('one-off', 'daily', 'weekly', 'monthly', 'instant')
@@ -767,6 +811,13 @@ BEGIN
       RAISE EXCEPTION 'That URL already exists on another listing'
         USING ERRCODE = '23505';
   END;
+
+  IF v_label_ids IS NOT NULL THEN
+    DELETE FROM competition_labels WHERE competition_id = v_id;
+    INSERT INTO competition_labels (competition_id, label_id)
+    SELECT v_id, unnest(v_label_ids)
+    ON CONFLICT DO NOTHING;
+  END IF;
 
   v_status := v_row.status;
 

@@ -4,7 +4,7 @@
     <thead>
       <tr>
         <th scope="col" class="col-main">Competition</th>
-        <th scope="col">Category</th>
+        <th scope="col">Labels</th>
         <th scope="col">Closing</th>
         <th scope="col" class="col-prize">Prize</th>
         <th scope="col" class="col-track">Tracking</th>
@@ -37,7 +37,9 @@
             </div>
           </td>
           <td>
-            <span class="category" [attr.data-category]="row.competition.category">{{ row.category }}</span>
+            @for (label of row.competition.labels; track label.slug) {
+              <span class="category" [attr.data-label]="label.slug">{{ label.name }}</span>
+            }
           </td>
           <td class="cell-date">
             <span class="date tabular">{{ row.endDate }}</span>

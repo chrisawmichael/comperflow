@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { COMPETITION_CATEGORIES, COMPETITION_SORTS } from '@comp-pulse/shared-models';
+import { COMPETITION_LABELS, COMPETITION_SORTS } from '@comp-pulse/shared-models';
 import { CompetitionStore } from '../store/competition-store';
 import type { TrackingFilter, ViewMode } from '../models/view';
 
@@ -17,7 +17,7 @@ interface TrackingTab {
 })
 export class FilterBar {
   protected readonly store = inject(CompetitionStore);
-  protected readonly categories = COMPETITION_CATEGORIES;
+  protected readonly labels = COMPETITION_LABELS;
   protected readonly sorts = COMPETITION_SORTS;
 
   protected readonly tabs = computed<readonly TrackingTab[]>(() => [
@@ -31,8 +31,8 @@ export class FilterBar {
     this.store.setSearch((event.target as HTMLInputElement).value);
   }
 
-  protected setCategory(event: Event): void {
-    this.store.setCategory((event.target as HTMLSelectElement).value);
+  protected setLabel(event: Event): void {
+    this.store.setLabel((event.target as HTMLSelectElement).value);
   }
 
   protected setSort(event: Event): void {

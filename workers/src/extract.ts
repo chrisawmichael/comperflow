@@ -68,7 +68,7 @@ Return ONLY a JSON object with this exact shape:
   "description": string,
   "url": string,
   "endDate": string | null,
-  "category": "cash" | "cars" | "holidays" | "tech" | "gaming" | "food-drink" | "vouchers" | "tickets" | "home-garden" | "family" | "other",
+  "labels": string[],
   "entryFrequency": "one-off" | "daily" | "weekly" | "monthly" | "instant" | null,
   "prizeValue": number | null,
   "prizeDescription": string | null,
@@ -77,6 +77,7 @@ Return ONLY a JSON object with this exact shape:
 }
 
 Rules:
+- labels: one or more of "cash", "cars", "holidays", "tech", "gaming", "food-drink", "vouchers", "tickets", "home-garden", "family", "other". Use more than one when the prize genuinely fits several.</string>
 - endDate must be an ISO date (YYYY-MM-DD). Use null when no closing date is stated.
 - prizeValue is the total retail value in GBP as a number, without currency symbols. Use null when unknown.
 - If the competition asks a quiz question, put the question in entryQuestion and the correct answer in entryAnswer. Only answer when the source text states or clearly implies the answer; otherwise use null.
@@ -126,10 +127,21 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
   const rawUrl = firstString(record, ['url', 'link', 'entryUrl']).trim();
   const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : post.url;
 
-  const categoryValue = firstString(record, ['category']).toLowerCase();
-  const category = isCompetitionCategory(categoryValue)
-    ? categoryValue
-    : inferCategory(`${title} ${description} ${(post.body ?? '').slice(0, 500)}`);
+  const inferred = inferCategory(`${title} ${description} ${(post.body ?? '').slice(0, 500)}`);
+  const rawLabels = Array.isArray(record['labels'])
+    ? record['labels'].filter((value): value is string => typeof value === 'string')
+    : [];
+  const labelSet = new Set<CompetitionCategory>();
+  for (const value of rawLabels) {
+    const slug = value.toLowerCase().trim();
+    if (isCompetitionCategory(slug)) {
+      labelSet.add(slug);
+    }
+  }
+  if (labelSet.size === 0) {
+    labelSet.add(inferred);
+  }
+  const labels = [...labelSet];
 
   const frequencyValue = firstString(record, ['entryFrequency', 'frequency']).toLowerCase();
   const entryFrequency = normalizeFrequency(frequencyValue);
@@ -142,7 +154,7 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
     description,
     url,
     endDate: toIsoDate(record['endDate']),
-    category,
+    labels,
     entryFrequency,
     prizeValue: parsePrizeValue(record['prizeValue']),
     prizeDescription: nullableString(record['prizeDescription']),

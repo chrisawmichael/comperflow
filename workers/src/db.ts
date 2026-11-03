@@ -12,7 +12,7 @@ export const SQL_FUNCTIONS = [
   'api_review_competition',
   'api_dashboard_stats',
   'api_add_comment',
-  'api_list_categories',
+  'api_list_labels',
   'api_list_competition_types',
   'api_list_forums',
 ] as const;

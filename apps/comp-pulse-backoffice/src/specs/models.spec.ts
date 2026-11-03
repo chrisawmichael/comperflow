@@ -14,14 +14,14 @@ import {
   type ReviewDraft,
 } from '../app/models/review';
 import { filterQueue } from '../app/signals/queue-view';
-import { makeCompetition } from './fixtures';
+import { makeCompetition, makeLabel } from './fixtures';
 
 const draft: ReviewDraft = {
   title: '  Win a car  ',
   description: ' A description ',
   url: ' https://example.com/win ',
   endDate: '2030-05-18',
-  category: 'cars',
+  labels: ['cars'],
   prizeValue: '32,000',
   prizeDescription: ' An electric car ',
   entryQuestion: 'What colour?',
@@ -36,7 +36,7 @@ describe('draftFromCompetition', () => {
       description: 'A four-figure gift card for the home department.',
       url: 'https://example.com/john-lewis',
       endDate: '2030-05-18',
-      category: 'vouchers',
+      labels: ['vouchers'],
       prizeValue: '1000',
       prizeDescription: '£1,000 John Lewis gift card',
       entryQuestion: '',
@@ -56,7 +56,7 @@ describe('overridesFromDraft', () => {
       description: 'A description',
       url: 'https://example.com/win',
       endDate: '2030-05-18',
-      category: 'cars',
+      labels: ['cars'],
       prizeValue: 32000,
       prizeDescription: 'An electric car',
       entryQuestion: 'What colour?',
@@ -144,13 +144,13 @@ describe('apiErrorMessage', () => {
 describe('filterQueue', () => {
   const items = [
     makeCompetition({ id: 'a', title: 'Voucher giveaway' }),
-    makeCompetition({ id: 'b', title: 'Car competition', category: 'cars' }),
+    makeCompetition({ id: 'b', title: 'Car competition', labels: [makeLabel('cars', 'Cars & Automotive')] }),
   ];
 
-  it('matches title and category', () => {
+  it('matches title and labels', () => {
     expect(filterQueue(items, 'competition').map((item) => item.id)).toEqual(['b']);
     expect(filterQueue(items, 'voucher').map((item) => item.id)).toEqual(['a']);
-    expect(filterQueue(items, 'cars').map((item) => item.id)).toEqual(['b']);
+    expect(filterQueue(items, 'automotive').map((item) => item.id)).toEqual(['b']);
   });
 
   it('returns the original list for an empty term', () => {

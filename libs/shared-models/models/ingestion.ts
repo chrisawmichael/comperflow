@@ -17,7 +17,7 @@ export interface ExtractedCompetitionDraft {
   readonly description: string;
   readonly url: string;
   readonly endDate: string | null;
-  readonly category: CompetitionCategory;
+  readonly labels: readonly CompetitionCategory[];
   readonly entryFrequency: EntryFrequency | null;
   readonly prizeValue: number | null;
   readonly prizeDescription: string | null;

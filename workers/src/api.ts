@@ -76,8 +76,8 @@ export function createApiServer(options: ApiServerOptions): Server {
         return;
       }
 
-      if (method === 'GET' && path === '/api/categories') {
-        sendJson(res, 200, await options.call('api_list_categories', {}), corsOrigin);
+      if (method === 'GET' && path === '/api/labels') {
+        sendJson(res, 200, await options.call('api_list_labels', {}), corsOrigin);
         return;
       }
 

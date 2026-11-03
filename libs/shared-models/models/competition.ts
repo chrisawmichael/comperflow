@@ -29,7 +29,7 @@ export interface CategoryOption {
   readonly label: string;
 }
 
-export const COMPETITION_CATEGORIES: readonly CategoryOption[] = [
+export const COMPETITION_LABELS: readonly CategoryOption[] = [
   { value: 'cash', label: 'Cash' },
   { value: 'cars', label: 'Cars' },
   { value: 'holidays', label: 'Holidays' },
@@ -45,7 +45,7 @@ export const COMPETITION_CATEGORIES: readonly CategoryOption[] = [
 
 export type EntryFrequency = 'one-off' | 'daily' | 'weekly' | 'monthly' | 'instant';
 
-export interface PrizeCategory {
+export interface CompetitionLabel {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
@@ -107,9 +107,8 @@ export interface Competition {
   readonly canonicalUrl: string;
   /** ISO-8601 calendar date (`YYYY-MM-DD`). Null when the closing date is unknown. */
   readonly endDate: string | null;
-  readonly category: CompetitionCategory;
-  readonly categoryId?: string | null;
-  readonly categoryName?: string | null;
+  /** One or more labels, ordered by catalogue display order. */
+  readonly labels: readonly CompetitionLabel[];
   readonly competitionTypeId?: string | null;
   readonly competitionType?: string | null;
   readonly competitionTypeName?: string | null;
@@ -135,9 +134,9 @@ export interface Competition {
 export type CompetitionRecord = Omit<Competition, 'trackingState' | 'channels'>;
 
 export function isCompetitionCategory(value: string): value is CompetitionCategory {
-  return COMPETITION_CATEGORIES.some((option) => option.value === value);
+  return COMPETITION_LABELS.some((option) => option.value === value);
 }
 
 export function categoryLabel(category: string): string {
-  return COMPETITION_CATEGORIES.find((option) => option.value === category)?.label ?? 'Other';
+  return COMPETITION_LABELS.find((option) => option.value === category)?.label ?? 'Other';
 }

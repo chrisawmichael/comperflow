@@ -37,10 +37,10 @@ describe('CompetitionStore', () => {
     expect(store.competitions()).toHaveLength(1);
 
     store.setSearch('');
-    store.setCategory('cars');
+    store.setLabel('cars');
     expect(store.competitions()).toEqual([expect.objectContaining({ id: 'car' })]);
 
-    store.setCategory('all');
+    store.setLabel('all');
     store.setTrackingFilter('entered');
     expect(store.competitions()).toEqual([expect.objectContaining({ id: 'coffee' })]);
 
@@ -52,11 +52,11 @@ describe('CompetitionStore', () => {
     expect(store.competitions()).toHaveLength(2);
   });
 
-  it('ignores unknown categories and sort values', () => {
+  it('ignores unknown labels and sort values', () => {
     store.load();
-    store.setCategory('not-real');
+    store.setLabel('not-real');
     store.setSort('made-up');
-    expect(store.category()).toBe('all');
+    expect(store.label()).toBe('all');
     expect(store.sort()).toBe('ending-soon');
   });
 

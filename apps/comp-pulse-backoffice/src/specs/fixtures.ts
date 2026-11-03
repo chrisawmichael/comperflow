@@ -2,12 +2,17 @@ import { of, throwError } from 'rxjs';
 import type {
   Competition,
   CompetitionDetailResponse,
+  CompetitionLabel,
   DashboardStats,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
   ReviewQueueResponse,
 } from '@comp-pulse/shared-models';
+
+export function makeLabel(slug: string, name: string, displayOrder = 1): CompetitionLabel {
+  return { id: `lbl-${slug}`, slug, name, displayOrder };
+}
 
 export function makeCompetition(overrides: Partial<Competition> = {}): Competition {
   return {
@@ -17,7 +22,7 @@ export function makeCompetition(overrides: Partial<Competition> = {}): Competiti
     url: 'https://example.com/john-lewis',
     canonicalUrl: 'https://example.com/john-lewis',
     endDate: '2030-05-18',
-    category: 'vouchers',
+    labels: [makeLabel('vouchers', 'Vouchers & Gift Cards', 7)],
     entryFrequency: 'one-off',
     prizeValue: 1000,
     prizeDescription: '£1,000 John Lewis gift card',
@@ -41,7 +46,7 @@ const SECOND = makeCompetition({
   url: 'https://example.com/dyson',
   canonicalUrl: 'https://example.com/dyson',
   endDate: null,
-  category: 'tech',
+  labels: [makeLabel('tech', 'Tech & Gadgets', 4)],
   prizeValue: 479,
   channelCount: 2,
 });
@@ -93,7 +98,9 @@ export class FakeBackofficeApi {
       description: overrides.description ?? base.description,
       url: overrides.url ?? base.url,
       endDate: overrides.endDate === undefined ? base.endDate : overrides.endDate,
-      category: overrides.category ?? base.category,
+      labels: overrides.labels
+        ? overrides.labels.map((slug) => makeLabel(slug, slug))
+        : base.labels,
       entryFrequency: overrides.entryFrequency ?? base.entryFrequency,
       prizeValue: overrides.prizeValue === undefined ? base.prizeValue : overrides.prizeValue,
       prizeDescription: overrides.prizeDescription === undefined ? base.prizeDescription : overrides.prizeDescription,

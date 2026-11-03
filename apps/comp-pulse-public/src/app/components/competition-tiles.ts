@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { categoryLabel, type Competition } from '@comp-pulse/shared-models';
+import type { Competition } from '@comp-pulse/shared-models';
 import { TrackingToggle } from './tracking-toggle';
 import { daysRemaining, endDateLabel, formatDate, formatPrize } from '../models/view';
 
@@ -19,7 +19,6 @@ export class CompetitionTiles {
       const remaining = daysRemaining(competition.endDate);
       return {
         competition,
-        category: categoryLabel(competition.category),
         endDate: formatDate(competition.endDate),
         endLabel: endDateLabel(competition.endDate),
         prize: formatPrize(competition.prizeValue),

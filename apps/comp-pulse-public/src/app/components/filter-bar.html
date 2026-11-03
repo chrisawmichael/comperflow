@@ -14,11 +14,11 @@
     </label>
 
     <div class="control">
-      <label class="visually-hidden" for="category-select">Category</label>
-      <select id="category-select" data-testid="category-select" [value]="store.category()" (change)="setCategory($event)">
-        <option value="all">All categories</option>
-        @for (category of categories; track category.value) {
-          <option [value]="category.value">{{ category.label }}</option>
+      <label class="visually-hidden" for="category-select">Label</label>
+      <select id="category-select" data-testid="category-select" [value]="store.label()" (change)="setLabel($event)">
+        <option value="all">All labels</option>
+        @for (label of labels; track label.value) {
+          <option [value]="label.value">{{ label.label }}</option>
         }
       </select>
     </div>

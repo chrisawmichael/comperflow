@@ -61,7 +61,9 @@
           >
             <span class="item__title">{{ item.title }}</span>
             <span class="item__meta">
-              <span>{{ item.category }}</span>
+              @for (label of item.labels; track label.slug) {
+                <span class="item__label">{{ label.name }}</span>
+              }
             </span>
             <span class="item__meta">
               <span class="tabular">{{ formatDate(item.endDate) }}</span>

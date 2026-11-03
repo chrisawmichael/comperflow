@@ -2,7 +2,9 @@
   @for (card of cards(); track card.competition.id) {
     <li class="tile" data-testid="competition-tile" [attr.data-competition-id]="card.competition.id">
       <div class="tile__top">
-        <span class="category">{{ card.category }}</span>
+        @for (label of card.competition.labels; track label.slug) {
+          <span class="category">{{ label.name }}</span>
+        }
         @if (card.competition.channelCount > 1) {
           <span class="routes">{{ card.competition.channelCount }} entry routes</span>
         }

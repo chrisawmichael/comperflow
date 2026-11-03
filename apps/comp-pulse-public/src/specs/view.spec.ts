@@ -6,10 +6,10 @@ import {
   formatDate,
   formatPrize,
   formatRelativeTime,
-  parseCategory,
+  parseLabel,
   sortCompetitions,
 } from '../app/models/view';
-import { makeCompetition } from './fixtures';
+import { makeCompetition, makeLabel } from './fixtures';
 
 const TODAY = new Date(2026, 10, 2); // 2 November 2026, local time
 
@@ -17,7 +17,7 @@ const coffee = makeCompetition({
   id: 'coffee',
   title: 'Coffee for a Year',
   description: 'A monthly coffee subscription.',
-  category: 'food-drink',
+  labels: [makeLabel('food-drink', 'Food & Drink', 6)],
   prizeValue: 480,
   endDate: '2026-11-04',
   trackingState: 'entered',
@@ -28,7 +28,7 @@ const vouchers = makeCompetition({
   id: 'vouchers',
   title: '£250 Amazon Voucher',
   description: 'Spend it on anything.',
-  category: 'vouchers',
+  labels: [makeLabel('vouchers', 'Vouchers', 7)],
   prizeValue: 250,
   endDate: null,
   trackingState: 'ignored',
@@ -39,7 +39,7 @@ const car = makeCompetition({
   id: 'car',
   title: 'Win a Brand New Electric Car',
   description: 'A fully electric hatchback.',
-  category: 'cars',
+  labels: [makeLabel('cars', 'Cars & Automotive', 2), makeLabel('tech', 'Tech & Gadgets', 4)],
   prizeValue: 32000,
   endDate: '2026-11-10',
   trackingState: 'neutral',
@@ -49,25 +49,30 @@ const car = makeCompetition({
 const items = [coffee, vouchers, car];
 
 describe('filterCompetitions', () => {
-  it('matches every search term across title, description and category', () => {
-    expect(filterCompetitions(items, { search: 'amazon voucher', category: 'all', tracking: 'all' })).toEqual([
+  it('matches every search term across title, description and labels', () => {
+    expect(filterCompetitions(items, { search: 'amazon voucher', label: 'all', tracking: 'all' })).toEqual([
       vouchers,
     ]);
-    expect(filterCompetitions(items, { search: 'subscription', category: 'all', tracking: 'all' })).toEqual([
+    expect(filterCompetitions(items, { search: 'subscription', label: 'all', tracking: 'all' })).toEqual([
       coffee,
     ]);
-    expect(filterCompetitions(items, { search: 'cars', category: 'all', tracking: 'all' })).toEqual([car]);
+    expect(filterCompetitions(items, { search: 'cars', label: 'all', tracking: 'all' })).toEqual([car]);
   });
 
-  it('filters by category and tracking state', () => {
-    expect(filterCompetitions(items, { search: '', category: 'food-drink', tracking: 'all' })).toEqual([coffee]);
-    expect(filterCompetitions(items, { search: '', category: 'all', tracking: 'ignored' })).toEqual([vouchers]);
-    expect(filterCompetitions(items, { search: '', category: 'all', tracking: 'neutral' })).toEqual([car]);
+  it('filters by label and tracking state', () => {
+    expect(filterCompetitions(items, { search: '', label: 'food-drink', tracking: 'all' })).toEqual([coffee]);
+    expect(filterCompetitions(items, { search: '', label: 'all', tracking: 'ignored' })).toEqual([vouchers]);
+    expect(filterCompetitions(items, { search: '', label: 'all', tracking: 'neutral' })).toEqual([car]);
+  });
+
+  it('treats every label on a listing as matchable', () => {
+    expect(filterCompetitions(items, { search: '', label: 'tech', tracking: 'all' })).toEqual([car]);
+    expect(filterCompetitions(items, { search: '', label: 'cars', tracking: 'all' })).toEqual([car]);
   });
 
   it('returns everything when filters are empty', () => {
-    expect(filterCompetitions(items, { search: '', category: 'all', tracking: 'all' })).toHaveLength(3);
-    expect(filterCompetitions(items, { search: 'nothing-matches', category: 'all', tracking: 'all' })).toEqual([]);
+    expect(filterCompetitions(items, { search: '', label: 'all', tracking: 'all' })).toHaveLength(3);
+    expect(filterCompetitions(items, { search: 'nothing-matches', label: 'all', tracking: 'all' })).toEqual([]);
   });
 });
 
@@ -127,9 +132,9 @@ describe('formatting', () => {
     expect(formatRelativeTime(new Date('2026-11-02T09:00:00.000Z'), now)).toBe('Synced 3h ago');
   });
 
-  it('validates category selections', () => {
-    expect(parseCategory('gaming')).toBe('gaming');
-    expect(parseCategory('all')).toBe('all');
-    expect(parseCategory('not-a-category')).toBe('all');
+  it('validates label selections', () => {
+    expect(parseLabel('gaming')).toBe('gaming');
+    expect(parseLabel('all')).toBe('all');
+    expect(parseLabel('not-a-category')).toBe('all');
   });
 });

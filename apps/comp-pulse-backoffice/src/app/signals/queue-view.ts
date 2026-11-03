@@ -7,6 +7,9 @@ export function filterQueue(items: readonly Competition[], term: string): readon
     return items;
   }
   return items.filter((item) =>
-    [item.title, item.category, item.description].join(' ').toLowerCase().includes(search),
+    [item.title, item.description, ...item.labels.map((label) => `${label.name} ${label.slug}`)]
+      .join(' ')
+      .toLowerCase()
+      .includes(search),
   );
 }

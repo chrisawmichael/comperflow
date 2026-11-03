@@ -61,7 +61,7 @@ function draft(overrides: Partial<ExtractedCompetitionDraft> = {}): ExtractedCom
     description: 'A test listing created by the database integration suite.',
     url: `https://dbtest.example.com/${randomUUID()}`,
     endDate: null,
-    category: 'holidays',
+    labels: ['holidays'],
     entryFrequency: 'one-off',
     prizeValue: 500,
     prizeDescription: 'A spa weekend for two',
@@ -300,14 +300,17 @@ describe('backoffice review workflow', () => {
       action: 'approve',
       overrides: {
         title: 'DBTest Approved Listing',
-        category: 'tech',
+        labels: ['tech'],
         endDate: '2032-01-15',
       },
     });
 
     assert.equal(approved.competition.status, 'live');
     assert.equal(approved.competition.title, 'DBTest Approved Listing');
-    assert.equal(approved.competition.category, 'tech');
+    assert.deepEqual(
+      approved.competition.labels.map((label) => label.slug),
+      ['tech'],
+    );
     assert.equal(approved.competition.endDate, '2032-01-15');
     assert.ok(approved.competition.publishedAt);
 
@@ -381,7 +384,7 @@ describe('public directory API', () => {
     assert.equal(payload.counts.all, payload.total);
     assert.ok(payload.counts.entered >= 2);
     assert.ok(payload.counts.ignored >= 1);
-    assert.ok(payload.categoryFacets.length > 0);
+    assert.ok(payload.labelFacets.length > 0);
   });
 
   it('filters by search, category and tracking state', async () => {
@@ -394,10 +397,10 @@ describe('public directory API', () => {
 
     const gaming = await call<ListCompetitionsResponse>('api_list_competitions', {
       userId: DEMO_USER_ID,
-      category: 'gaming',
+      label: 'gaming',
     });
     assert.ok(gaming.total >= 1);
-    assert.ok(gaming.items.every((item) => item.category === 'gaming'));
+    assert.ok(gaming.items.every((item) => item.labels.some((label) => label.slug === 'gaming')));
 
     const ignored = await call<ListCompetitionsResponse>('api_list_competitions', {
       userId: DEMO_USER_ID,
@@ -456,7 +459,7 @@ describe('dashboard and audit trail', () => {
   });
 
   it('allows adding and querying user comments and forum sources', async () => {
-    const categories = await call<Array<{ slug: string; name: string }>>('api_list_categories');
+    const categories = await call<Array<{ slug: string; name: string }>>('api_list_labels');
     assert.ok(categories.length >= 10);
 
     const forums = await call<Array<{ slug: string; name: string }>>('api_list_forums');

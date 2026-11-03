@@ -13,7 +13,7 @@ export const COMPETITION_SORTS: readonly { value: CompetitionSort; label: string
 export interface ListCompetitionsRequest {
   readonly userId: string;
   readonly search?: string;
-  readonly category?: CompetitionCategory | 'all';
+  readonly label?: CompetitionCategory | 'all';
   readonly trackingState?: TrackingState | 'all';
   readonly sort?: CompetitionSort;
   readonly includeEnded?: boolean;
@@ -21,8 +21,8 @@ export interface ListCompetitionsRequest {
   readonly offset?: number;
 }
 
-export interface CategoryFacet {
-  readonly category: CompetitionCategory;
+export interface LabelFacet {
+  readonly label: CompetitionCategory;
   readonly count: number;
 }
 
@@ -30,7 +30,7 @@ export interface ListCompetitionsResponse {
   readonly items: Competition[];
   readonly total: number;
   readonly counts: TrackingCounts;
-  readonly categoryFacets: CategoryFacet[];
+  readonly labelFacets: LabelFacet[];
 }
 
 export interface SetTrackingRequest {
@@ -63,7 +63,7 @@ export interface ReviewOverrides {
   readonly description?: string;
   readonly url?: string;
   readonly endDate?: string | null;
-  readonly category?: CompetitionCategory;
+  readonly labels?: readonly CompetitionCategory[];
   readonly entryFrequency?: Competition['entryFrequency'];
   readonly prizeValue?: number | null;
   readonly prizeDescription?: string | null;

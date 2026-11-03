@@ -41,7 +41,7 @@ describe('parseExtraction', () => {
     const draft = parseExtraction('{"category":"not-a-category"}', post);
     assert.equal(draft.title, 'Fallback title');
     assert.equal(draft.url, post.url);
-    assert.equal(draft.category, 'vouchers');
+    assert.deepEqual(draft.labels, ['vouchers']);
     assert.equal(draft.endDate, null);
     assert.equal(draft.entryFrequency, null);
   });

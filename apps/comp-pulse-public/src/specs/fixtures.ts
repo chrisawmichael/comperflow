@@ -1,6 +1,7 @@
 import { of, throwError } from 'rxjs';
 import type {
   Competition,
+  CompetitionLabel,
   ListCompetitionsRequest,
   ListCompetitionsResponse,
   SetTrackingRequest,
@@ -9,17 +10,20 @@ import type {
 
 let sequence = 0;
 
+export function makeLabel(slug: string, name: string, displayOrder = 1): CompetitionLabel {
+  return { id: `lbl-${slug}`, slug, name, displayOrder };
+}
+
 export function makeCompetition(overrides: Partial<Competition> = {}): Competition {
   sequence += 1;
   return {
     id: `00000000-0000-4000-8000-${sequence.toString().padStart(12, '0')}`,
     title: `Competition ${sequence}`,
-    promoter: 'Test Promoter',
     description: 'A test competition.',
     url: `https://example.com/competition-${sequence}`,
     canonicalUrl: `https://example.com/competition-${sequence}`,
     endDate: '2030-01-15',
-    category: 'vouchers',
+    labels: [makeLabel('vouchers', 'Vouchers', 7)],
     entryFrequency: 'one-off',
     prizeValue: 100,
     prizeDescription: 'A test prize',
@@ -52,8 +56,7 @@ export class FakeCompetitionApi {
       makeCompetition({
         id: 'coffee',
         title: 'Coffee for a Year',
-        promoter: 'Green Leaf Publishing',
-        category: 'food-drink',
+        labels: [makeLabel('food-drink', 'Food & Drink', 6)],
         endDate: '2030-11-04',
         prizeValue: 480,
         trackingState: 'entered',
@@ -61,8 +64,7 @@ export class FakeCompetitionApi {
       makeCompetition({
         id: 'car',
         title: 'Win a Car',
-        promoter: 'Trailblazer Media',
-        category: 'cars',
+        labels: [makeLabel('cars', 'Cars & Automotive', 2), makeLabel('tech', 'Tech & Gadgets', 4)],
         endDate: '2030-11-10',
         prizeValue: 32000,
         trackingState: 'neutral',
@@ -70,7 +72,7 @@ export class FakeCompetitionApi {
     ],
     total: 2,
     counts: { all: 2, neutral: 1, entered: 1, ignored: 0 },
-    categoryFacets: [],
+    labelFacets: [],
   };
 
   listCompetitions(request: ListCompetitionsRequest) {

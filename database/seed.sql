@@ -7,8 +7,8 @@ INSERT INTO users (id, email, display_name)
 VALUES ('00000000-0000-4000-8000-000000000001', 'demo@comp-pulse.local', 'Demo Comper')
 ON CONFLICT (email) DO NOTHING;
 
--- 2. Prize Categories
-INSERT INTO prize_categories (id, slug, name, icon, display_order) VALUES
+-- 2. Labels
+INSERT INTO labels (id, slug, name, icon, display_order) VALUES
   ('00000000-0000-4000-a000-000000000001', 'cash', 'Cash & Currency', 'banknotes', 1),
   ('00000000-0000-4000-a000-000000000002', 'cars', 'Cars & Automotive', 'car', 2),
   ('00000000-0000-4000-a000-000000000003', 'holidays', 'Holidays & Travel', 'plane', 3),
@@ -42,31 +42,9 @@ INSERT INTO forums (id, slug, name, base_url) VALUES
 ON CONFLICT (slug) DO NOTHING;
 
 -- 5. Competitions
-INSERT INTO competitions (
-  id, title, title_norm, description, url, canonical_url, url_hash,
-  end_date, category_id, competition_type_id, entry_frequency,
-  prize_value, prize_description, entry_question, entry_answer, status, source, published_at
-)
-SELECT
-  v.id::uuid,
-  v.title,
-  competition_title_key(v.title),
-  v.description,
-  v.url,
-  canonicalize_url(v.url),
-  url_sha256(v.url),
-  current_date + v.offset_days,
-  (SELECT id FROM prize_categories WHERE slug = v.category),
-  (SELECT id FROM competition_types WHERE slug = v.comp_type),
-  v.frequency,
-  v.prize_value,
-  v.prize_description,
-  v.question,
-  v.answer,
-  v.status::competition_status,
-  'seed',
-  CASE WHEN v.status = 'live' THEN now() - interval '2 days' ELSE NULL END
-FROM (VALUES
+WITH source (id, title, description, url, offset_days, category, comp_type, frequency,
+             prize_value, prize_description, question, answer, status) AS (
+VALUES
   ('20000000-0000-4000-8000-000000000001', '£5,000 Cash Giveaway (Acme)',
    'Answer one question to be in with a chance of winning five thousand pounds in cash.',
    'https://seed.comp-pulse.test/win-5000-cash?utm_source=newsletter', 7, 'cash', 'simple-form', 'one-off', 5000,
@@ -146,9 +124,56 @@ FROM (VALUES
    'A festive hamper from last season.',
    'https://seed.comp-pulse.test/christmas-hamper', -30, 'food-drink', 'simple-form', 'one-off', 150,
    'Festive hamper.', NULL, NULL, 'archived')
-) AS v(id, title, description, url, offset_days, category, comp_type, frequency,
-       prize_value, prize_description, question, answer, status)
-ON CONFLICT (id) DO NOTHING;
+),
+upserted AS (
+  INSERT INTO competitions (
+    id, title, title_norm, description, url, canonical_url, url_hash,
+    end_date, competition_type_id, entry_frequency,
+    prize_value, prize_description, entry_question, entry_answer, status, source, published_at
+  )
+  SELECT
+    s.id::uuid,
+    s.title,
+    competition_title_key(s.title),
+    s.description,
+    s.url,
+    canonicalize_url(s.url),
+    url_sha256(s.url),
+    current_date + s.offset_days,
+    (SELECT id FROM competition_types WHERE slug = s.comp_type),
+    s.frequency,
+    s.prize_value,
+    s.prize_description,
+    s.question,
+    s.answer,
+    s.status::competition_status,
+    'seed',
+    CASE WHEN s.status = 'live' THEN now() - interval '2 days' ELSE NULL END
+  FROM source s
+  ON CONFLICT (id) DO NOTHING
+  RETURNING id
+)
+-- The seeded category becomes the primary label. Labels are attached from the
+-- source rows rather than the insert's RETURNING set so re-running the seed on
+-- an existing volume still repairs any missing label links.
+INSERT INTO competition_labels (competition_id, label_id)
+SELECT s.id::uuid, lbl.id
+FROM source s
+JOIN labels lbl ON lbl.slug = s.category
+ON CONFLICT DO NOTHING;
+
+-- A few listings genuinely belong in more than one place.
+INSERT INTO competition_labels (competition_id, label_id)
+SELECT m.competition_id::uuid, lbl.id
+FROM (VALUES
+  ('20000000-0000-4000-8000-000000000001', 'family'),
+  ('20000000-0000-4000-8000-000000000004', 'tech'),
+  ('20000000-0000-4000-8000-000000000005', 'cash'),
+  ('20000000-0000-4000-8000-000000000010', 'family'),
+  ('20000000-0000-4000-8000-000000000013', 'holidays')
+) AS m(competition_id, slug)
+JOIN labels lbl ON lbl.slug = m.slug
+ON CONFLICT DO NOTHING;
 
 -- 6. Forum Sources (demonstrating competitions discovered across MSE, Loquax, and HUKD)
 INSERT INTO competition_forums (competition_id, forum_id, thread_url, thread_title, discovered_at) VALUES

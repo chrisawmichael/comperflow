@@ -3,7 +3,6 @@ import { Injectable, inject } from '@angular/core';
 import type {
   CompetitionDetailResponse,
   DashboardStats,
-  DedupEventsResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -25,10 +24,6 @@ export class BackofficeApiService {
 
   stats(): Observable<DashboardStats> {
     return this.http.get<DashboardStats>('/api/stats');
-  }
-
-  dedupEvents(limit = 20): Observable<DedupEventsResponse> {
-    return this.http.get<DedupEventsResponse>(`/api/dedup-events?limit=${limit}`);
   }
 
   competitionDetail(competitionId: string): Observable<CompetitionDetailResponse> {

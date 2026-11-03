@@ -182,6 +182,19 @@ FROM competitions c
 WHERE c.id::text LIKE '20000000-0000-4000-8000-%'
 ON CONFLICT (url_hash) DO NOTHING;
 
+-- A mirror the Tier 1 funnel folded onto the Nintendo listing. Two channels on
+-- one competition is what `mergedChannels` and the detail API report on.
+INSERT INTO competition_channels (id, competition_id, url, canonical_url, url_hash, source)
+VALUES (
+  '30000000-0000-4000-8000-000000000001',
+  '20000000-0000-4000-8000-000000000004',
+  'https://mirror.example.net/switch-bundle?utm_source=mirror',
+  canonicalize_url('https://mirror.example.net/switch-bundle?utm_source=mirror'),
+  url_sha256('https://mirror.example.net/switch-bundle?utm_source=mirror'),
+  'mirror'
+)
+ON CONFLICT (url_hash) DO NOTHING;
+
 -- 8. User Comments and Discussion Threads
 INSERT INTO competition_comments (id, competition_id, user_id, parent_id, content, is_pinned, created_at) VALUES
   ('40000000-0000-4000-8000-000000000001',

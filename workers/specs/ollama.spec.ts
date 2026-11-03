@@ -15,7 +15,6 @@ let requests: CapturedRequest[] = [];
 let embedDimensions = 768;
 let chatContent = JSON.stringify({
   title: 'Win a £500 voucher',
-  promoter: 'Mock Promoter',
   description: 'A mock competition.',
   url: 'https://mock.example/win',
   endDate: '2027-05-01',
@@ -112,7 +111,6 @@ describe('OllamaClient', () => {
     const draft = await client.extract(post);
 
     assert.equal(draft.title, 'Win a £500 voucher');
-    assert.equal(draft.promoter, 'Mock Promoter');
     assert.equal(draft.prizeValue, 500);
     assert.equal(draft.endDate, '2027-05-01');
 

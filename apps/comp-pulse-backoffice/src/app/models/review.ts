@@ -2,14 +2,12 @@ import type {
   Competition,
   CompetitionCategory,
   CompetitionStatus,
-  DedupEvent,
   ReviewAction,
   ReviewOverrides,
 } from '@comp-pulse/shared-models';
 
 export interface ReviewDraft {
   readonly title: string;
-  readonly promoter: string;
   readonly description: string;
   readonly url: string;
   readonly endDate: string;
@@ -32,7 +30,6 @@ export const QUEUE_FILTERS: readonly { value: ReviewQueueFilter; label: string }
 export function draftFromCompetition(competition: Competition): ReviewDraft {
   return {
     title: competition.title,
-    promoter: competition.promoter === 'Unknown promoter' ? '' : competition.promoter,
     description: competition.description,
     url: competition.url,
     endDate: competition.endDate ?? '',
@@ -47,7 +44,6 @@ export function draftFromCompetition(competition: Competition): ReviewDraft {
 export function overridesFromDraft(draft: ReviewDraft): ReviewOverrides {
   return {
     title: draft.title.trim() || undefined,
-    promoter: draft.promoter.trim() || undefined,
     description: draft.description.trim(),
     url: draft.url.trim() || undefined,
     endDate: draft.endDate.trim() ? draft.endDate.trim() : null,
@@ -182,15 +178,6 @@ export function formatDateTime(value: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(value));
-}
-
-export function similarityLabel(value: number | null): string {
-  return value === null ? 'Exact hash match' : `${Math.round(value * 100)}% similar`;
-}
-
-export function eventLabel(event: DedupEvent): string {
-  const tier = event.tier === null ? 'new' : `tier ${event.tier}`;
-  return `${event.decision} · ${tier}`;
 }
 
 /** Extracts the API's JSON error message before falling back to the HTTP failure text. */

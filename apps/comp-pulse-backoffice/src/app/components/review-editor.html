@@ -7,8 +7,6 @@
         </span>
         <h2 data-testid="selected-title">{{ selected.title }}</h2>
         <p class="meta">
-          <span>{{ selected.promoter }}</span>
-          <span class="dot" aria-hidden="true">·</span>
           <code>{{ selected.id }}</code>
         </p>
       </div>
@@ -63,16 +61,6 @@
             data-testid="draft-title"
             [value]="draft.title"
             (input)="setText('title', $event)"
-          />
-        </label>
-
-        <label class="field">
-          <span>Promoter</span>
-          <input
-            type="text"
-            data-testid="draft-promoter"
-            [value]="draft.promoter"
-            (input)="setText('promoter', $event)"
           />
         </label>
 

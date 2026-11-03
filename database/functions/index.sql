@@ -55,9 +55,17 @@ BEGIN
     work := substr(work, 1, hash_pos - 1);
   END IF;
 
-  IF work ~* '^https?://' THEN
-    scheme := lower(substr(work, 1, position('://' IN work) - 1));
-    rest := substr(work, position('://' IN work) + 3);
+  -- Mirrors the TypeScript guard: only http(s) can identify a listing, so any
+  -- other scheme is rejected rather than silently rewritten to https.
+  IF work ~* '^[A-Za-z][A-Za-z0-9+.-]*:' THEN
+    scheme := lower(split_part(work, ':', 1));
+    IF scheme NOT IN ('http', 'https') THEN
+      RAISE EXCEPTION 'Unsupported URL protocol: %', scheme USING ERRCODE = '22023';
+    END IF;
+    rest := substr(work, position(':' IN work) + 1);
+    IF left(rest, 2) = '//' THEN
+      rest := substr(rest, 3);
+    END IF;
   ELSE
     scheme := 'https';
     rest := work;

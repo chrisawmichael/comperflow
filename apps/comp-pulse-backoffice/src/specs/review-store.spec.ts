@@ -15,12 +15,12 @@ beforeEach(() => {
 });
 
 describe('ReviewStore', () => {
-  it('loads the queue, stats and audit trail, then selects the first listing', () => {
+  it('loads the queue and stats, then selects the first listing', () => {
     store.load();
 
     expect(store.queue().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
     expect(store.stats()?.pending).toBe(2);
-    expect(store.events()).toHaveLength(2);
+    expect(store.stats()?.forumSources).toBe(4);
     expect(store.selectedId()).toBe('pending-1');
     expect(store.draft()?.title).toContain('John Lewis');
     expect(api.detailCalls).toEqual(['pending-1']);

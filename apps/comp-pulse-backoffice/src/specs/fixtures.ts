@@ -3,7 +3,6 @@ import type {
   Competition,
   CompetitionDetailResponse,
   DashboardStats,
-  DedupEventsResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -14,7 +13,6 @@ export function makeCompetition(overrides: Partial<Competition> = {}): Competiti
   return {
     id: 'pending-1',
     title: 'Win a £1,000 John Lewis Gift Card',
-    promoter: 'Highstreet Rewards',
     description: 'A four-figure gift card for the home department.',
     url: 'https://example.com/john-lewis',
     canonicalUrl: 'https://example.com/john-lewis',
@@ -39,7 +37,6 @@ const FIRST = makeCompetition();
 const SECOND = makeCompetition({
   id: 'pending-2',
   title: 'Dyson Airwrap Styling Set',
-  promoter: 'Prize Partners Ltd',
   description: 'The complete Airwrap set.',
   url: 'https://example.com/dyson',
   canonicalUrl: 'https://example.com/dyson',
@@ -64,36 +61,8 @@ export class FakeBackofficeApi {
     archived: 1,
     channels: 19,
     mergedChannels: 2,
-    ingestedLast24h: 3,
-    lastIngestAt: '2026-11-02T10:00:00.000Z',
-  };
-
-  eventsResponse: DedupEventsResponse = {
-    items: [
-      {
-        id: 2,
-        sourceId: 'feed-2',
-        incomingUrl: 'https://example.com/dyson?fbclid=1',
-        canonicalUrl: 'https://example.com/dyson',
-        tier: 3,
-        decision: 'merged',
-        competitionId: 'pending-2',
-        similarity: 0.93,
-        createdAt: '2026-11-02T09:30:00.000Z',
-      },
-      {
-        id: 1,
-        sourceId: 'feed-1',
-        incomingUrl: 'https://example.com/john-lewis',
-        canonicalUrl: 'https://example.com/john-lewis',
-        tier: null,
-        decision: 'inserted',
-        competitionId: 'pending-1',
-        similarity: null,
-        createdAt: '2026-11-02T09:00:00.000Z',
-      },
-    ],
-    total: 2,
+    forumSources: 4,
+    totalComments: 2,
   };
 
   reviewQueue(request: ReviewQueueRequest = {}) {
@@ -121,7 +90,6 @@ export class FakeBackofficeApi {
     const competition: Competition = {
       ...base,
       title: overrides.title ?? base.title,
-      promoter: overrides.promoter ?? base.promoter,
       description: overrides.description ?? base.description,
       url: overrides.url ?? base.url,
       endDate: overrides.endDate === undefined ? base.endDate : overrides.endDate,
@@ -147,10 +115,6 @@ export class FakeBackofficeApi {
 
   stats() {
     return of(this.statsResponse);
-  }
-
-  dedupEvents(_limit = 20) {
-    return of(this.eventsResponse);
   }
 
   competitionDetail(competitionId: string) {

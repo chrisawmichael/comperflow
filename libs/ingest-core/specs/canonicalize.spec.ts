@@ -4,9 +4,7 @@ import {
   canonicalizeUrl,
   hashCanonicalUrl,
   isTrackingParam,
-  normalizePromoter,
   normalizeTitle,
-  semanticText,
   tryCanonicalizeUrl,
 } from '../index';
 import { classifySimilarity, describeDedup } from '../dedup';
@@ -53,18 +51,9 @@ describe('hashCanonicalUrl', () => {
 });
 
 describe('text normalization', () => {
-  it('strips company suffixes from promoters', () => {
-    assert.equal(normalizePromoter('Acme Competitions Ltd.'), 'acme competitions');
-    assert.equal(normalizePromoter('  ACME  GROUP  PLC '), 'acme');
-  });
-
   it('removes filler words from titles', () => {
     assert.equal(normalizeTitle('Win a £500 Amazon Voucher!'), '500 amazon voucher');
     assert.equal(normalizeTitle('Win the Ultimate Family Holiday'), 'ultimate family holiday');
-  });
-
-  it('builds the semantic embedding text from promoter + title', () => {
-    assert.equal(semanticText('Acme Ltd', 'Win a Car'), 'acme car');
   });
 });
 
@@ -83,6 +72,6 @@ describe('classifySimilarity', () => {
   it('describes every tier for logs and the backoffice', () => {
     assert.equal(describeDedup(null), 'New listing');
     assert.equal(describeDedup(1), 'Deterministic URL hash');
-    assert.equal(describeDedup(3), 'Semantic vector clustering');
+    assert.equal(describeDedup(2), 'Semantic vector clustering');
   });
 });

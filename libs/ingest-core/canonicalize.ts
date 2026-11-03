@@ -170,18 +170,6 @@ export function hashCanonicalUrl(raw: string): string {
   return createHash('sha256').update(canonicalizeUrl(raw), 'utf8').digest('hex');
 }
 
-/** Lower-cased, punctuation-free promoter key used by Tier 2 composite constraints. */
-export function normalizePromoter(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[’']/g, '')
-    .replace(/\b(limited|ltd|plc|llp|inc|co\.?|company|group|uk)\b/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
 /** Strips filler words so titles from different sources compare fairly. */
 export function normalizeTitle(title: string): string {
   return title
@@ -195,7 +183,3 @@ export function normalizeTitle(title: string): string {
     .trim();
 }
 
-/** The text embedded for Tier 3 semantic clustering. */
-export function semanticText(promoter: string, title: string): string {
-  return `${normalizePromoter(promoter)} ${normalizeTitle(title)}`.trim();
-}

@@ -5,7 +5,7 @@ import {
   type ExtractedCompetitionDraft,
   type RawCompetitionPost,
 } from '@comp-pulse/shared-models';
-import { semanticText } from '@comp-pulse/ingest-core';
+import { normalizeTitle } from '@comp-pulse/ingest-core';
 
 const FREQUENCIES: readonly EntryFrequency[] = ['one-off', 'daily', 'weekly', 'monthly', 'instant'];
 
@@ -65,7 +65,6 @@ export function buildExtractionPrompt(post: RawCompetitionPost, today = new Date
 Return ONLY a JSON object with this exact shape:
 {
   "title": string,
-  "promoter": string,
   "description": string,
   "url": string,
   "endDate": string | null,
@@ -78,7 +77,6 @@ Return ONLY a JSON object with this exact shape:
 }
 
 Rules:
-- Use the operator/promoter name, not the aggregator site name.
 - endDate must be an ISO date (YYYY-MM-DD). Use null when no closing date is stated.
 - prizeValue is the total retail value in GBP as a number, without currency symbols. Use null when unknown.
 - If the competition asks a quiz question, put the question in entryQuestion and the correct answer in entryAnswer. Only answer when the source text states or clearly implies the answer; otherwise use null.
@@ -122,7 +120,6 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
     throw new Error('Extraction produced no title');
   }
 
-  const promoter = firstString(record, ['promoter', 'sponsor', 'brand', 'operator']).slice(0, 200).trim();
   const rawDescription = firstString(record, ['description', 'summary']).trim();
   const description = (rawDescription || (post.body ?? '').trim()).slice(0, 240);
 
@@ -142,7 +139,6 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
 
   return {
     title,
-    promoter,
     description,
     url,
     endDate: toIsoDate(record['endDate']),
@@ -299,7 +295,7 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Text embedded for Tier 3 clustering — promoter and title only, never the body. */
-export function buildEmbeddingInput(draft: Pick<ExtractedCompetitionDraft, 'promoter' | 'title'>): string {
-  return semanticText(draft.promoter || 'unknown promoter', draft.title);
+/** Text embedded for Tier 2 clustering — the normalised title only, never the body. */
+export function buildEmbeddingInput(draft: Pick<ExtractedCompetitionDraft, 'title'>): string {
+  return normalizeTitle(draft.title);
 }

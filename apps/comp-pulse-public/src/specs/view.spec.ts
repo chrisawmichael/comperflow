@@ -16,7 +16,6 @@ const TODAY = new Date(2026, 10, 2); // 2 November 2026, local time
 const coffee = makeCompetition({
   id: 'coffee',
   title: 'Coffee for a Year',
-  promoter: 'Green Leaf Publishing',
   description: 'A monthly coffee subscription.',
   category: 'food-drink',
   prizeValue: 480,
@@ -28,7 +27,6 @@ const coffee = makeCompetition({
 const vouchers = makeCompetition({
   id: 'vouchers',
   title: '£250 Amazon Voucher',
-  promoter: 'Acme Competitions',
   description: 'Spend it on anything.',
   category: 'vouchers',
   prizeValue: 250,
@@ -40,7 +38,6 @@ const vouchers = makeCompetition({
 const car = makeCompetition({
   id: 'car',
   title: 'Win a Brand New Electric Car',
-  promoter: 'Trailblazer Media',
   description: 'A fully electric hatchback.',
   category: 'cars',
   prizeValue: 32000,
@@ -52,11 +49,13 @@ const car = makeCompetition({
 const items = [coffee, vouchers, car];
 
 describe('filterCompetitions', () => {
-  it('matches every search term across title, promoter and category', () => {
+  it('matches every search term across title, description and category', () => {
     expect(filterCompetitions(items, { search: 'amazon voucher', category: 'all', tracking: 'all' })).toEqual([
       vouchers,
     ]);
-    expect(filterCompetitions(items, { search: 'green leaf', category: 'all', tracking: 'all' })).toEqual([coffee]);
+    expect(filterCompetitions(items, { search: 'subscription', category: 'all', tracking: 'all' })).toEqual([
+      coffee,
+    ]);
     expect(filterCompetitions(items, { search: 'cars', category: 'all', tracking: 'all' })).toEqual([car]);
   });
 

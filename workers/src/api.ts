@@ -169,7 +169,6 @@ function isKnownPath(path: string): boolean {
       path === '/api/review/queue' ||
       path === '/api/review/action' ||
       path === '/api/stats' ||
-      path === '/api/dedup-events' ||
       path === '/api/health' ||
       /^\/api\/competitions\/[^/]+$/.test(path))
   );

@@ -34,14 +34,12 @@
       <span class="stat__label">Merged routes</span>
     </div>
     <div class="stat">
-      <span class="stat__value tabular" data-testid="stat-ingested">{{ store.stats()?.ingestedLast24h ?? '—' }}</span>
-      <span class="stat__label">Ingested 24h</span>
+      <span class="stat__value tabular" data-testid="stat-forum-sources">{{ store.stats()?.forumSources ?? '—' }}</span>
+      <span class="stat__label">Forum sources</span>
     </div>
-    <div class="stat stat--wide">
-      <span class="stat__value stat__value--small" data-testid="stat-last-ingest">
-        {{ formatDateTime(store.stats()?.lastIngestAt ?? null) }}
-      </span>
-      <span class="stat__label">Last ingestion</span>
+    <div class="stat">
+      <span class="stat__value tabular" data-testid="stat-comments">{{ store.stats()?.totalComments ?? '—' }}</span>
+      <span class="stat__label">Comments</span>
     </div>
   </section>
 
@@ -63,8 +61,6 @@
     <cp-review-queue />
     <cp-review-editor />
   </main>
-
-  <cp-audit-trail />
 
   <footer class="footer">
     <p>Comp-Pulse Backoffice · runs against the local pgvector container.</p>

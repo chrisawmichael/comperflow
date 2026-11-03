@@ -4,7 +4,6 @@ import type {
   Competition,
   CompetitionChannel,
   DashboardStats,
-  DedupEvent,
   ReviewAction,
 } from '@comp-pulse/shared-models';
 import { BackofficeApiService } from '../services/backoffice-api.service';
@@ -31,7 +30,6 @@ export class ReviewStore {
   readonly draft = signal<ReviewDraft | null>(null);
   readonly channels = signal<readonly CompetitionChannel[]>([]);
   readonly stats = signal<DashboardStats | null>(null);
-  readonly events = signal<readonly DedupEvent[]>([]);
 
   readonly loading = signal(false);
   readonly loadingChannels = signal(false);
@@ -58,12 +56,10 @@ export class ReviewStore {
     forkJoin({
       queue: this.api.reviewQueue({ status: this.queueFilter(), limit: 100 }),
       stats: this.api.stats(),
-      events: this.api.dedupEvents(15),
     }).subscribe({
-      next: ({ queue, stats, events }) => {
+      next: ({ queue, stats }) => {
         this.queue.set(queue.items);
         this.stats.set(stats);
-        this.events.set(events.items);
         this.loading.set(false);
 
         const current = this.selectedId();

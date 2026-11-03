@@ -17,7 +17,6 @@ describe('parseExtraction', () => {
       '```json\n' +
         JSON.stringify({
           title: 'Win a £500 Amazon Voucher',
-          promoter: 'Acme Competitions Ltd',
           description: 'A voucher giveaway.',
           url: 'https://acme.example/win',
           endDate: '31/12/2027',
@@ -32,7 +31,6 @@ describe('parseExtraction', () => {
     );
 
     assert.equal(draft.title, 'Win a £500 Amazon Voucher');
-    assert.equal(draft.promoter, 'Acme Competitions Ltd');
     assert.equal(draft.endDate, '2027-12-31');
     assert.equal(draft.entryFrequency, 'one-off');
     assert.equal(draft.prizeValue, 500);
@@ -108,9 +106,9 @@ describe('categorisation and embedding input', () => {
     assert.equal(inferCategory('Something entirely unclassifiable'), 'other');
   });
 
-  it('embeds only promoter and title, never the body', () => {
-    const text = buildEmbeddingInput({ promoter: 'Acme Ltd', title: 'Win a £500 Voucher' });
-    assert.equal(text, 'acme 500 voucher');
+  it('embeds only the normalised title, never the body', () => {
+    const text = buildEmbeddingInput({ title: 'Win a £500 Voucher' });
+    assert.equal(text, '500 voucher');
   });
 });
 

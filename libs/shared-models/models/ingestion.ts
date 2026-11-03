@@ -28,7 +28,7 @@ export interface ExtractedCompetitionDraft {
 /** 768-dimension vector produced by `nomic-embed-text`. */
 export type Embedding = readonly number[];
 
-export type DedupTier = 1 | 2 | 3;
+export type DedupTier = 1 | 2;
 
 export type IngestDecision = 'inserted' | 'merged' | 'duplicate';
 
@@ -48,18 +48,6 @@ export interface IngestBatchReport {
   readonly failed: number;
   readonly results: readonly IngestResult[];
   readonly errors: readonly { sourceId: string; message: string }[];
-}
-
-export interface DedupEvent {
-  readonly id: number;
-  readonly sourceId: string | null;
-  readonly incomingUrl: string;
-  readonly canonicalUrl: string;
-  readonly tier: DedupTier | null;
-  readonly decision: IngestDecision;
-  readonly competitionId: string | null;
-  readonly similarity: number | null;
-  readonly createdAt: string;
 }
 
 /** Payload accepted by the `api_ingest_competition` Postgres function. */

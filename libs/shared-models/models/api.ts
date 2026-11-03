@@ -1,5 +1,4 @@
 import type { Competition, CompetitionChannel, CompetitionCategory, CompetitionStatus } from './competition';
-import type { DedupEvent } from './ingestion';
 import type { TrackingCounts, TrackingState } from './tracking';
 
 export type CompetitionSort = 'ending-soon' | 'newest' | 'prize-value' | 'title';
@@ -61,7 +60,6 @@ export type ReviewAction = 'approve' | 'reject' | 'archive' | 'reopen';
 
 export interface ReviewOverrides {
   readonly title?: string;
-  readonly promoter?: string;
   readonly description?: string;
   readonly url?: string;
   readonly endDate?: string | null;
@@ -88,11 +86,6 @@ export interface CompetitionDetailResponse {
   readonly channels: CompetitionChannel[];
 }
 
-export interface DedupEventsResponse {
-  readonly items: DedupEvent[];
-  readonly total: number;
-}
-
 export interface DashboardStats {
   readonly pending: number;
   readonly live: number;
@@ -100,8 +93,8 @@ export interface DashboardStats {
   readonly archived: number;
   readonly channels: number;
   readonly mergedChannels: number;
-  readonly ingestedLast24h: number;
-  readonly lastIngestAt: string | null;
+  readonly forumSources: number;
+  readonly totalComments: number;
 }
 
 export interface ApiErrorBody {

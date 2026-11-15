@@ -1,12 +1,38 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { DEFAULT_LIST_LIMIT } from '@comp-pulse/shared-models';
+import {
+  DEFAULT_LIST_LIMIT,
+  MAX_CAPTURE_HTML_CHARS,
+  MAX_CAPTURE_TEXT_CHARS,
+  type CapturedPage,
+  type IngestCompetitionResponse,
+} from '@comp-pulse/shared-models';
+import { capturePage } from './capture';
 import type { FunctionCaller, SqlFunction } from './db';
+import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
+import { JobRegistry } from './jobs';
+import type { LlmProvider } from './llm-types';
 
 export interface ApiServerOptions {
   readonly call: FunctionCaller['call'];
   readonly allowedOrigins?: readonly string[];
   readonly log?: (message: string) => void;
   readonly maxBodyBytes?: number;
+  /** Classifies and extracts captured pages. Extension routes answer 503 without it. */
+  readonly llm?: LlmProvider;
+  /** Stronger provider for the entry agent; falls back to `llm`. */
+  readonly agentLlm?: LlmProvider;
+  readonly entry?: Partial<EntryAgentOptions>;
+}
+
+/** Body ceiling for a captured page: readable text plus capped markup. */
+const CAPTURE_BODY_LIMIT = 2_000_000;
+
+interface CompetitionDetail {
+  readonly competition?: {
+    readonly title?: string;
+    readonly entryQuestion?: string | null;
+    readonly entryAnswer?: string | null;
+  };
 }
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -33,6 +59,7 @@ export function createApiServer(options: ApiServerOptions): Server {
   const allowedOrigins = options.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS;
   const log = options.log ?? (() => undefined);
   const maxBodyBytes = options.maxBodyBytes ?? 1_000_000;
+  const jobs = new JobRegistry();
 
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
@@ -48,7 +75,8 @@ export function createApiServer(options: ApiServerOptions): Server {
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const origin = req.headers.origin;
-    const corsOrigin = typeof origin === 'string' && allowedOrigins.includes(origin) ? origin : null;
+    const corsOrigin =
+      typeof origin === 'string' && isAllowedOrigin(origin, allowedOrigins) ? origin : null;
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, corsHeaders(corsOrigin));
@@ -88,6 +116,16 @@ export function createApiServer(options: ApiServerOptions): Server {
 
       if (method === 'GET' && path === '/api/forums') {
         sendJson(res, 200, await options.call('api_list_forums', {}), corsOrigin);
+        return;
+      }
+
+      const jobMatch = /^\/api\/extension\/jobs\/([^/]+)$/.exec(path);
+      if (method === 'GET' && jobMatch) {
+        const job = jobs.get(decodeURIComponent(jobMatch[1]));
+        if (!job) {
+          throw new ApiHttpError(404, 'not_found', 'Capture job not found');
+        }
+        sendJson(res, 200, job, corsOrigin);
         return;
       }
 
@@ -142,6 +180,93 @@ export function createApiServer(options: ApiServerOptions): Server {
             sendJson(res, 200, await options.call('api_review_competition', body), corsOrigin);
             return;
           }
+          case '/api/extension/capture': {
+            const llm = options.llm;
+            if (!llm) {
+              throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
+            }
+            const body = await readJson(req, Math.max(maxBodyBytes, CAPTURE_BODY_LIMIT));
+            requireString(body, 'url');
+            requireString(body, 'title');
+            const text = typeof body['text'] === 'string' ? body['text'] : '';
+            if (text.trim() === '') {
+              throw new ApiHttpError(400, 'invalid_request', '"text" is required');
+            }
+
+            const page: CapturedPage = {
+              url: body['url'] as string,
+              title: (body['title'] as string).slice(0, 300),
+              text: text.slice(0, MAX_CAPTURE_TEXT_CHARS),
+              html:
+                typeof body['html'] === 'string'
+                  ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS)
+                  : undefined,
+              capturedAt: new Date().toISOString(),
+            };
+
+            const job = jobs.start('capture', () =>
+              capturePage(page, {
+                llm,
+                ingest: (payload) =>
+                  options.call<IngestCompetitionResponse>(
+                    'api_ingest_competition',
+                    payload as unknown as Record<string, unknown>,
+                  ),
+                attachForum: (payload) => options.call('api_attach_forum_source', payload),
+                onWarning: (message) => log(`Capture warning: ${message}`),
+              }),
+            );
+
+            sendJson(res, 202, { jobId: job.id }, corsOrigin);
+            return;
+          }
+          case '/api/extension/enter': {
+            const agentLlm = options.agentLlm ?? options.llm;
+            if (!agentLlm) {
+              throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
+            }
+            const body = await readJson(req, maxBodyBytes);
+            requireString(body, 'url');
+
+            let title = typeof body['title'] === 'string' ? body['title'] : undefined;
+            let question =
+              typeof body['entryQuestion'] === 'string' ? body['entryQuestion'] : null;
+            let answer = typeof body['entryAnswer'] === 'string' ? body['entryAnswer'] : null;
+
+            const competitionId =
+              typeof body['competitionId'] === 'string' ? body['competitionId'] : undefined;
+            if (competitionId) {
+              requireUuid(competitionId, 'competitionId');
+              const detail = await options.call<CompetitionDetail | null>('api_get_competition', {
+                competitionId,
+              });
+              const competition = detail?.competition;
+              if (competition) {
+                title = title ?? competition.title;
+                question = question ?? competition.entryQuestion ?? null;
+                answer = answer ?? competition.entryAnswer ?? null;
+              }
+            }
+
+            const entryOptions: EntryAgentOptions = {
+              ...options.entry,
+              browserPath: options.entry?.browserPath ?? resolveEntryBrowserPath(),
+              // Submitting is opt-in: filling the form and stopping is the default.
+              allowSubmit: options.entry?.allowSubmit === true,
+            };
+
+            const job = jobs.start('enter', async () => {
+              const { enterCompetition } = await import('./entry');
+              return enterCompetition(
+                { url: body['url'] as string, title, question, answer },
+                agentLlm,
+                entryOptions,
+              );
+            });
+
+            sendJson(res, 202, { jobId: job.id }, corsOrigin);
+            return;
+          }
           default:
             break;
         }
@@ -168,10 +293,21 @@ function isKnownPath(path: string): boolean {
       path === '/api/tracking' ||
       path === '/api/review/queue' ||
       path === '/api/review/action' ||
+      path === '/api/extension/capture' ||
+      path === '/api/extension/enter' ||
       path === '/api/stats' ||
       path === '/api/health' ||
-      /^\/api\/competitions\/[^/]+$/.test(path))
+      /^\/api\/competitions\/[^/]+$/.test(path) ||
+      /^\/api\/extension\/jobs\/[^/]+$/.test(path))
   );
+}
+
+/**
+ * Chrome extensions call from `chrome-extension://<id>`, and the id differs per
+ * unpacked install, so those origins are accepted without being enumerated.
+ */
+function isAllowedOrigin(origin: string, allowedOrigins: readonly string[]): boolean {
+  return allowedOrigins.includes(origin) || origin.startsWith('chrome-extension://');
 }
 
 function corsHeaders(origin: string | null): Record<string, string> {

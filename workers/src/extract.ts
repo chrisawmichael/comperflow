@@ -196,7 +196,7 @@ function containsWord(text: string, keyword: string): boolean {
   return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(text);
 }
 
-function normalizeFrequency(value: string): EntryFrequency | null {
+export function normalizeFrequency(value: string): EntryFrequency | null {
   const normalized = value.replace(/[\s_]+/g, '-');
   const aliases: Record<string, EntryFrequency> = {
     'single': 'one-off',

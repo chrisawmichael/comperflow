@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Comp-Pulse",
+  "version": "0.1.0",
+  "description": "Capture competition pages into Comp-Pulse, or hand one to the entry agent.",
+  "minimum_chrome_version": "116",
+  "permissions": [],
+  "host_permissions": ["http://127.0.0.1:3000/*", "http://localhost:3000/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_title": "Comp-Pulse"
+  }
+}

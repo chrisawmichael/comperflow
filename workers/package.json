@@ -7,11 +7,13 @@
   "scripts": {
     "api": "node --import tsx src/server.ts",
     "ingest": "node --import tsx src/agent.ts",
-    "test": "node --import tsx --test \"specs/*.spec.ts\""
+    "test": "node --import tsx --test \"specs/*.spec.ts\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@comp-pulse/ingest-core": "*",
     "@comp-pulse/shared-models": "*",
+    "@mechris3/glassbox": "^0.5.2",
     "pg": "^8.23.1"
   },
   "devDependencies": {

@@ -22,14 +22,14 @@ The project is structured as an **Angular Monorepo Workspace** containing all pu
 ### Hardware Workspace Parameters (Local Development Workstation)
 
 - **Host Machine:** Apple Silicon M3 Max Mac, 128 GB Unified RAM, 8 TB SSD.
-- **Local AI Context Engine:** Ollama running large, heavy-hitting local models natively (e.g., `qwen2.5:72b` at Q4/Q5 quantization, `qwen2.5:32b`, and `nomic-embed-text` for 768-dimension vector spaces).
+- **Local AI Context Engine:** LM Studio serving local models over its OpenAI-compatible API (`http://127.0.0.1:1234/v1`) is the default provider. Four model roles are configurable — capture (`gemma-3-27b-it-qat`), entry agent (`qwen3.5-122b-a10b`), forum threads (`qwen2.5-coder-32b-instruct`) and reasoning escalation (`deepseek-r1-distill-llama-70b`) — plus `text-embedding-nomic-embed-text-v1.5` for 768-dimension vectors. `LLM_PROVIDER=ollama` keeps the Ollama client available as an alternative.
 - **Compute Strategy:** Hardware constraints are effectively infinite for a local solo developer. Prompt strategies can safely pass massive token contexts (up to 32k tokens) and multi-post batch sets to the local LLM at zero API runtime cost.
 
 ### Repository Layout
 
 ```text
 comp-pulse/
-├── apps/                        # Angular Applications
+├── apps/                        # Angular Applications & Browser Extension
 │   ├── comp-pulse-public/        # Public user directory & tracking PWA
 │   │   ├── src/
 │   │   │   ├── app/...          # Components, Services, Signals
@@ -37,10 +37,17 @@ comp-pulse/
 │   │   └── e2e/                 # ◄── End-to-End Automated Tests (Full Workflows)
 │   │
 │   ├── comp-pulse-backoffice/    # Private Admin Review & Control Panel
-│       ├── src/
-│       │   ├── app/...          # Ingestion pipelines & curation views
-│       │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
-│       └── e2e/                 # ◄── End-to-End Automated Tests (Pipeline Flows)
+│   │   ├── src/
+│   │   │   ├── app/...          # Curation views & review workflow
+│   │   │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
+│   │   └── e2e/                 # ◄── End-to-End Automated Tests (Pipeline Flows)
+│   │
+│   └── comp-pulse-extension/     # Chrome MV3 capture & entry panel
+│       ├── manifest.json
+│       └── src/
+│           ├── content.ts       # Shadow-DOM panel (classic content script)
+│           ├── background.ts    # Service worker: all API calls
+│           └── config.ts        # API base URL
 │
 ├── libs/                        # Shared Workspace Modules
 │   └── shared-models/           # Single source of truth TypeScript types
@@ -50,8 +57,14 @@ comp-pulse/
 │   ├── schema.sql               # Data structures, Indexes, Constraints
 │   └── functions/               # Postgres Stored Procedures & API Layers
 │
-├── workers/                     # Local AI Processing Hub
-│   ├── agent.ts                 # TypeScript / Ollama processing engine
+├── workers/                     # Local AI Processing Hub & JSON API
+│   ├── src/
+│   │   ├── agent.ts             # CLI ingestion pipeline
+│   │   ├── api.ts               # HTTP routes, validation, extension jobs
+│   │   ├── capture.ts           # Page classification & capture service
+│   │   ├── entry.ts             # glassbox entry agent (fills, never submits)
+│   │   ├── llm.ts / lmstudio.ts # Provider factory & LM Studio client
+│   │   └── jobs.ts              # In-memory job registry
 │   └── package.json
 │
 ├── project-context.md           # Kiro Global Context Instruction Set
@@ -74,6 +87,18 @@ comp-pulse/
 ### Human-In-The-Loop Data Lifecycle
 
 To keep data pristine, the automated ingestion script inserts raw AI extractions into a staging status (`PENDING`). The developer manually validates, adjusts, and updates records inside the `comp-pulse-backoffice` client application before altering statuses to `LIVE` for public visibility.
+
+### Capture & Entry Pipeline (Chrome Extension)
+
+A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
+
+The entry agent drives a real Chrome session through glassbox's CDP library. The page is reduced to a compact list of interactive elements tagged with stable ids, the model selects one action (`fill`, `select`, `click`, `done`, `refuse`), and the loop repeats with a hard step limit. It must never submit: submission is opt-in and off by default, and the agent refuses submit-like controls, login walls, CAPTCHA and age gates. Personal data comes only from configured `ENTRY_*` variables — the agent refuses rather than inventing an identity.
+
+Both buttons are asynchronous: the API returns a job id, the panel polls for status, and only the resulting listings are durable. Jobs are process-local by design.
+
+### API Documentation
+
+Endpoints, request/response shapes, error codes and the model-role table are documented in [README.md](README.md). Every endpoint maps to exactly one `api_*` PostgreSQL function through `workers/src/db.ts`; the API layer contains no SQL of its own.
 
 ---
 

@@ -12,5 +12,32 @@ export const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434';
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:72b-64k';
 export const DEFAULT_EMBEDDING_MODEL = 'nomic-embed-text';
 
+/**
+ * Local inference defaults. LM Studio is the default provider because it serves
+ * an OpenAI-compatible API; Ollama remains selectable with `LLM_PROVIDER=ollama`.
+ */
+export type LlmProviderName = 'lmstudio' | 'ollama';
+
+export const DEFAULT_LLM_PROVIDER: LlmProviderName = 'lmstudio';
+export const DEFAULT_LM_STUDIO_HOST = 'http://127.0.0.1:1234/v1';
+
+/** Non-reasoning instruct model: ~15s per schema-constrained extraction, no hidden reasoning. */
+export const DEFAULT_LM_STUDIO_CHAT_MODEL = 'gemma-3-27b-it-qat';
+
+/** Stronger model for the entry agent, where judging what to click matters more than JSON speed. */
+export const DEFAULT_LM_STUDIO_AGENT_MODEL = 'qwen3.5-122b-a10b';
+
+/** Disciplined JSON for forum threads, where one response carries many listings. */
+export const DEFAULT_LM_STUDIO_THREAD_MODEL = 'qwen2.5-coder-32b-instruct';
+
+/**
+ * Escalation only. Reasoning models spend the token budget before they answer, so
+ * this must never sit on the capture or entry button path.
+ */
+export const DEFAULT_LM_STUDIO_REASONING_MODEL = 'deepseek-r1-distill-llama-70b';
+
+/** 768-dimension space, matching the `vector(768)` column. */
+export const DEFAULT_LM_STUDIO_EMBEDDING_MODEL = 'text-embedding-nomic-embed-text-v1.5';
+
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 500;

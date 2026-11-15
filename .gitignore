@@ -1,3 +1,6 @@
 /node_modules
 /.angular/cache
 .DS_Store
+
+# Compiled Chrome extension output (npm run build:extension)
+/apps/comp-pulse-extension/dist

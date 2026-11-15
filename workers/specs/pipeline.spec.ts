@@ -23,7 +23,7 @@ function draftFor(post: RawCompetitionPost): ExtractedCompetitionDraft {
     description: 'Spec description',
     url: post.url,
     endDate: null,
-    category: 'other',
+    labels: ['other'],
     entryFrequency: null,
     prizeValue: null,
     prizeDescription: null,

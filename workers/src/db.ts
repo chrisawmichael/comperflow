@@ -5,6 +5,7 @@ export const DEFAULT_DATABASE_URL = 'postgres://comp_pulse:comp_pulse@localhost:
 /** Functions the application is allowed to invoke through the JSON bridge. */
 export const SQL_FUNCTIONS = [
   'api_ingest_competition',
+  'api_attach_forum_source',
   'api_list_competitions',
   'api_get_competition',
   'api_set_tracking',

@@ -8,6 +8,7 @@ import {
   type RawCompetitionPost,
 } from '@comp-pulse/shared-models';
 import { buildExtractionPrompt, parseExtraction } from './extract';
+import { LlmError, type CompletionRequest, type LlmProvider } from './llm-types';
 
 export class OllamaError extends Error {
   constructor(message: string, readonly status?: number) {
@@ -40,11 +41,16 @@ interface EmbedResponse {
 /**
  * Thin client for the local Ollama daemon. Extraction and embeddings are the
  * only two capabilities the pipeline needs, so there is no SDK in between.
+ *
+ * Ollama has no JSON-schema grammar, so schema-constrained calls fall back to
+ * `format: "json"` and rely on the same tolerant parser as LM Studio.
  */
-export class OllamaClient {
+export class OllamaClient implements LlmProvider {
+  readonly name = 'ollama';
+  readonly chatModel: string;
+  readonly embeddingModel: string;
+
   private readonly host: string;
-  private readonly chatModel: string;
-  private readonly embeddingModel: string;
   private readonly chatTimeoutMs: number;
   private readonly embeddingTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
@@ -124,6 +130,33 @@ export class OllamaClient {
     }
 
     return parseExtraction(content, post);
+  }
+
+  async complete(request: CompletionRequest): Promise<string> {
+    const payload: Record<string, unknown> = {
+      model: this.chatModel,
+      stream: false,
+      options: { temperature: request.temperature ?? 0.1, num_ctx: 32768 },
+      messages: [
+        { role: 'system', content: request.system },
+        { role: 'user', content: request.user },
+      ],
+    };
+    if (request.schema) {
+      payload['format'] = 'json';
+    }
+
+    const body = await this.post<ChatResponse>(
+      '/api/chat',
+      payload,
+      request.timeoutMs ?? this.chatTimeoutMs,
+    );
+
+    const content = body.message?.content ?? body.response;
+    if (typeof content !== 'string' || content.trim() === '') {
+      throw new LlmError('Ollama returned an empty chat response');
+    }
+    return content;
   }
 
   private async post<T extends { error?: unknown }>(

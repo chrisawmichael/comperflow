@@ -1,0 +1,100 @@
+import type { CompetitionStatus } from './competition';
+import type { DedupTier, IngestDecision } from './ingestion';
+
+/**
+ * What a captured page turned out to be. The classifier decides this before any
+ * record is written, so a forum thread is parsed into listings while a plain
+ * article is rejected instead of becoming a bogus competition.
+ */
+export type CapturePageType = 'competition' | 'forum' | 'other';
+
+/** The document the extension sends: URL plus its readable text and markup. */
+export interface CapturedPage {
+  readonly url: string;
+  readonly title: string;
+  readonly text: string;
+  /** Outer HTML, already capped by the content script. Used for page structure. */
+  readonly html?: string;
+  readonly capturedAt?: string;
+}
+
+export interface CaptureForum {
+  readonly slug: string;
+  readonly name: string;
+}
+
+/** One listing the capture produced, with the funnel decision that placed it. */
+export interface CapturedListing {
+  readonly competitionId: string;
+  readonly title: string;
+  readonly decision: IngestDecision;
+  readonly tier: DedupTier | null;
+  readonly similarity: number | null;
+  readonly channelAppended: boolean;
+  readonly status: CompetitionStatus;
+}
+
+export interface CaptureResult {
+  readonly pageType: CapturePageType;
+  /** One sentence explaining the classification, shown in the panel. */
+  readonly reason: string;
+  readonly forum: CaptureForum | null;
+  readonly captured: readonly CapturedListing[];
+  /** Listings the model proposed but that had no usable title or URL. */
+  readonly skipped: number;
+  readonly errors: readonly string[];
+}
+
+export type EntryStatus = 'ready-to-submit' | 'submitted' | 'blocked' | 'no-form' | 'failed';
+
+export interface EntryStep {
+  readonly step: number;
+  readonly action: string;
+  readonly target: string | null;
+  readonly value: string | null;
+  readonly reason: string;
+}
+
+export interface EntryResult {
+  readonly status: EntryStatus;
+  readonly message: string;
+  readonly steps: readonly EntryStep[];
+  readonly finalUrl: string | null;
+}
+
+export type ExtensionJobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
+/** Polled by the extension panel until `status` is terminal. */
+export interface ExtensionJobSnapshot {
+  readonly id: string;
+  readonly kind: 'capture' | 'enter';
+  readonly status: ExtensionJobStatus;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly result: CaptureResult | EntryResult | null;
+  readonly error: string | null;
+}
+
+export interface CaptureRequest {
+  readonly url: string;
+  readonly title: string;
+  readonly text: string;
+  readonly html?: string;
+}
+
+export interface EnterRequest {
+  readonly url: string;
+  readonly competitionId?: string;
+  readonly title?: string;
+  readonly entryQuestion?: string | null;
+  readonly entryAnswer?: string | null;
+}
+
+/** Longest page body accepted for analysis; keeps a huge DOM inside the context window. */
+export const MAX_CAPTURE_TEXT_CHARS = 24_000;
+
+/** Longest markup the extension is allowed to upload. */
+export const MAX_CAPTURE_HTML_CHARS = 400_000;
+
+/** Ceiling on listings a single forum-thread capture may create. */
+export const MAX_CAPTURED_LISTINGS = 40;

@@ -4,37 +4,51 @@
 
 Comp-Pulse is a modern, high-performance competition directory and tracking utility. It aggregates free-to-enter draws, quizzes, and competitions across the UK market, serving both 'power compers' and casual users with a fast and elegant interface.
 
+## Contents
+
+- [Project Structure](#project-structure)
+- [Setup Instructions](#setup-instructions)
+- [Local AI Configuration](#local-ai-configuration)
+- [Chrome Extension](#chrome-extension)
+- [HTTP API](#http-api)
+- [Database Management & SQL Execution](#database-management--sql-execution)
+- [npm Scripts](#npm-scripts)
+- [Contributing](#contributing)
+- [License](#license)
+
 ## Project Structure
 
-The project is structured as an Angular Monorepo Workspace:
-
-```
+```text
 comp-pulse/
 ├── apps/
 │   ├── comp-pulse-public/          # Public user directory & tracking PWA
 │   │   ├── src/
-│   │   │   ├── app/
-│   │   │   │   ├── components/
-│   │   │   │   ├── services/
-│   │   │   │   ├── signals/
-│   │   │   │   ├── models/
-│   │   │   │   └── store/          # Signal-based state management
-│   │   │   ├── specs/
-│   │   │   └── e2e/
+│   │   │   ├── app/                # components, services, signals, models, store
+│   │   │   ├── specs/              # Unit & component specs
+│   │   │   └── e2e/                # glassbox journeys
 │   │   └── package.json
 │   ├── comp-pulse-backoffice/      # Private admin curation & review panel
-│   │   ├── src/
-│   │   │   ├── app/
-│   │   │   │   ├── components/
-│   │   │   │   ├── services/
-│   │   │   │   ├── signals/
-│   │   │   │   ├── models/
-│   │   │   │   └── store/          # Signal-based review store
-│   │   │   ├── specs/
-│   │   │   └── e2e/
-│   │   └── package.json
+│   │   ├── src/app/                # review queue, editor, signal store
+│   │   ├── src/specs/
+│   │   └── e2e/
+│   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
+│       ├── manifest.json
+│       ├── scripts/
+│       │   └── copy-assets.mjs     # copies the manifest into dist/
+│       └── src/
+│           ├── background.ts       # Service worker: every API call
+│           ├── content.ts          # Shadow-DOM panel (classic content script)
+│           ├── config.ts           # API base URL
+│           └── chrome.d.ts         # Ambient chrome.* declarations
 ├── libs/
-│   ├── shared-models/              # Shared TypeScript domain models & types
+│   ├── shared-models/              # Shared domain types, incl. extension contracts
+│   │   └── models/
+│   │       ├── competition.ts
+│   │       ├── extension.ts        # capture / entry / job types
+│   │       ├── ingestion.ts
+│   │       ├── api.ts
+│   │       ├── constants.ts
+│   │       └── tracking.ts
 │   └── ingest-core/                # URL canonicalization & Tier-1 dedup engine
 ├── database/
 │   ├── docker-compose.yml          # PostgreSQL 17 + pgvector container
@@ -42,11 +56,27 @@ comp-pulse/
 │   ├── seed.sql                    # Baseline seed & test fixtures
 │   ├── functions/
 │   │   └── index.sql               # Database API stored procedures
+│   ├── tests/                      # Database function tests
 │   └── tools/
-│       └── apply.ts                # TypeScript database migration/apply runner
-├── workers/                        # Local Ollama AI processing hub
+│       └── apply.ts                # TypeScript migration/apply runner
+├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
+│   │   ├── api.ts                  # HTTP routes, validation, job endpoints
+│   │   ├── server.ts               # Wiring: pool, providers, entry settings
+│   │   ├── db.ts                   # JSON-in / JSON-out Postgres function bridge
+│   │   ├── llm.ts                  # Provider factory & model roles
+│   │   ├── llm-types.ts            # LlmProvider contract
+│   │   ├── lmstudio.ts             # LM Studio (OpenAI-compatible) client
+│   │   ├── ollama.ts               # Ollama client (alternative provider)
+│   │   ├── extract.ts              # Extraction prompt & parsers
+│   │   ├── capture.ts              # Page classification & capture service
+│   │   ├── entry.ts                # glassbox-driven entry agent
+│   │   ├── jobs.ts                 # In-memory job registry
+│   │   ├── pipeline.ts             # Batch ingest orchestration
+│   │   └── agent.ts                # CLI ingest runner
+│   ├── specs/
 │   └── package.json
+├── scripts/dev.mjs
 ├── project-context.md
 └── README.md
 ```
@@ -70,12 +100,371 @@ comp-pulse/
    ```sh
    npm run db:apply
    ```
-5. Start the development server:
+5. Start a local model server (see [Local AI Configuration](#local-ai-configuration)):
+   ```sh
+   lms server start        # LM Studio, serves http://127.0.0.1:1234
+   ```
+6. Start the API:
+   ```sh
+   npm run api             # http://127.0.0.1:3000
+   ```
+7. Start the front ends:
    ```sh
    npm start               # Serves comp-pulse-public on http://localhost:4200
    # or
    npm run start:backoffice # Serves comp-pulse-backoffice on http://localhost:4300
    ```
+8. Build and load the Chrome extension (see [Chrome Extension](#chrome-extension)):
+   ```sh
+   npm run build:extension
+   ```
+
+## Local AI Configuration
+
+The workers talk to LM Studio's OpenAI-compatible API by default. No SDK sits in between — just `fetch` against `/v1/chat/completions` and `/v1/embeddings`.
+
+### Model roles
+
+Four roles are configured independently, so each local model can do the job it is best at:
+
+| Role | Env var | Default | Used for |
+| --- | --- | --- | --- |
+| Page capture | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings |
+| Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form |
+| Forum threads | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Parsing many listings out of one thread page |
+| Reasoning | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Optional escalation for hard pages |
+| Embeddings | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Tier-2 semantic dedup |
+
+```sh
+LM_STUDIO_HOST=http://127.0.0.1:1234/v1
+LM_STUDIO_CHAT_MODEL=gemma-3-27b-it-qat
+LM_STUDIO_AGENT_MODEL=qwen3.5-122b-a10b
+LM_STUDIO_THREAD_MODEL=qwen2.5-coder-32b-instruct
+LM_STUDIO_REASONING_MODEL=deepseek-r1-distill-llama-70b
+LM_STUDIO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
+```
+
+### Constraints worth knowing
+
+- **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
+- **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
+- **Structured output is enforced with `json_schema`.** Labels are constrained to the eleven category slugs, so the model cannot invent categories.
+- `LLM_PROVIDER=ollama` switches every role back to Ollama (`OLLAMA_HOST`, `OLLAMA_CHAT_MODEL`, `OLLAMA_AGENT_MODEL`, `OLLAMA_EMBEDDING_MODEL`). Ollama has no schema grammar, so it uses `format: "json"` and the same tolerant parser.
+
+### Health check
+
+```sh
+curl -s http://127.0.0.1:1234/v1/models | python3 -m json.tool
+curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
+  -H 'content-type: application/json' \
+  -d '{"model":"text-embedding-nomic-embed-text-v1.5","input":"acme win a car"}'
+```
+
+### Full environment reference
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgres://comp_pulse:comp_pulse@localhost:5432/comp_pulse` | Postgres connection for the API and CLI |
+| `HOST` | `127.0.0.1` | API bind address |
+| `COMP_PULSE_API_PORT` / `PORT` | `3000` | API port |
+| `LLM_PROVIDER` | `lmstudio` | `lmstudio` or `ollama` |
+| `LM_STUDIO_HOST` | `http://127.0.0.1:1234/v1` | LM Studio base URL |
+| `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Capture / classification |
+| `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Entry agent |
+| `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Forum threads |
+| `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Escalation only |
+| `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Embeddings (must be 768-dim) |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama base URL |
+| `OLLAMA_CHAT_MODEL` | `qwen2.5:72b-64k` | Ollama capture model |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Ollama embeddings |
+| `CHROME_PATH` / `GLASSBOX_BROWSER_PATH` | OS default Chrome location | Binary the entry agent launches |
+| `ENTRY_CHROME_PROFILE` | none | Persistent Chrome user-data directory |
+| `ENTRY_CHROME_PROFILE_DIRECTORY` | none | Profile subdirectory, e.g. `Default` |
+| `ENTRY_HEADLESS` | `false` | Hide the agent's browser window |
+| `ENTRY_FULL_NAME`, `ENTRY_EMAIL`, `ENTRY_POSTCODE`, `ENTRY_PHONE`, `ENTRY_DATE_OF_BIRTH` | none | Values the agent may type into a form |
+
+Only the `ENTRY_*` values are ever typed into a competition form; when a required field needs data that is not configured, the agent refuses rather than inventing it.
+
+## Chrome Extension
+
+`apps/comp-pulse-extension` is an MV3 companion that adds a floating panel to every web page with two buttons.
+
+### Build and install
+
+```sh
+npm run build:extension   # compiles into apps/comp-pulse-extension/dist
+```
+
+1. Open `chrome://extensions`.
+2. Enable **Developer mode**.
+3. Choose **Load unpacked** and select `apps/comp-pulse-extension/dist`.
+4. Rebuild and press the extension's reload button after any change.
+
+The extension needs the API running (`npm run api`) and a model server. It has host permission for `http://127.0.0.1:3000/*` and `http://localhost:3000/*`; if you move the API, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
+
+### The panel
+
+The panel sits bottom-right with a collapse toggle.
+
+| Control | What it does |
+| --- | --- |
+| **Capture page** | Sends the page to the API for classification and listing extraction |
+| **Enter competition** | Hands the page URL to the local entry agent |
+| Status line | Queued / Working, then the outcome or the error |
+| Log | Per-listing decisions, forum link, or the agent's step transcript |
+
+### Capture page
+
+The content script sends `url`, `title`, `document.body.innerText` (capped at 60,000 characters) and the page's outer HTML (capped at 400,000). The API truncates further to 24,000 characters of text for the model.
+
+The classifier returns one of three page types:
+
+| Page type | What is stored |
+| --- | --- |
+| `competition` | Exactly one `pending` listing for the page, with prize, closing date, labels, frequency and any quiz question/answer it states |
+| `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
+| `other` | Nothing — the panel reports that it is not a competition page |
+
+Every listing goes through the normal dedup funnel, so the panel reports one of:
+
+- **Created** — a new `pending` listing
+- **Merged (tier 2)** — semantically the same as an existing listing; the URL was appended as another channel
+- **Already known** — the canonical URL hash already existed
+
+Captured listings land in the backoffice review queue; nothing is published automatically.
+
+A forum item with no entry link is skipped rather than given a synthetic URL, and the count appears as `skipped` in the result.
+
+### Enter competition
+
+The agent opens the URL in a real Chrome window driven over the DevTools Protocol through glassbox, then loops:
+
+1. Take a compact snapshot of the page (title, visible text, and up to 60 interactive elements, each tagged with a stable id).
+2. Ask the model for a single action: `fill`, `select`, `click`, `done` or `refuse`.
+3. Execute it against the tagged element and repeat, up to 20 steps.
+
+The model picks a tagged id rather than writing a selector, and any id outside the `cp-agent-N` pattern is rejected before it reaches the browser.
+
+**It does not submit.** `allowSubmit` is hard-off in `server.ts`, and the agent additionally refuses to click anything that looks like a submit control. When everything is filled in it stops and reports `ready-to-submit` with the full transcript, so you can review and press the button yourself.
+
+It also stops and reports `blocked` when it meets a login wall, account creation, CAPTCHA or age/ID check, and `no-form` when the page shows no entry form (some competitions only reveal one after navigating).
+
+To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data directory and log in once. `ENTRY_HEADLESS=true` hides the window at the cost of not being able to watch or intervene.
+
+| Result status | Meaning |
+| --- | --- |
+| `ready-to-submit` | Form filled, stopped at the submit button |
+| `submitted` | Only possible with `allowSubmit` enabled (off by default) |
+| `blocked` | Refused: login, CAPTCHA, age gate, or missing personal data |
+| `no-form` | No entry form found on the page |
+| `failed` | The browser, model or page threw an error; see the message |
+
+### Troubleshooting
+
+| Symptom | Cause |
+| --- | --- |
+| No panel on a page | Chrome blocks content scripts on `chrome://`, the Web Store and PDF viewers; reload the page after installing |
+| "Could not reach Comp-Pulse" | API not running, or not on the port in `config.ts` |
+| `503 llm_unavailable` | The API started without a provider; check `LLM_PROVIDER` |
+| "produced a N-dimension embedding" | The embedding model is not 768-dim; load nomic-embed-text or migrate the column |
+| "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens` or switch model |
+| Entry stops at `blocked` | Login/CAPTCHA/age gate, or a required field with no `ENTRY_*` value |
+
+### Implementation notes
+
+- All network calls happen in the service worker. A content script inherits the page's origin, so a direct `fetch` to the local API would be blocked by CORS; the worker has host permission and is exempt.
+- `content.ts` is compiled as a classic script (no `import`/`export`) because Chrome does not load content scripts as modules. `background.ts` is an ES module.
+- The panel lives in a shadow root, so page styles cannot leak in either direction.
+
+## HTTP API
+
+Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge — the API layer holds no SQL.
+
+### Conventions
+
+- Request bodies must be JSON objects. Malformed JSON is `400 invalid_json`.
+- Errors always have the shape `{ "error": { "code": "…", "message": "…" } }`.
+- Error codes: `invalid_request`, `invalid_json`, `payload_too_large`, `not_found`, `method_not_allowed`, `conflict`, `llm_unavailable`, `internal_error`.
+- Postgres validation errors (`22023`, `22P02`, `23514`) surface as `400`; unique violations (`23505`) as `409`.
+- CORS is reflected only for `http://localhost:4200`, `http://localhost:4300` and `chrome-extension://` origins.
+- Responses are `cache-control: no-store`.
+
+### Endpoint summary
+
+| Method | Path | Database function | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/health` | `api_dashboard_stats` | Liveness plus counts; `503` when the database is down |
+| GET | `/api/stats` | `api_dashboard_stats` | Backoffice dashboard counts |
+| GET | `/api/labels` | `api_list_labels` | Label catalogue |
+| GET | `/api/competition-types` | `api_list_competition_types` | Competition type catalogue |
+| GET | `/api/forums` | `api_list_forums` | Forum catalogue |
+| POST | `/api/competitions/list` | `api_list_competitions` | Public directory query |
+| GET | `/api/competitions/:id` | `api_get_competition` | One competition with channels, forums and comments |
+| POST | `/api/tracking` | `api_set_tracking` | Set the tri-state tracking value |
+| POST | `/api/comments` | `api_add_comment` | Add a comment or reply |
+| POST | `/api/review/queue` | `api_review_queue` | Backoffice queue |
+| POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen |
+| POST | `/api/extension/capture` | `api_ingest_competition`, `api_attach_forum_source` | Classify a captured page and create listings |
+| POST | `/api/extension/enter` | `api_get_competition` | Start the entry agent |
+| GET | `/api/extension/jobs/:id` | — | Poll an extension job |
+
+### Jobs
+
+`/api/extension/capture` and `/api/extension/enter` answer `202` immediately with a job id and do the work in the background:
+
+```json
+{ "jobId": "6d0f0b5e-4d0e-4b7d-9f1a-2c1f0f5f8f3a" }
+```
+
+Poll `GET /api/extension/jobs/:id` until `status` is `succeeded` or `failed`:
+
+```json
+{
+  "id": "6d0f0b5e-4d0e-4b7d-9f1a-2c1f0f5f8f3a",
+  "kind": "capture",
+  "status": "succeeded",
+  "createdAt": "2026-11-15T10:12:31.004Z",
+  "updatedAt": "2026-11-15T10:12:48.512Z",
+  "result": { },
+  "error": null
+}
+```
+
+Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory and are lost on restart; the created listings are not.
+
+### POST /api/extension/capture
+
+```json
+{
+  "url": "https://example.com/win-a-car",
+  "title": "Win a car",
+  "text": "Enter our free prize draw …",
+  "html": "<html>…</html>"
+}
+```
+
+`url`, `title` and `text` are required. Text is truncated to 24,000 characters and HTML to 400,000; the body limit is 2 MB. Returns `503 llm_unavailable` when no provider is configured.
+
+Capture result:
+
+```json
+{
+  "pageType": "competition",
+  "reason": "Single prize draw with an entry form.",
+  "forum": null,
+  "captured": [
+    {
+      "competitionId": "9f2c…",
+      "title": "Win a car",
+      "decision": "inserted",
+      "tier": null,
+      "similarity": null,
+      "channelAppended": false,
+      "status": "pending"
+    }
+  ],
+  "skipped": 0,
+  "errors": []
+}
+```
+
+`decision` is `inserted`, `merged` (with `tier: 2` and a `similarity`) or `duplicate` (`tier: 1`). For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
+
+### POST /api/extension/enter
+
+```json
+{
+  "url": "https://example.com/win-a-car",
+  "competitionId": "9f2c…"
+}
+```
+
+`url` is required. `competitionId` is optional; when supplied, the stored quiz question and answer are read from the database and handed to the agent. `title`, `entryQuestion` and `entryAnswer` may also be passed directly. Returns `503 llm_unavailable` without a provider.
+
+Entry result:
+
+```json
+{
+  "status": "ready-to-submit",
+  "message": "The form is filled in and the agent stopped at the submit button. Nothing was submitted.",
+  "steps": [
+    { "step": 1, "action": "fill", "target": "cp-agent-3", "value": "ada@example.com", "reason": "Email field." }
+  ],
+  "finalUrl": "https://example.com/win-a-car"
+}
+```
+
+### POST /api/competitions/list
+
+```json
+{
+  "userId": "00000000-0000-4000-8000-000000000001",
+  "search": "car",
+  "label": "cars",
+  "trackingState": "all",
+  "sort": "ending-soon",
+  "includeEnded": false,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+`sort` is one of `ending-soon`, `newest`, `prize-value`, `title`. `limit` is clamped to 1–500 and defaults to 100. `label` accepts a category slug or `all`; `trackingState` accepts `neutral`, `entered`, `ignored` or `all`.
+
+Response: `{ items, total, counts, labelFacets }`, where `counts` has `all`/`neutral`/`entered`/`ignored`.
+
+### GET /api/competitions/:id
+
+Optional `?userId=` adds that user's `trackingState`. Returns `{ competition, channels, forums, comments }`, `404` when unknown, `400` when the id is not a UUID.
+
+### POST /api/tracking
+
+```json
+{ "userId": "…", "competitionId": "…", "state": "entered" }
+```
+
+`state` is `neutral`, `entered` or `ignored`. `neutral` deletes the row, so the listing returns to a genuinely unselected state.
+
+### POST /api/comments
+
+```json
+{ "competitionId": "…", "userId": "…", "content": "Closing date moved", "parentId": null }
+```
+
+Returns `201` with the created comment.
+
+### POST /api/review/queue
+
+```json
+{ "status": "pending", "search": "", "limit": 50, "offset": 0 }
+```
+
+`status` accepts `pending`, `live`, `rejected`, `archived` or `all`; `limit` is clamped to 1–200.
+
+### POST /api/review/action
+
+```json
+{
+  "competitionId": "…",
+  "action": "approve",
+  "overrides": { "endDate": "2027-05-31", "labels": ["cash", "cars"] }
+}
+```
+
+`action` is `approve`, `reject`, `archive` or `reopen`. `overrides` may set `title`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion` and `entryAnswer`. Approving requires an end date.
+
+### Example session
+
+```sh
+curl -s http://127.0.0.1:3000/api/health
+
+JOB=$(curl -s -X POST http://127.0.0.1:3000/api/extension/capture \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://example.com/win","title":"Win a car","text":"Enter our free prize draw for a car. Closes 31 May 2027."}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["jobId"])')
+
+curl -s "http://127.0.0.1:3000/api/extension/jobs/$JOB"
+```
 
 ## Database Management & SQL Execution
 
@@ -86,11 +475,13 @@ The database layer runs PostgreSQL 17 with `pgvector` inside Docker.
 When executing or modifying the SQL files, they must run in this exact order:
 
 1. **`database/schema.sql`**
-   * **Purpose:** Sets up core extensions (`vector`, `pg_trgm`, `pgcrypto`), creates custom enum types (`competition_status`, `tracking_state`), base tables (`users`, `promoters`, `competitions`), foreign keys, check constraints, and vector indexes.
+   * **Purpose:** Sets up core extensions (`vector`, `pg_trgm`, `pgcrypto`), creates the enum types (`competition_status`, `tracking_state`), and the tables `users`, `labels`, `competition_types`, `forums`, `competitions`, `competition_labels`, `competition_forums`, `competition_channels`, `competition_comments` and `competition_tracking`, with their indexes, constraints, triggers and the `v_live_competitions` view.
 2. **`database/functions/index.sql`**
-   * **Purpose:** Installs database utility functions and stored procedures (e.g. `canonicalize_url`, `url_sha256`, `normalize_promoter`, `competition_title_key`, and JSON API endpoints). Relies on the tables and types created in `schema.sql`.
+   * **Purpose:** Installs the JSON API and its primitives: `canonicalize_url`, `url_sha256`, `tracking_query_params`, `competition_title_key`, `competition_json`, `append_channel`, and the `api_*` functions (`api_ingest_competition`, `api_attach_forum_source`, `api_list_competitions`, `api_get_competition`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_review_competition`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`). Relies on the tables and types created in `schema.sql`.
 3. **`database/seed.sql`**
-   * **Purpose:** Populates deterministic sample data (users, promoters, and competitions with relative offsets). Relies on both the tables from `schema.sql` and the normalization/hash functions from `functions/index.sql`.
+   * **Purpose:** Populates deterministic sample data (users and competitions with relative offsets). Relies on both the tables from `schema.sql` and the normalization/hash functions from `functions/index.sql`.
+
+`api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
 ### How to Run the SQL Files
 
@@ -119,6 +510,26 @@ docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/schema.
 docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/functions/index.sql
 docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/seed.sql
 ```
+
+## npm Scripts
+
+| Script | What it does |
+| --- | --- |
+| `npm start` / `start:public` | Serve the public app on :4200 |
+| `npm run start:backoffice` | Serve the backoffice on :4300 |
+| `npm run dev` | Run `scripts/dev.mjs` |
+| `npm run build` | Build both Angular apps |
+| `npm run build:extension` | Build the Chrome extension into `apps/comp-pulse-extension/dist` |
+| `npm test` | Angular unit tests for both apps |
+| `npm run test:core` | `node --test` specs for `libs/ingest-core` and `workers` |
+| `npm run test:db` | Database function tests |
+| `npm run typecheck:workers` | Typecheck the workers workspace |
+| `npm run e2e` | glassbox journeys for both apps |
+| `npm run api` | Start the HTTP API |
+| `npm run ingest` | Run the CLI ingestion pipeline |
+| `npm run db:up` / `db:down` | Start / stop the Postgres container |
+| `npm run db:apply` | Apply schema, functions and seed |
+| `npm run db:reset` | Destroy the volume and re-apply everything |
 
 ## Contributing
 

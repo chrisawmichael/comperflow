@@ -400,6 +400,51 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Forum sources
+-- ---------------------------------------------------------------------------
+
+-- Links a captured listing back to the forum thread it was found on. The forum
+-- row is upserted by slug so a new forum needs no manual seeding.
+CREATE OR REPLACE FUNCTION api_attach_forum_source(payload jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_competition uuid := nullif(payload ->> 'competitionId', '')::uuid;
+  v_slug text := lower(btrim(coalesce(payload ->> 'forumSlug', '')));
+  v_name text := btrim(coalesce(payload ->> 'forumName', ''));
+  v_thread text := btrim(coalesce(payload ->> 'threadUrl', ''));
+  v_title text := nullif(btrim(coalesce(payload ->> 'threadTitle', '')), '');
+  v_forum uuid;
+BEGIN
+  IF v_competition IS NULL OR NOT EXISTS (SELECT 1 FROM competitions WHERE id = v_competition) THEN
+    RAISE EXCEPTION 'Unknown competition' USING ERRCODE = '22023';
+  END IF;
+  IF v_slug = '' OR v_name = '' THEN
+    RAISE EXCEPTION 'forumSlug and forumName are required' USING ERRCODE = '22023';
+  END IF;
+  IF v_thread = '' THEN
+    RAISE EXCEPTION 'threadUrl is required' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO forums (slug, name, base_url)
+  VALUES (v_slug, v_name, nullif(payload ->> 'forumBaseUrl', ''))
+  ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
+  RETURNING id INTO v_forum;
+
+  INSERT INTO competition_forums (competition_id, forum_id, thread_url, thread_title)
+  VALUES (v_competition, v_forum, v_thread, v_title)
+  ON CONFLICT (competition_id, forum_id, thread_url) DO NOTHING;
+
+  RETURN jsonb_build_object(
+    'competitionId', v_competition,
+    'forumId', v_forum,
+    'threadUrl', v_thread
+  );
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Public directory
 -- ---------------------------------------------------------------------------
 

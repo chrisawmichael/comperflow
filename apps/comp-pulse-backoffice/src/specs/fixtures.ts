@@ -4,6 +4,8 @@ import type {
   CompetitionDetailResponse,
   CompetitionLabel,
   DashboardStats,
+  DeleteCompetitionRequest,
+  DeleteCompetitionResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -54,6 +56,7 @@ const SECOND = makeCompetition({
 export class FakeBackofficeApi {
   failReview = false;
   readonly reviewCalls: ReviewCompetitionRequest[] = [];
+  readonly deleteCalls: string[] = [];
   readonly requestedStatuses: string[] = [];
   readonly detailCalls: string[] = [];
 
@@ -84,7 +87,9 @@ export class FakeBackofficeApi {
     const base = this.queueResponse.items.find((item) => item.id === request.competitionId) ?? FIRST;
     const overrides = request.overrides ?? {};
     const status: Competition['status'] =
-      request.action === 'approve'
+      request.action === 'save'
+        ? base.status
+        : request.action === 'approve'
         ? 'live'
         : request.action === 'reject'
           ? 'rejected'
@@ -109,15 +114,27 @@ export class FakeBackofficeApi {
       status,
     };
 
-    this.queueResponse = {
-      items: this.queueResponse.items.filter((item) => item.id !== request.competitionId),
-      total: Math.max(0, this.queueResponse.total - 1),
-    };
+    this.queueResponse =
+      request.action === 'save'
+        ? {
+            ...this.queueResponse,
+            items: this.queueResponse.items.map((item) => (item.id === competition.id ? competition : item)),
+          }
+        : {
+            items: this.queueResponse.items.filter((item) => item.id !== request.competitionId),
+            total: Math.max(0, this.queueResponse.total - 1),
+          };
     if (request.action === 'approve' || request.action === 'reject') {
       this.statsResponse = { ...this.statsResponse, pending: Math.max(0, this.statsResponse.pending - 1) };
     }
 
     return of<ReviewCompetitionResponse>({ competition });
+  }
+
+  deleteCompetition(request: DeleteCompetitionRequest) {
+    this.deleteCalls.push(request.competitionId);
+    const target = this.queueResponse.items.find((item) => item.id === request.competitionId);
+    return of<DeleteCompetitionResponse>({ deleted: true, id: request.competitionId, title: target?.title ?? '' });
   }
 
   stats() {

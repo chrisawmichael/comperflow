@@ -9,8 +9,16 @@
       name="description"
       content="A fast, accurate directory of free-to-enter UK competitions, with tri-state tracking that lets you reset any listing back to neutral."
     />
-    <meta name="theme-color" content="#0b0f14" />
+    <meta name="theme-color" content="#f4f7fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <script>
+      // Apply a saved theme before first paint so there is no flash.
+      try {
+        var t = localStorage.getItem('cp-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <cp-root></cp-root>

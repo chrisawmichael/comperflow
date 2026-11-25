@@ -4,10 +4,10 @@
   gap: 0.85rem;
   min-height: 32rem;
   padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-elevated);
 }
 
 .editor__head {
@@ -16,7 +16,7 @@
   justify-content: space-between;
   gap: 1rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .status {
@@ -24,8 +24,8 @@
   margin-bottom: 0.3rem;
   padding: 0.12rem 0.5rem;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  color: var(--muted);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -33,21 +33,21 @@
 }
 
 .status[data-status='pending'] {
-  border-color: rgba(245, 196, 81, 0.45);
-  background: rgba(245, 196, 81, 0.12);
-  color: var(--accent);
+  border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
 }
 
 .status[data-status='live'] {
-  border-color: rgba(86, 211, 100, 0.4);
-  background: rgba(86, 211, 100, 0.12);
-  color: var(--success);
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  color: var(--color-success);
 }
 
 .status[data-status='rejected'] {
-  border-color: rgba(255, 123, 114, 0.4);
-  background: rgba(255, 123, 114, 0.1);
-  color: var(--danger);
+  border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
 }
 
 .editor__head h2 {
@@ -62,33 +62,33 @@
   align-items: center;
   gap: 0.35rem;
   margin: 0.3rem 0 0;
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-size: 0.75rem;
 }
 
 .meta code {
-  color: var(--faint);
-  font-family: var(--mono);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono);
   font-size: 0.68rem;
 }
 
 .dot {
-  color: var(--faint);
+  color: var(--color-text-tertiary);
 }
 
 .open {
   flex: 0 0 auto;
   padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--color-border-strong);
   border-radius: 999px;
-  color: var(--info);
+  color: var(--color-info);
   font-size: 0.74rem;
   font-weight: 600;
   text-decoration: none;
 }
 
 .open:hover {
-  border-color: var(--info);
+  border-color: var(--color-info);
   text-decoration: none;
 }
 
@@ -101,13 +101,13 @@
 
 .facts div {
   padding: 0.45rem 0.6rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--color-bg-raised);
 }
 
 .facts dt {
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.62rem;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -115,18 +115,18 @@
 
 .facts dd {
   margin: 0.15rem 0 0;
-  color: var(--text);
+  color: var(--color-text-primary);
   font-size: 0.8rem;
 }
 
 .facts .prize {
-  color: var(--accent);
+  color: var(--color-accent);
   font-weight: 650;
 }
 
 .channels h3 {
   margin: 0 0 0.35rem;
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.64rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -152,15 +152,15 @@
   flex: 0 0 auto;
   padding: 0.05rem 0.4rem;
   border-radius: 999px;
-  background: rgba(121, 192, 255, 0.12);
-  color: var(--info);
+  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+  color: var(--color-info);
   font-size: 0.64rem;
   font-weight: 600;
 }
 
 .channels a {
   overflow: hidden;
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-size: 0.72rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -168,7 +168,7 @@
 
 .channels__empty {
   margin: 0;
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.74rem;
 }
 
@@ -191,7 +191,7 @@
 }
 
 .field > span {
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.64rem;
   font-weight: 600;
   letter-spacing: 0.09em;
@@ -203,10 +203,10 @@
 .field textarea {
   width: 100%;
   padding: 0.45rem 0.55rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
   font-size: 0.82rem;
   resize: vertical;
 }
@@ -215,17 +215,17 @@
 .field select:focus,
 .field textarea:focus {
   outline: none;
-  border-color: var(--accent);
-  background: var(--surface-2);
+  border-color: var(--color-accent);
+  background: var(--color-bg-raised);
 }
 
 .issue {
   margin: 0;
   padding: 0.45rem 0.6rem;
-  border: 1px solid rgba(245, 196, 81, 0.35);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(245, 196, 81, 0.08);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  color: var(--color-accent);
   font-size: 0.75rem;
 }
 
@@ -236,23 +236,23 @@
   flex-wrap: wrap;
   margin-top: auto;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .btn {
   padding: 0.42rem 0.8rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--color-bg-raised);
+  color: var(--color-text-primary);
   font-size: 0.78rem;
   font-weight: 650;
   transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
 .btn:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface-3);
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-inset);
 }
 
 .btn:disabled {
@@ -261,40 +261,40 @@
 }
 
 .btn--primary {
-  border-color: var(--accent-strong);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: var(--accent-strong);
+  background: var(--color-accent-strong);
 }
 
 .btn--danger {
-  border-color: rgba(255, 123, 114, 0.45);
-  background: rgba(255, 123, 114, 0.12);
-  color: var(--danger);
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
 }
 
 .btn--danger:hover:not(:disabled) {
-  background: rgba(255, 123, 114, 0.2);
+  background: color-mix(in srgb, var(--color-danger) 20%, transparent);
 }
 
 .btn--neutral {
-  color: var(--info);
-  border-color: rgba(121, 192, 255, 0.35);
+  color: var(--color-info);
+  border-color: color-mix(in srgb, var(--color-info) 35%, transparent);
 }
 
 .btn--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-weight: 500;
 }
 
 .saving {
   margin-left: auto;
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.72rem;
 }
 
@@ -311,14 +311,14 @@
 
 .placeholder h2 {
   margin: 0;
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-size: 1rem;
 }
 
 .placeholder p {
   margin: 0;
   max-width: 30rem;
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.8rem;
 }
 

@@ -3,15 +3,15 @@
 }
 
 .toggle {
-  --state-color: var(--neutral);
+  --state-color: var(--color-state-neutral);
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   min-width: 7.6rem;
   padding: 0.34rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-raised);
   color: var(--state-color);
   font-size: 0.78rem;
   font-weight: 600;
@@ -20,7 +20,7 @@
 }
 
 .toggle:hover {
-  background: var(--surface-3);
+  background: var(--color-bg-inset);
   border-color: var(--state-color);
 }
 
@@ -29,15 +29,15 @@
 }
 
 .toggle[data-state='entered'] {
-  --state-color: var(--entered);
-  background: rgba(74, 222, 128, 0.1);
-  border-color: rgba(74, 222, 128, 0.4);
+  --state-color: var(--color-state-entered);
+  background: color-mix(in srgb, var(--color-state-entered) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-state-entered) 40%, transparent);
 }
 
 .toggle[data-state='ignored'] {
-  --state-color: var(--ignored);
-  background: rgba(248, 113, 113, 0.1);
-  border-color: rgba(248, 113, 113, 0.38);
+  --state-color: var(--color-state-ignored);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 38%, transparent);
 }
 
 .toggle__icon {

@@ -91,6 +91,24 @@ describe('ReviewStore', () => {
     expect(store.search()).toBe('');
   });
 
+  it('saves edits without changing the status or leaving the queue', () => {
+    store.load();
+    expect(store.dirty()).toBe(false);
+    store.updateDraft('title', 'Tweaked title');
+    expect(store.dirty()).toBe(true);
+    store.saveEdits();
+    expect(api.reviewCalls[0]).toMatchObject({
+      competitionId: 'pending-1',
+      action: 'save',
+      overrides: { title: 'Tweaked title' },
+    });
+    expect(store.queue().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
+    expect(store.queue()[0].title).toBe('Tweaked title');
+    expect(store.queue()[0].status).toBe('pending');
+    expect(store.dirty()).toBe(false);
+    expect(store.notice()).toMatch(/saved/i);
+  });
+
   it('restores the original draft on reset', () => {
     store.load();
     const original = store.draft();

@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import type {
   CompetitionDetailResponse,
   DashboardStats,
+  DeleteCompetitionRequest,
+  DeleteCompetitionResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -20,6 +22,10 @@ export class BackofficeApiService {
 
   review(request: ReviewCompetitionRequest): Observable<ReviewCompetitionResponse> {
     return this.http.post<ReviewCompetitionResponse>('/api/review/action', request);
+  }
+
+  deleteCompetition(request: DeleteCompetitionRequest): Observable<DeleteCompetitionResponse> {
+    return this.http.post<DeleteCompetitionResponse>('/api/review/delete', request);
   }
 
   stats(): Observable<DashboardStats> {

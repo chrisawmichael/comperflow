@@ -12,14 +12,14 @@
   flex-direction: column;
   gap: 0.55rem;
   padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: linear-gradient(160deg, rgba(124, 231, 196, 0.035), transparent 45%), var(--surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--color-accent) 3.5%, transparent), transparent 45%), var(--color-bg-surface);
   transition: border-color 140ms ease, transform 140ms ease, background 140ms ease;
 }
 
 .tile:hover {
-  border-color: var(--border-strong);
+  border-color: var(--color-border-strong);
   transform: translateY(-1px);
 }
 
@@ -33,23 +33,23 @@
 .category {
   padding: 0.16rem 0.5rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-3);
-  color: var(--muted);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-inset);
+  color: var(--color-text-secondary);
   font-size: 0.7rem;
 }
 
 .routes {
   padding: 0.12rem 0.45rem;
   border-radius: 999px;
-  border: 1px solid rgba(124, 231, 196, 0.3);
-  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  color: var(--color-accent);
   font-size: 0.68rem;
   white-space: nowrap;
 }
 
 .tile__title {
-  color: var(--text);
+  color: var(--color-text-primary);
   font-size: 1rem;
   font-weight: 650;
   line-height: 1.3;
@@ -57,13 +57,13 @@
 }
 
 .tile__title:hover {
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
 }
 
 .tile__promoter {
   margin: 0;
-  color: var(--accent);
+  color: var(--color-accent);
   font-size: 0.76rem;
   font-weight: 600;
 }
@@ -74,7 +74,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-size: 0.8rem;
   line-height: 1.45;
 }
@@ -87,7 +87,7 @@
 }
 
 .tile__meta dt {
-  color: var(--faint);
+  color: var(--color-text-tertiary);
   font-size: 0.64rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -95,12 +95,12 @@
 
 .tile__meta dd {
   margin: 0.1rem 0 0;
-  color: var(--text);
+  color: var(--color-text-primary);
   font-size: 0.82rem;
 }
 
 .tile__meta .prize {
-  color: var(--accent);
+  color: var(--color-accent);
   font-weight: 650;
 }
 
@@ -111,25 +111,25 @@
   gap: 0.5rem;
   margin-top: auto;
   padding-top: 0.6rem;
-  border-top: 1px solid rgba(36, 49, 63, 0.6);
+  border-top: 1px solid color-mix(in srgb, var(--color-border-subtle) 60%, transparent);
 }
 
 .pill {
   padding: 0.14rem 0.5rem;
   border-radius: 999px;
-  background: rgba(154, 168, 184, 0.12);
-  color: var(--muted);
+  background: color-mix(in srgb, var(--color-state-neutral) 12%, transparent);
+  color: var(--color-text-secondary);
   font-size: 0.68rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .pill--soon {
-  background: rgba(245, 196, 81, 0.14);
-  color: var(--warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  color: var(--color-warning);
 }
 
 .pill--closed {
-  background: rgba(248, 113, 113, 0.12);
-  color: var(--ignored);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-state-ignored);
 }

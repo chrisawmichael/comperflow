@@ -9,6 +9,7 @@
     </div>
 
     <div class="head-tools">
+      <cp-theme-toggle />
       <span class="local-chip">Local control panel</span>
       <button type="button" class="refresh" data-testid="backoffice-refresh" [disabled]="store.loading()" (click)="store.refresh()">
         {{ store.loading() ? 'Syncing…' : 'Refresh' }}
@@ -57,10 +58,24 @@
     </div>
   }
 
-  <main class="workspace">
-    <cp-review-queue />
-    <cp-review-editor />
-  </main>
+  <nav class="views" aria-label="Screens">
+    <button type="button" class="view" data-testid="nav-review" [class.is-active]="view() === 'review'" [attr.aria-pressed]="view() === 'review'" (click)="show('review')">
+      Review
+    </button>
+    <button type="button" class="view" data-testid="nav-published" [class.is-active]="view() === 'published'" [attr.aria-pressed]="view() === 'published'" (click)="show('published')">
+      Published
+    </button>
+  </nav>
+  @if (view() === 'review') {
+    <main class="workspace">
+      <cp-review-queue />
+      <cp-review-editor />
+    </main>
+  } @else {
+    <main>
+      <cp-published-screen />
+    </main>
+  }
 
   <footer class="footer">
     <p>Comp-Pulse Backoffice · runs against the local pgvector container.</p>

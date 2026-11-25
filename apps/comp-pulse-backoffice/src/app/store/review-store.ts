@@ -44,6 +44,11 @@ export class ReviewStore {
   });
   readonly publishIssue = computed(() => validatePublish(this.draft()));
 
+  readonly dirty = computed(() => {
+    const selected = this.selected();
+    const draft = this.draft();
+    return !!selected && !!draft && JSON.stringify(draftFromCompetition(selected)) !== JSON.stringify(draft);
+  });
   readonly visibleQueue = computed(() => filterQueue(this.queue(), this.search()));
 
   load(): void {
@@ -162,6 +167,44 @@ export class ReviewStore {
           this.draft.set(null);
           this.channels.set([]);
           this.load();
+        },
+        error: (error: unknown) => {
+          this.saving.set(false);
+          this.error.set(apiErrorMessage(error));
+        },
+      });
+  }
+
+  /** Re-reads the header counts; used by other screens after they change listings. */
+  refreshStats(): void {
+    this.api.stats().subscribe({ next: (stats) => this.stats.set(stats) });
+  }
+
+  /** Saves the draft and keeps the listing in its current status. */
+  saveEdits(): void {
+    const competition = this.selected();
+    const draft = this.draft();
+    if (!competition || !draft || this.saving()) {
+      return;
+    }
+    if (competition.status === 'live') {
+      const issue = validatePublish(draft);
+      if (issue) {
+        this.error.set(issue);
+        return;
+      }
+    }
+    this.saving.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    this.api
+      .review({ competitionId: competition.id, action: 'save', overrides: overridesFromDraft(draft) })
+      .subscribe({
+        next: ({ competition: saved }) => {
+          this.saving.set(false);
+          this.queue.update((list) => list.map((item) => (item.id === saved.id ? saved : item)));
+          this.draft.set(draftFromCompetition(saved));
+          this.notice.set(`Saved “${saved.title}”.`);
         },
         error: (error: unknown) => {
           this.saving.set(false);

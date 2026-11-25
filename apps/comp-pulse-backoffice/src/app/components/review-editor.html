@@ -158,6 +158,15 @@
       }
 
       <footer class="actions">
+        <button
+          type="button"
+          class="btn btn--neutral"
+          data-testid="action-save"
+          [disabled]="store.saving() || !store.dirty() || (store.selected()?.status === 'live' && !!store.publishIssue())"
+          (click)="store.saveEdits()"
+        >
+          Save changes
+        </button>
         @for (action of store.actions(); track action) {
           <button
             type="button"

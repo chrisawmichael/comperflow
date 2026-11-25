@@ -1,0 +1,191 @@
+<section class="published" aria-label="Published competitions">
+  <div class="list">
+    <div class="list__head">
+      <h2>
+        Published
+        <span class="count tabular" data-testid="published-count">{{ store.visible().length }}</span>
+      </h2>
+      <button type="button" class="refresh" data-testid="published-reload" [disabled]="store.loading()" (click)="store.load()">
+        {{ store.loading() ? 'Loading…' : 'Reload' }}
+      </button>
+    </div>
+
+    <label class="search">
+      <span class="visually-hidden">Filter published competitions</span>
+      <input
+        type="search"
+        placeholder="Filter published…"
+        autocomplete="off"
+        data-testid="published-search"
+        [value]="store.search()"
+        (input)="setSearch($event)"
+      />
+    </label>
+
+    @if (store.notice(); as message) {
+      <div class="banner banner--ok" role="status" data-testid="published-notice">
+        <span>{{ message }}</span>
+        <button type="button" (click)="store.dismissNotice()">Dismiss</button>
+      </div>
+    }
+    @if (store.error(); as message) {
+      <div class="banner banner--error" role="alert" data-testid="published-error">
+        <span>{{ message }}</span>
+        <button type="button" (click)="store.dismissError()">Dismiss</button>
+      </div>
+    }
+
+    @if (store.loading() && store.items().length === 0) {
+      <p class="empty" data-testid="published-loading">Loading…</p>
+    } @else if (store.visible().length === 0) {
+      <p class="empty" data-testid="published-empty">No published competitions match.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="table" data-testid="published-table">
+          <thead>
+            <tr>
+              <th scope="col">Title</th>
+              <th scope="col">Labels</th>
+              <th scope="col">Closes</th>
+              <th scope="col">Prize</th>
+              <th scope="col">Published</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of store.visible(); track item.id) {
+              <tr
+                [class.is-selected]="store.selectedId() === item.id"
+                [attr.data-testid]="'published-row-' + item.id"
+                tabindex="0"
+                (click)="store.select(item.id)"
+                (keydown.enter)="store.select(item.id)"
+              >
+                <td class="title">{{ item.title }}</td>
+                <td>
+                  @for (label of item.labels; track label.slug) {
+                    <span class="chip">{{ label.name }}</span>
+                  }
+                </td>
+                <td class="tabular">{{ formatDate(item.endDate) }}</td>
+                <td class="tabular">{{ formatPrize(item.prizeValue) }}</td>
+                <td class="tabular">{{ formatDateTime(item.publishedAt) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <div class="editor" aria-label="Edit published competition">
+    @if (store.selected(); as selected) {
+      <header class="editor__head">
+        <div>
+          <h2 data-testid="published-selected-title">{{ selected.title }}</h2>
+          <p class="meta"><code>{{ selected.id }}</code></p>
+        </div>
+        <div class="editor__links">
+          <a [href]="selected.url" target="_blank" rel="noopener noreferrer nofollow">Open entry page ↗</a>
+          <button type="button" class="link" data-testid="published-close" (click)="store.closeEditor()">Close</button>
+        </div>
+      </header>
+
+      @if (store.draft(); as draft) {
+        <div class="form" role="group" aria-label="Listing fields">
+          <label class="field field--wide">
+            <span>Title</span>
+            <input type="text" data-testid="pub-title" [value]="draft.title" (input)="setText('title', $event)" />
+          </label>
+          <fieldset class="field field--wide">
+            <legend>Labels</legend>
+            <div class="label-grid">
+              @for (option of labels; track option.value) {
+                <label class="label-option">
+                  <input
+                    type="checkbox"
+                    [attr.data-testid]="'pub-label-' + option.value"
+                    [checked]="hasLabel(option.value)"
+                    (change)="toggleLabel(option.value, $event)"
+                  />
+                  <span>{{ option.label }}</span>
+                </label>
+              }
+            </div>
+          </fieldset>
+          <label class="field field--wide">
+            <span>Entry URL</span>
+            <input type="url" data-testid="pub-url" [value]="draft.url" (input)="setText('url', $event)" />
+          </label>
+          <label class="field">
+            <span>Closing date</span>
+            <input type="date" data-testid="pub-end-date" [value]="draft.endDate" (input)="setText('endDate', $event)" />
+          </label>
+          <label class="field">
+            <span>Prize value (£)</span>
+            <input type="text" inputmode="decimal" data-testid="pub-prize" [value]="draft.prizeValue" (input)="setText('prizeValue', $event)" />
+          </label>
+          <label class="field field--wide">
+            <span>Prize description</span>
+            <input type="text" data-testid="pub-prize-description" [value]="draft.prizeDescription" (input)="setText('prizeDescription', $event)" />
+          </label>
+          <label class="field field--wide">
+            <span>Description</span>
+            <textarea rows="3" data-testid="pub-description" [value]="draft.description" (input)="setText('description', $event)"></textarea>
+          </label>
+          <label class="field">
+            <span>Quiz question</span>
+            <input type="text" data-testid="pub-question" [value]="draft.entryQuestion" (input)="setText('entryQuestion', $event)" />
+          </label>
+          <label class="field">
+            <span>Answer</span>
+            <input type="text" data-testid="pub-answer" [value]="draft.entryAnswer" (input)="setText('entryAnswer', $event)" />
+          </label>
+        </div>
+
+        @if (store.issue(); as issue) {
+          <p class="issue" data-testid="pub-issue">{{ issue }}</p>
+        }
+
+        @if (store.confirmingDelete()) {
+          <div class="confirm" role="alertdialog" aria-label="Confirm delete" data-testid="pub-confirm">
+            <p>
+              Delete “{{ selected.title }}” permanently? Its entry routes, comments and every user's tracking
+              for it are removed too. This cannot be undone.
+            </p>
+            <div class="confirm__actions">
+              <button type="button" class="btn btn--danger" data-testid="pub-confirm-delete" [disabled]="store.deleting()" (click)="store.confirmDelete()">
+                {{ store.deleting() ? 'Deleting…' : 'Delete permanently' }}
+              </button>
+              <button type="button" class="btn btn--ghost" data-testid="pub-cancel-delete" [disabled]="store.deleting()" (click)="store.cancelDelete()">
+                Cancel
+              </button>
+            </div>
+          </div>
+        } @else {
+          <footer class="actions">
+            <button
+              type="button"
+              class="btn btn--primary"
+              data-testid="pub-save"
+              [disabled]="store.saving() || !store.dirty() || !!store.issue()"
+              (click)="store.save()"
+            >
+              {{ store.saving() ? 'Saving…' : 'Save changes' }}
+            </button>
+            <button type="button" class="btn btn--ghost" data-testid="pub-reset" [disabled]="!store.dirty()" (click)="store.resetDraft()">
+              Reset edits
+            </button>
+            <button type="button" class="btn btn--danger btn--right" data-testid="pub-delete" (click)="store.requestDelete()">
+              Delete
+            </button>
+          </footer>
+        }
+      }
+    } @else {
+      <div class="placeholder" data-testid="published-editor-empty">
+        <h2>Select a competition</h2>
+        <p>Choose a row to edit its details or delete it.</p>
+      </div>
+    }
+  </div>
+</section>

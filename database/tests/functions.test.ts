@@ -495,6 +495,32 @@ describe('backoffice review workflow', () => {
     assert.equal(filled.competition.entryQuestion, 'Which product is the prize?');
     assert.equal(filled.competition.entryAnswer, 'CEWE PHOTOBOOK');
   });
+  it('keeps different entry routes as separate listings but merges the same route', async () => {
+    const common = { endDate: '2032-05-05', promoter: 'DBTest Newbridge', prizeValue: 200 };
+    const insta = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-route-ig',
+      draft: draft({ ...common, title: 'DBTest Ornaments (Instagram)', competitionType: 'instagram' }),
+    });
+    const face = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-route-fb',
+      draft: draft({ ...common, title: 'DBTest Ornaments (Facebook)', competitionType: 'facebook' }),
+    });
+    assert.equal(insta.decision, 'inserted');
+    assert.equal(face.decision, 'inserted');
+    assert.notEqual(insta.competitionId, face.competitionId);
+
+    const again = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-route-ig-2',
+      draft: draft({ ...common, title: 'DBTest Ornaments (Instagram)', competitionType: 'instagram' }),
+    });
+    assert.equal(again.decision, 'merged');
+    assert.equal(again.tier, 2);
+    assert.equal(again.competitionId, insta.competitionId);
+  });
+
   it('only archives live or rejected listings', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',

@@ -189,17 +189,29 @@ describe('listing titles from forum threads', () => {
     assert.equal(cleanListingTitle('E: 03/11 (Daily) Win a Nintendo Switch 2 Bundle'), 'Win a Nintendo Switch 2 Bundle');
     assert.equal(cleanListingTitle('Win a Dyson Airwrap (Weekly)'), 'Win a Dyson Airwrap');
     assert.equal(cleanListingTitle('ENDS 5/1/2026 - [D] Win a holiday'), 'Win a holiday');
+    assert.equal(cleanListingTitle('Win 12 ornaments worth over £200 (IG/FB)'), 'Win 12 ornaments worth over £200');
   });
 
   it('leaves ordinary titles and meaningful brackets alone', () => {
     assert.equal(cleanListingTitle('Win a £500 Tesco voucher'), 'Win a £500 Tesco voucher');
     assert.equal(cleanListingTitle('Win a Mini Cooper (Electric)'), 'Win a Mini Cooper (Electric)');
     assert.equal(cleanListingTitle('E: 21/12'), 'E: 21/12');
+    // The platform the capture adds for a per-route listing must survive.
+    assert.equal(cleanListingTitle('Win 12 ornaments (Instagram)'), 'Win 12 ornaments (Instagram)');
   });
 
   it('applies the clean-up when parsing and tells the model not to reveal the forum', () => {
     const parsed = parsePageAnalysis(reply({ title: 'E: 21/12 (MD) Win a car' }), page);
     assert.equal(parsed.competitions[0].title, 'Win a car');
     assert.match(buildPageAnalysisPrompt(page), /reveal that the competition was found on a forum/);
+  });
+});
+
+describe('one listing per entry route', () => {
+  it('tells the model to return one item per route with its own type and a platform title', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /Return one item per entry route/);
+    assert.match(prompt, /without a year, use the next time that date occurs/);
+    assert.match(prompt, /\(Instagram\)/);
   });
 });

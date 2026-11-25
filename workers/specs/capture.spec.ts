@@ -29,6 +29,30 @@ function reply(item: Record<string, unknown>): string {
   });
 }
 
+describe('capture quiz question', () => {
+  it('keeps a question the page asks even when the answer is not stated', () => {
+    const parsed = parsePageAnalysis(
+      reply({ entryQuestion: 'Which city is the capital of France?', entryAnswer: null }),
+      page,
+    );
+    assert.equal(parsed.competitions[0].entryQuestion, 'Which city is the capital of France?');
+    assert.equal(parsed.competitions[0].entryAnswer, null);
+  });
+
+  it('drops an answer that has no question', () => {
+    const parsed = parsePageAnalysis(reply({ entryQuestion: null, entryAnswer: 'Paris' }), page);
+    assert.equal(parsed.competitions[0].entryAnswer, null);
+  });
+
+  it('tells the model to capture the question without requiring a stated answer', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /even when the answer is not given/);
+    assert.match(prompt, /infer it from the cues/);
+    assert.match(prompt, /emojis or ticks beside one option/);
+    assert.doesNotMatch(prompt, /only when the page states the question and its answer/);
+  });
+});
+
 describe('capture draft details', () => {
   it('carries the extra fields through parsePageAnalysis', () => {
     const parsed = parsePageAnalysis(

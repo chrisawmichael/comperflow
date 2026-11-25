@@ -27,6 +27,7 @@ interface CaptureResultView {
     readonly decision: string;
     readonly tier: number | null;
   }[];
+  readonly skipped?: number;
   readonly errors: readonly string[];
 }
 
@@ -197,9 +198,44 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
   }
 
   function renderCapture(result: CaptureResultView): void {
-    const count = result.captured.length;
-    const summary = count === 0 ? 'no listings captured' : `${count} listing${count === 1 ? '' : 's'}`;
-    setStatus(`${label(result.pageType)} — ${summary}`, count > 0 ? 'ok' : 'idle');
+    const saved = result.captured.length;
+    const created = result.captured.filter((item) => item.decision === 'inserted').length;
+    const merged = result.captured.filter((item) => item.decision === 'merged').length;
+    const known = saved - created - merged;
+    const skipped = result.skipped ?? 0;
+    const failed = result.errors.length;
+    const parsed = saved + skipped + failed;
+
+    if (result.pageType === 'other') {
+      setStatus('No competition found on this page.', 'idle');
+    } else if (parsed === 0) {
+      setStatus(`${label(result.pageType)}, but no competitions could be read from it.`, 'error');
+    } else if (saved === 0) {
+      setStatus(`Found ${parsed} but none were saved.`, 'error');
+    } else if (failed > 0 || skipped > 0) {
+      setStatus(`Saved ${saved} of ${parsed} found.`, 'busy');
+    } else {
+      setStatus(`Saved ${saved} listing${saved === 1 ? '' : 's'} for review.`, 'ok');
+    }
+
+    addLog(`Page type: ${label(result.pageType)}`);
+    if (result.reason) {
+      addLog(result.reason);
+    }
+    if (parsed > 0) {
+      addLog(`Parsed ${parsed} listing${parsed === 1 ? '' : 's'}`);
+    }
+    if (saved > 0) {
+      const parts = [
+        created > 0 ? `${created} new` : '',
+        merged > 0 ? `${merged} merged into existing` : '',
+        known > 0 ? `${known} already known` : '',
+      ].filter((part) => part !== '');
+      addLog(`Saved: ${parts.join(', ')}`);
+    }
+    if (skipped > 0) {
+      addLog(`Skipped ${skipped} with no usable title or link`);
+    }
 
     for (const item of result.captured) {
       const decision =
@@ -208,13 +244,13 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
           : item.decision === 'merged'
             ? `Merged (tier ${item.tier ?? '?'})`
             : 'Already known';
-      addLog(`${decision} — ${item.title}`);
+      addLog(`${decision}: ${item.title}`);
     }
     if (result.forum) {
       addLog(`Forum: ${result.forum.name}`);
     }
     for (const problem of result.errors) {
-      addLog(`! ${problem}`);
+      addLog(`! Not saved: ${problem}`);
     }
   }
 
@@ -240,17 +276,28 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       await delay(POLL_MS);
       const reply = await send({ type: 'cp.job', jobId });
       if (!reply.ok || !reply.job) {
-        setStatus(reply.error ?? 'Lost contact with Comp-Pulse.', 'error');
+        setStatus('Lost contact with Comp-Pulse while the job was running.', 'error');
+        addLog(`! ${reply.error ?? 'The job is no longer available. The API may have restarted.'}`);
         return;
       }
 
       const job = reply.job;
       if (job.status === 'queued' || job.status === 'running') {
-        setStatus(job.status === 'queued' ? 'Queued…' : 'Working…', 'busy');
+        if (kind === 'capture') {
+          setStatus(
+            job.status === 'queued'
+              ? 'Sent. Waiting for the model…'
+              : 'Reading the page and saving listings…',
+            'busy',
+          );
+        } else {
+          setStatus(job.status === 'queued' ? 'Queued…' : 'Working…', 'busy');
+        }
         continue;
       }
       if (job.status === 'failed') {
-        setStatus(job.error ?? 'The job failed.', 'error');
+        setStatus(`${kind === 'capture' ? 'Capture' : 'Entry'} failed.`, 'error');
+        addLog(`! ${job.error ?? 'The job failed with no message.'}`);
         return;
       }
 
@@ -283,9 +330,14 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
 
       const reply = await send(message);
       if (!reply.ok || !reply.jobId) {
-        setStatus(reply.error ?? 'Could not reach Comp-Pulse.', 'error');
+        setStatus('Request failed.', 'error');
+        addLog(`! ${reply.error ?? 'Comp-Pulse returned no job id.'}`);
         return;
       }
+      setStatus(
+        kind === 'capture' ? 'Sent. Waiting for the model…' : 'Started. Opening the competition…',
+        'busy',
+      );
       await follow(reply.jobId, kind);
     } finally {
       setBusy(false);
@@ -306,6 +358,9 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     toggle.title = body.hidden ? 'Expand' : 'Collapse';
   });
 
+  const ENABLED_KEY = 'cpEnabled';
+  const DISABLED_SITES_KEY = 'cpDisabledSites';
+
   const mount = (): boolean => {
     const parent = document.body ?? document.documentElement;
     if (!parent) {
@@ -315,9 +370,28 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     return true;
   };
 
-  if (!mount()) {
-    setTimeout(() => {
-      mount();
-    }, 500);
+  function apply(enabled: boolean): void {
+    if (!enabled) {
+      host.remove();
+    } else if (!host.isConnected && !mount()) {
+      setTimeout(() => {
+        mount();
+      }, 500);
+    }
   }
+
+  // The toolbar popup writes both keys. Default is enabled everywhere.
+  function refresh(): void {
+    void chrome.storage.local.get([ENABLED_KEY, DISABLED_SITES_KEY]).then((stored) => {
+      const sites = Array.isArray(stored[DISABLED_SITES_KEY]) ? (stored[DISABLED_SITES_KEY] as unknown[]) : [];
+      apply(stored[ENABLED_KEY] !== false && !sites.includes(location.hostname));
+    });
+  }
+
+  refresh();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes[ENABLED_KEY] || changes[DISABLED_SITES_KEY])) {
+      refresh();
+    }
+  });
 })();

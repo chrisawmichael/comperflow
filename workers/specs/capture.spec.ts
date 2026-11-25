@@ -39,15 +39,26 @@ describe('capture quiz question', () => {
     assert.equal(parsed.competitions[0].entryAnswer, null);
   });
 
-  it('drops an answer that has no question', () => {
-    const parsed = parsePageAnalysis(reply({ entryQuestion: null, entryAnswer: 'Paris' }), page);
-    assert.equal(parsed.competitions[0].entryAnswer, null);
+  it('keeps an answer that has no question', () => {
+    const parsed = parsePageAnalysis(reply({ entryQuestion: null, entryAnswer: 'CEWE PHOTOBOOK' }), page);
+    assert.equal(parsed.competitions[0].entryQuestion, null);
+    assert.equal(parsed.competitions[0].entryAnswer, 'CEWE PHOTOBOOK');
+  });
+
+  it('moves an "Answer: X" line out of the question field', () => {
+    const parsed = parsePageAnalysis(
+      reply({ entryQuestion: 'Answer: CEWE PHOTOBOOK', entryAnswer: null }),
+      page,
+    );
+    assert.equal(parsed.competitions[0].entryQuestion, null);
+    assert.equal(parsed.competitions[0].entryAnswer, 'CEWE PHOTOBOOK');
   });
 
   it('tells the model to capture the question without requiring a stated answer', () => {
     const prompt = buildPageAnalysisPrompt(page);
     assert.match(prompt, /even when the answer is not given/);
     assert.match(prompt, /infer it from the cues/);
+    assert.match(prompt, /answer without the question/);
     assert.match(prompt, /emojis or ticks beside one option/);
     assert.match(prompt, /Options: Yes \/ No/);
     assert.match(prompt, /\*\*bold\*\* is bold text/);

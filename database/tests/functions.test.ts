@@ -476,6 +476,25 @@ describe('backoffice review workflow', () => {
       /unknown competition/i,
     );
   });
+  it('keeps an answer-only capture and lets a later capture add the question', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-answer-only-1',
+      draft: draft({ title: 'DBTest Answer Only', entryQuestion: null, entryAnswer: 'CEWE PHOTOBOOK' }),
+    });
+    const created = await call<{ competition: Competition }>('api_get_competition', {
+      competitionId: first.competitionId,
+    });
+    assert.equal(created.competition.entryQuestion, null);
+    assert.equal(created.competition.entryAnswer, 'CEWE PHOTOBOOK');
+    const filled = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: first.competitionId,
+      draft: draft({ title: 'DBTest Answer Only', entryQuestion: 'Which product is the prize?', entryAnswer: null }),
+    });
+    assert.deepEqual(filled.filled, ['entryQuestion']);
+    assert.equal(filled.competition.entryQuestion, 'Which product is the prize?');
+    assert.equal(filled.competition.entryAnswer, 'CEWE PHOTOBOOK');
+  });
   it('only archives live or rejected listings', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',

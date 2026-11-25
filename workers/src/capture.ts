@@ -118,9 +118,10 @@ ${DRAFT_EXTRA_PROMPT_RULES}
 - entryQuestion is the quiz or skill question an entrant must answer to enter, copied as written. Fill it whenever the page asks one, even when the answer is not given.
   When the page lists answer options, put them in the same string after the question, for example:
   "Does the PRO 3 work with sparkling water? Options: Yes / No / Only when its cold". Leave markers such as emojis out of the options. Use null when there is no question.
-- entryAnswer is the correct answer to entryQuestion, copied as the option text without any marker. Pages mark the correct answer in many ways, so infer it from the cues the page gives:
+- entryAnswer is the correct answer to the competition's quiz question, copied as the option text without any marker. Pages mark the correct answer in many ways, so infer it from the cues the page gives:
   emojis or ticks beside one option, one option in bold, a note such as "correct answer" or "this one", the poster saying which they picked, or other emphasis.
-  Also fill it when the page states it or it is a plain fact you are certain of. When nothing indicates the answer, use null. Never guess, and use null when entryQuestion is null.
+  Also fill it when the page states it ("Answer: X") or it is a plain fact you are certain of. A forum post may give the answer without the question: then fill entryAnswer and leave entryQuestion null.
+  Never put an "Answer: ..." line in entryQuestion. When nothing indicates the answer, use null. Never guess.
 - forum is the forum name and slug (lower-case, hyphenated) for "forum" pages, otherwise null.
 - Never invent a prize, date or URL. Copy what the page says.
 - title is the public name of the competition, written as the promoter would: the prize, and the brand when it helps (for example "Win an air up Pro 3 bottle").
@@ -238,8 +239,14 @@ function toDraft(
 
   const description = typeof record['description'] === 'string' ? record['description'].trim().slice(0, 240) : '';
   const labels = toLabels(record['labels'], `${title} ${description}`);
-  const question = nullableText(record['entryQuestion']);
-  const answer = nullableText(record['entryAnswer']);
+  let question = nullableText(record['entryQuestion']);
+  let answer = nullableText(record['entryAnswer']);
+  // Forum posts often give only "Answer: X". Never let that line sit in the question field.
+  const answerLine = question ? /^answers?\s*[:\-–]\s*(.+)$/i.exec(question) : null;
+  if (answerLine) {
+    answer = answer ?? answerLine[1].trim();
+    question = null;
+  }
   const frequency = normalizeFrequency(
     typeof record['entryFrequency'] === 'string' ? record['entryFrequency'] : '',
   );
@@ -254,9 +261,10 @@ function toDraft(
     entryFrequency: frequency,
     prizeValue: parsePrizeValue(record['prizeValue']),
     prizeDescription: nullableText(record['prizeDescription']),
-    // An answer without a question is meaningless to the entry agent.
+    // The answer is kept without a question: the entry agent can still use it, and a later
+    // capture of the entry page can add the question.
     entryQuestion: question,
-    entryAnswer: question ? answer : null,
+    entryAnswer: answer,
     ...parseDraftExtras(record),
   };
 }

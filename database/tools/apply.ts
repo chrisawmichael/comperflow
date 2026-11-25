@@ -24,6 +24,7 @@ const SQL_FILES = [
   join('migrations', '20250101000300_listing_details.sql'),
   join('migrations', '20250101000400_published_management.sql'),
   join('migrations', '20250101000500_fill_gaps.sql'),
+  join('migrations', '20250101000600_fill_gaps_answer_only.sql'),
   'seed.sql',
   join('..', 'database', 'tests', 'sample-data.sql'),
 ];

@@ -109,6 +109,38 @@ describe('ReviewStore', () => {
     expect(store.notice()).toMatch(/saved/i);
   });
 
+  it('applies a bulk action to the ticked listings and skips approvals with no end date', () => {
+    store.load();
+    expect(store.bulkActions()).toEqual(['approve', 'reject']);
+    store.toggleAllVisible();
+    expect(store.checkedVisible().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
+    store.submitBulk('approve');
+    expect(api.reviewCalls.map((call) => call.competitionId)).toEqual(['pending-1']);
+    expect(api.reviewCalls[0].overrides).toBeUndefined();
+    expect(store.notice()).toMatch(/1 listing, 1 skipped \(no end date\)/i);
+    expect(store.checkedIds().size).toBe(0);
+    expect(store.bulkRunning()).toBe(false);
+  });
+
+  it('refuses to bulk-approve when nothing selected has an end date', () => {
+    store.load();
+    store.toggleChecked('pending-2');
+    store.submitBulk('approve');
+    expect(api.reviewCalls).toHaveLength(0);
+    expect(store.error()).toMatch(/end date/i);
+  });
+
+  it('clears the ticks when the tab changes and toggles all off again', () => {
+    store.load();
+    store.toggleAllVisible();
+    expect(store.allVisibleChecked()).toBe(true);
+    store.toggleAllVisible();
+    expect(store.checkedVisible()).toHaveLength(0);
+    store.toggleChecked('pending-1');
+    store.setQueueFilter('live');
+    expect(store.checkedIds().size).toBe(0);
+  });
+
   it('restores the original draft on reset', () => {
     store.load();
     const original = store.draft();

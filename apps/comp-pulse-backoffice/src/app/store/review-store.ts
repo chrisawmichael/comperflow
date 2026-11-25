@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { catchError, concatMap, forkJoin, from, map, of, toArray } from 'rxjs';
 import type {
   Competition,
   CompetitionChannel,
@@ -51,6 +51,19 @@ export class ReviewStore {
   });
   readonly visibleQueue = computed(() => filterQueue(this.queue(), this.search()));
 
+  /** Listings ticked for a bulk action. Always a subset of what is loaded. */
+  readonly checkedIds = signal<ReadonlySet<string>>(new Set());
+  readonly bulkRunning = signal(false);
+  readonly checkedVisible = computed(() => this.visibleQueue().filter((item) => this.checkedIds().has(item.id)));
+  readonly allVisibleChecked = computed(
+    () => this.visibleQueue().length > 0 && this.checkedVisible().length === this.visibleQueue().length,
+  );
+  /** Actions that make sense for every listing on the current tab. */
+  readonly bulkActions = computed<readonly ReviewAction[]>(() => {
+    const filter = this.queueFilter();
+    return filter === 'all' ? [] : availableActions(filter);
+  });
+
   load(): void {
     if (this.loading()) {
       return;
@@ -65,6 +78,7 @@ export class ReviewStore {
       next: ({ queue, stats }) => {
         this.queue.set(queue.items);
         this.stats.set(stats);
+        this.checkedIds.update((ids) => new Set([...ids].filter((id) => queue.items.some((item) => item.id === id))));
         this.loading.set(false);
 
         const current = this.selectedId();
@@ -93,6 +107,7 @@ export class ReviewStore {
       return;
     }
     this.queueFilter.set(filter);
+    this.checkedIds.set(new Set());
     this.search.set('');
     this.selectedId.set(null);
     this.draft.set(null);
@@ -178,6 +193,82 @@ export class ReviewStore {
   /** Re-reads the header counts; used by other screens after they change listings. */
   refreshStats(): void {
     this.api.stats().subscribe({ next: (stats) => this.stats.set(stats) });
+  }
+
+  toggleChecked(competitionId: string): void {
+    this.checkedIds.update((ids) => {
+      const next = new Set(ids);
+      if (!next.delete(competitionId)) {
+        next.add(competitionId);
+      }
+      return next;
+    });
+  }
+
+  /** Ticks every listing the filter currently shows, or clears them when all are ticked. */
+  toggleAllVisible(): void {
+    if (this.allVisibleChecked()) {
+      this.checkedIds.set(new Set());
+      return;
+    }
+    this.checkedIds.set(new Set(this.visibleQueue().map((item) => item.id)));
+  }
+
+  clearChecked(): void {
+    this.checkedIds.set(new Set());
+  }
+
+  /**
+   * Applies one action to every ticked listing, one request at a time. Approving
+   * skips listings with no end date, because they cannot be published; the
+   * notice says how many were skipped.
+   */
+  submitBulk(action: ReviewAction): void {
+    if (this.bulkRunning() || this.saving()) {
+      return;
+    }
+    const targets = this.checkedVisible();
+    if (targets.length === 0) {
+      return;
+    }
+    const runnable = action === 'approve' ? targets.filter((item) => item.endDate) : targets;
+    const skipped = targets.length - runnable.length;
+    if (runnable.length === 0) {
+      this.error.set(`None of the ${targets.length} selected listings has an end date, so none can be published.`);
+      return;
+    }
+    this.bulkRunning.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    from(runnable)
+      .pipe(
+        concatMap((item) =>
+          this.api.review({ competitionId: item.id, action }).pipe(
+            map(() => ({ ok: true as const, title: item.title })),
+            catchError((error: unknown) => of({ ok: false as const, title: item.title, message: apiErrorMessage(error) })),
+          ),
+        ),
+        toArray(),
+      )
+      .subscribe((results) => {
+        const done = results.filter((result) => result.ok).length;
+        const failures = results.filter((result) => !result.ok);
+        const parts = [`${actionLabel(action)}: ${done} listing${done === 1 ? '' : 's'}`];
+        if (skipped > 0) {
+          parts.push(`${skipped} skipped (no end date)`);
+        }
+        this.notice.set(`${parts.join(', ')}.`);
+        if (failures.length > 0) {
+          const first = failures[0] as { title: string; message: string };
+          this.error.set(`${failures.length} failed. “${first.title}”: ${first.message}`);
+        }
+        this.bulkRunning.set(false);
+        this.checkedIds.set(new Set());
+        this.selectedId.set(null);
+        this.draft.set(null);
+        this.channels.set([]);
+        this.load();
+      });
   }
 
   /** Saves the draft and keeps the listing in its current status. */

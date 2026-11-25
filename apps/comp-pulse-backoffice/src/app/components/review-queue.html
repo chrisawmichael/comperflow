@@ -36,6 +36,38 @@
     />
   </label>
 
+  @if (store.visibleQueue().length > 0 && store.bulkActions().length > 0) {
+    <div class="bulk" data-testid="bulk-bar">
+      <label class="bulk__all">
+        <input
+          type="checkbox"
+          data-testid="bulk-select-all"
+          [checked]="store.allVisibleChecked()"
+          [disabled]="store.bulkRunning()"
+          (change)="store.toggleAllVisible()"
+        />
+        <span>{{ store.checkedVisible().length > 0 ? store.checkedVisible().length + ' selected' : 'Select all' }}</span>
+      </label>
+      @if (store.checkedVisible().length > 0) {
+        <div class="bulk__actions">
+          @for (action of store.bulkActions(); track action) {
+            <button
+              type="button"
+              class="bulk__btn"
+              [class.bulk__btn--primary]="actionStyle(action) === 'primary'"
+              [class.bulk__btn--danger]="actionStyle(action) === 'danger'"
+              [attr.data-testid]="'bulk-' + action"
+              [disabled]="store.bulkRunning()"
+              (click)="store.submitBulk(action)"
+            >
+              {{ store.bulkRunning() ? 'Working…' : actionLabel(action) }}
+            </button>
+          }
+        </div>
+      }
+    </div>
+  }
+
   @if (store.loading() && store.queue().length === 0) {
     <div class="loading" data-testid="queue-loading">
       @for (row of [1, 2, 3, 4]; track row) {
@@ -50,7 +82,18 @@
   } @else {
     <ul class="items">
       @for (item of store.visibleQueue(); track item.id) {
-        <li>
+        <li class="row">
+          @if (store.bulkActions().length > 0) {
+            <input
+              type="checkbox"
+              class="row__check"
+              [attr.data-testid]="'queue-check-' + item.id"
+              [attr.aria-label]="'Select ' + item.title"
+              [checked]="store.checkedIds().has(item.id)"
+              [disabled]="store.bulkRunning()"
+              (change)="store.toggleChecked(item.id)"
+            />
+          }
           <button
             type="button"
             class="item"

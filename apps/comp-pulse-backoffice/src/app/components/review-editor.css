@@ -198,7 +198,7 @@
   text-transform: uppercase;
 }
 
-.field input,
+.field input:not([type='checkbox']),
 .field select,
 .field textarea {
   width: 100%;
@@ -211,12 +211,50 @@
   resize: vertical;
 }
 
-.field input:focus,
+.field input:not([type='checkbox']):focus,
 .field select:focus,
 .field textarea:focus {
   outline: none;
   border-color: var(--color-accent);
   background: var(--color-bg-raised);
+}
+
+fieldset.field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.field > legend {
+  padding: 0;
+  margin-bottom: 0.22rem;
+  color: var(--color-text-tertiary);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.label-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 0.35rem 0.8rem;
+}
+
+.label-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.label-option input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--color-accent);
 }
 
 .issue {

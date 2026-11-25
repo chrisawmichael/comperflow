@@ -194,7 +194,7 @@
   font-size: 0.72rem;
   font-weight: 600;
 }
-.field input,
+.field input:not([type='checkbox']),
 .field textarea {
   width: 100%;
   padding: 0.45rem 0.6rem;
@@ -205,15 +205,23 @@
   font: inherit;
 }
 .label-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
   gap: 0.35rem 0.8rem;
 }
 .label-option {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.3rem;
-  font-size: 0.78rem;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.label-option input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--color-accent);
 }
 .issue {
   margin: 0;

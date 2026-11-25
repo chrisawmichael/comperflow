@@ -30,6 +30,8 @@
     "e2e:backoffice": "glassbox run -c apps/comp-pulse-backoffice/e2e/glassbox.config.ts -u http://localhost:4300",
     "api": "npm run api --workspace comp-pulse-workers",
     "ingest": "npm run ingest --workspace comp-pulse-workers",
+    "llm:up": "node scripts/llm-up.mjs",
+    "llm:down": "node scripts/llm-up.mjs --down",
     "db:up": "supabase start",
     "db:down": "supabase stop",
     "db:reset": "supabase db reset",

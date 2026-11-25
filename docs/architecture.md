@@ -1,5 +1,7 @@
 # Comp-Pulse Architecture
 
+**Status.** Sections 1 to 4, 8, 9 and 10 describe the target design. It is not built yet: today one process (the workers API on :3000) does the capture, ingest and read jobs, and calls the database directly. Section 5 shows what runs now. Not yet built: capture-api on :3100, ingest-api, read-api, the outbox and JWT auth. Ingest decisions, dedup tiers and the listing lifecycle are already implemented.
+
 One diagram per flow, so each reads in a single direction. Overview first, then capture, entry, reads/review, today's wiring, and the listing lifecycle.
 
 Colours: **blue** client · **green** local (always on your machine) · **amber** data tier (local now, hosted later) · **grey** storage · **purple** model runtime.
@@ -48,7 +50,7 @@ flowchart TB
 Two rules define the split:
 
 - Tier 1 holds everything that needs a **local model** or a **local Chrome**, so it can never be hosted.
-- Tier 2 holds everything that needs a **database connection**, so it is the only thing that moves when Docker becomes a hosted Postgres.
+- Tier 2 holds everything that needs a **database connection**, so it is the only thing that moves when the local Supabase stack becomes a hosted one.
 
 ---
 
@@ -60,7 +62,7 @@ The extension posts a raw page; Tier 1 turns it into validated drafts; Tier 2 wr
 flowchart TB
   EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k · html ≤400k"]
   CAPI["capture-api :3100 · api.ts<br/>CORS · body caps · error codes<br/>answers 202 + jobId<br/>jobs.ts holds status in memory"]
-  CLASS["capture.ts · ONE model call<br/>text ≤24k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings"]
+  CLASS["capture.ts · ONE model call<br/>text ≤24k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels, type,<br/>promoter, age, entry requirements"]
   PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>dedupes by canonical URL<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
   IAPI["ingest-api · POST /ingest/drafts<br/>validates against shared-models<br/>forces status PENDING<br/>no route can publish"]
   DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>→ inserted · merged · duplicate")]
@@ -212,8 +214,8 @@ stateDiagram-v2
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |
 | LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | API starts, extension routes answer `503 llm_unavailable` |
-| ingest-api | new | Auth, validation, status forcing, write surface | db.ts | Captures queue but do not land |
-| read-api | new, or a route group | Public queries, cache headers, no write surface | db.ts | Directory and tracking down; capture still works |
+| ingest-api | not built (target) | Auth, validation, status forcing, write surface | db.ts | Captures queue but do not land |
+| read-api | not built (target), or a route group | Public queries, cache headers, no write surface | db.ts | Directory and tracking down; capture still works |
 | Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`, 12-function allowlist | Postgres | Every data route 5xx |
 | Postgres | `database/` | Dedup funnel, constraints, status rules | — | Everything data-side down |
 
@@ -226,7 +228,7 @@ stateDiagram-v2
 | Extension → capture-api | inbound, untrusted | `url`, `title`, `text` ≤60k, `html` ≤400k, 2 MB body cap | `CaptureRequest` |
 | capture-api → model | outbound | page text ≤24k fenced as data, `json_schema`, temp 0.1 | `buildPageAnalysisPrompt()` |
 | capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload[]` + `embedding: number[768]` + `source` | `libs/shared-models/models/ingestion.ts` |
-| ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `database/functions/index.sql` |
+| ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
 | Public → read-api | inbound | list query (`search`, `label`, `trackingState`, `sort`, `limit`) | `api_list_competitions` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
 

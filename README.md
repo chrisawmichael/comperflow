@@ -57,11 +57,11 @@ comp-pulse/
 │   │   ├── 20250101000100_functions.sql  # Database API stored procedures
 │   │   ├── 20250101000200_promoter_tier2.sql  # promoter column + Tier 2 dedup
 │   │   └── 20250101000300_listing_details.sql # start date, age, eligibility, entry requirements
-│   └── seed.sql                    # Baseline seed & test fixtures
+│   └── seed.sql                    # Reference data only: demo user, labels, types, forums
 ├── database/
 │   ├── tests/                      # Database function tests
 │   └── tools/
-│       └── apply.ts                # Applies migrations + seed to the test database
+│       └── apply.ts                # Applies migrations, seed and test sample data to the test database
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
 │   │   ├── api.ts                  # HTTP routes, validation, job endpoints
@@ -71,7 +71,8 @@ comp-pulse/
 │   │   ├── llm-types.ts            # LlmProvider contract
 │   │   ├── lmstudio.ts             # LM Studio (OpenAI-compatible) client
 │   │   ├── ollama.ts               # Ollama client (alternative provider)
-│   │   ├── extract.ts              # Extraction prompt & parsers
+│   │   ├── extract.ts              # CLI extraction prompt & parsers
+│   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
 │   │   ├── capture.ts              # Page classification & capture service
 │   │   ├── entry.ts                # glassbox-driven entry agent
 │   │   ├── jobs.ts                 # In-memory job registry
@@ -79,7 +80,9 @@ comp-pulse/
 │   │   └── agent.ts                # CLI ingest runner
 │   ├── specs/
 │   └── package.json
-├── scripts/dev.mjs
+├── scripts/
+│   ├── dev.mjs                     # API + public app + backoffice, with a preflight check
+│   └── llm-up.mjs                  # Start LM Studio and load the models
 ├── docs/                           # architecture.md, project-context.md
 ├── .env.example
 └── README.md
@@ -110,24 +113,30 @@ comp-pulse/
    npm run db:reset        # supabase db reset: migrations + seed
    npm run db:apply        # test database (comp_pulse_test) used by npm run test:db
    ```
-6. Start a local model server (see [Local AI Configuration](#local-ai-configuration)):
+6. Start LM Studio's server and load the models (see [Local AI Configuration](#local-ai-configuration)):
    ```sh
-   lms server start        # LM Studio, serves http://127.0.0.1:1234
+   npm run llm:up          # server on :1234, capture model at 32k context + embedding model
    ```
-7. Start the API:
+7. Start everything:
    ```sh
-   npm run api             # http://127.0.0.1:3000
+   npm run dev             # API :3000, public app :4200, backoffice :4300
    ```
-7. Start the front ends:
-   ```sh
-   npm start               # Serves comp-pulse-public on http://localhost:4200
-   # or
-   npm run start:backoffice # Serves comp-pulse-backoffice on http://localhost:4300
-   ```
+   `npm run dev` does not start Supabase or the models. It checks for them first and prints a warning for anything missing (see [Running the stack](#running-the-stack)). To run one piece at a time use `npm run api`, `npm start` or `npm run start:backoffice`.
 8. Build and load the Chrome extension (see [Chrome Extension](#chrome-extension)):
    ```sh
    npm run build:extension
    ```
+
+### Running the stack
+Day to day, three things need to be running. Only the last is started by `npm run dev`.
+
+| Piece | Start | Check |
+| --- | --- | --- |
+| Supabase (Postgres :54322, Auth :54321). Needs Docker running first | `npm run db:up` | `supabase status` |
+| LM Studio server and models | `npm run llm:up` (add `-- --entry` for the entry-agent model) | `lms ps` |
+| API, public app, backoffice | `npm run dev` | Output lines are prefixed `[api]`, `[web]`, `[admin]` |
+
+`npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. Stop everything with Ctrl+C. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
 
 ## Local AI Configuration
 
@@ -135,7 +144,7 @@ The workers talk to LM Studio's OpenAI-compatible API by default. No SDK sits in
 
 ### Model roles
 
-Four roles are configured independently, so each local model can do the job it is best at:
+Four chat roles plus an embedding model are configured independently, so each local model can do the job it is best at. Only the capture, entry and embedding models are used on the normal request path; the forum-thread and reasoning roles are configurable but are not called by capture or entry today.
 
 | Role | Env var | Default | Used for |
 | --- | --- | --- | --- |
@@ -143,7 +152,7 @@ Four roles are configured independently, so each local model can do the job it i
 | Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form |
 | Forum threads | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Parsing many listings out of one thread page |
 | Reasoning | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Optional escalation for hard pages |
-| Embeddings | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Tier-2 semantic dedup |
+| Embeddings | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Tier-3 semantic dedup (embeds the normalised title only) |
 
 ```sh
 LM_STUDIO_HOST=http://127.0.0.1:1234/v1
@@ -154,9 +163,18 @@ LM_STUDIO_REASONING_MODEL=deepseek-r1-distill-llama-70b
 LM_STUDIO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
 ```
 
+### Starting LM Studio and loading models
+The LM Studio app needs to be running, or the background service started by `lms server start`. Then:
+```sh
+npm run llm:up              # capture + embedding models
+npm run llm:up -- --entry   # also the entry-agent model (large; only needed for Enter competition)
+npm run llm:down            # unload every model
+```
+The script reads the same `LM_STUDIO_*` variables as the API and leaves already-loaded models alone. `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the capture model's context length.
+
 ### Constraints worth knowing
 
-- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 24,000 characters plus the schema). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. Models are not loaded automatically; `lms ps` shows what is loaded.
+- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 24,000 characters plus the schema). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. `npm run llm:up` does this for you. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
 - **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
 - **Structured output is enforced with `json_schema`.** Labels are constrained to the eleven category slugs, so the model cannot invent categories.
@@ -235,14 +253,15 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page, with prize, closing date, labels, frequency and any quiz question/answer it states |
+| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and any quiz question and answer |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 
 Every listing goes through the normal dedup funnel, so the panel reports one of:
 
 - **Created** — a new `pending` listing
-- **Merged (tier 2)** — semantically the same as an existing listing; the URL was appended as another channel
+- **Merged (tier 2)** — same promoter and end date as an existing listing; the URL was appended as another channel
+- **Merged (tier 3)** — title is at least 85% similar by embedding to an existing listing; the URL was appended as another channel
 - **Already known** — the canonical URL hash already existed
 
 Captured listings land in the backoffice review queue; nothing is published automatically.
@@ -317,7 +336,8 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 | POST | `/api/tracking` | `api_set_tracking` | Set the tri-state tracking value |
 | POST | `/api/comments` | `api_add_comment` | Add a comment or reply |
 | POST | `/api/review/queue` | `api_review_queue` | Backoffice queue |
-| POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen |
+| POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen, or `save` to edit without changing status |
+| POST | `/api/review/delete` | `api_delete_competition` | Permanently delete a listing (`{ competitionId }`) |
 | POST | `/api/extension/capture` | `api_ingest_competition`, `api_attach_forum_source` | Classify a captured page and create listings |
 | POST | `/api/extension/enter` | `api_get_competition` | Start the entry agent |
 | GET | `/api/extension/jobs/:id` | — | Poll an extension job |
@@ -382,7 +402,7 @@ Capture result:
 }
 ```
 
-`decision` is `inserted`, `merged` (with `tier: 2` and a `similarity`) or `duplicate` (`tier: 1`). For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
+`decision` is `inserted`, `merged` or `duplicate`. `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel but does not copy the new draft's other fields onto the existing listing. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
 
 ### POST /api/extension/enter
 
@@ -465,7 +485,7 @@ Returns `201` with the created comment.
 }
 ```
 
-`action` is `approve`, `reject`, `archive` or `reopen`. `overrides` may set `title`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion` and `entryAnswer`. Approving requires an end date.
+`action` is `approve`, `reject`, `archive` or `reopen`. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion`, `entryAnswer`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. Approving requires an end date.
 
 ### Example session
 
@@ -485,15 +505,19 @@ curl -s "http://127.0.0.1:3000/api/extension/jobs/$JOB"
 The database layer runs PostgreSQL 17 with `pgvector` through the local Supabase stack (Docker).
 
 ### SQL File Execution Order & Dependencies
-
-When executing or modifying the SQL files, they must run in this exact order:
-
-1. **`database/schema.sql`**
+Files live in `supabase/` and run in this order (`supabase db reset` and `npm run db:apply` both follow it):
+1. **`supabase/migrations/20250101000000_schema.sql`**
    * **Purpose:** Sets up core extensions (`vector`, `pg_trgm`, `pgcrypto`), creates the enum types (`competition_status`, `tracking_state`), and the tables `users`, `labels`, `competition_types`, `forums`, `competitions`, `competition_labels`, `competition_forums`, `competition_channels`, `competition_comments` and `competition_tracking`, with their indexes, constraints, triggers and the `v_live_competitions` view.
-2. **`database/functions/index.sql`**
-   * **Purpose:** Installs the JSON API and its primitives: `canonicalize_url`, `url_sha256`, `tracking_query_params`, `competition_title_key`, `competition_json`, `append_channel`, and the `api_*` functions (`api_ingest_competition`, `api_attach_forum_source`, `api_list_competitions`, `api_get_competition`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_review_competition`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`). Relies on the tables and types created in `schema.sql`.
-3. **`database/seed.sql`**
-   * **Purpose:** Populates deterministic sample data (users and competitions with relative offsets). Relies on both the tables from `schema.sql` and the normalization/hash functions from `functions/index.sql`.
+2. **`supabase/migrations/20250101000100_functions.sql`**
+   * **Purpose:** Installs the JSON API and its primitives: `canonicalize_url`, `url_sha256`, `tracking_query_params`, `competition_title_key`, `competition_json`, `append_channel`, and the twelve `api_*` functions (`api_ingest_competition`, `api_attach_forum_source`, `api_list_competitions`, `api_get_competition`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_review_competition`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`). Relies on the tables and types from the schema.
+3. **`supabase/migrations/20250101000200_promoter_tier2.sql`**
+   * **Purpose:** Adds `competitions.promoter` / `promoter_norm`, the Tier 2 dedup rule (same promoter and end date) and renumbers the semantic match to Tier 3. Redefines `competition_json`, `api_ingest_competition` and `api_review_competition`.
+4. **`supabase/migrations/20250101000300_listing_details.sql`**
+   * **Purpose:** Adds `start_date`, `winners_count`, `min_age`, `eligibility`, `purchase_required`, `account_required`, `entry_requirements` and `terms_url`, plus seven extra competition types. Redefines the same three functions again.
+5. **`supabase/seed.sql`**
+   * **Purpose:** Reference data only: the demo user and the label, competition-type and forum catalogues. It contains no competitions. The sample listings the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads.
+
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version of `competition_json`, `api_ingest_competition` and `api_review_competition`.
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
@@ -536,7 +560,7 @@ Restart the stack (`npm run db:down && npm run db:up`) after changing `.env`. St
 | --- | --- |
 | `npm start` / `start:public` | Serve the public app on :4200 |
 | `npm run start:backoffice` | Serve the backoffice on :4300 |
-| `npm run dev` | Run `scripts/dev.mjs` |
+| `npm run dev` | Start the API, public app and backoffice together, after warning about a missing Supabase or LM Studio |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comp-pulse-extension/dist` |
 | `npm test` | Angular unit tests for both apps |
@@ -546,9 +570,11 @@ Restart the stack (`npm run db:down && npm run db:up`) after changing `.env`. St
 | `npm run e2e` | glassbox journeys for both apps |
 | `npm run api` | Start the HTTP API |
 | `npm run ingest` | Run the CLI ingestion pipeline |
+| `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --entry` adds the entry model) |
+| `npm run llm:down` | Unload all LM Studio models |
 | `npm run db:up` / `db:down` | Start / stop the local Supabase stack |
-| `npm run db:reset` | Rebuild the dev database from migrations and seed |
-| `npm run db:apply` | Apply migrations and seed to the test database |
+| `npm run db:reset` | Rebuild the dev database from migrations and reference seed (no sample competitions) |
+| `npm run db:apply` | Apply migrations, seed and `database/tests/sample-data.sql` to the test database |
 
 ## Contributing
 

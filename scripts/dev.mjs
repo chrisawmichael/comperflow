@@ -1,21 +1,69 @@
 #!/usr/bin/env node
 /**
- * Runs the API and the public dev server together.
+ * Runs the API, the public app and the backoffice together.
  *
  *   npm run dev
  *
- * Each process is prefixed in the output. Ctrl+C stops both, and if either one
- * dies on its own the other is taken down with it so no orphan keeps a port.
+ * Each process is prefixed in the output ([api], [web], [admin]). Ctrl+C stops
+ * all of them, and if any one dies on its own the others are taken down with it
+ * so no orphan keeps a port.
  *
- * Assumes `npm run db:up` (Supabase) is running and `npm run db:reset` has applied the schema.
+ * Before starting, it checks the things it does NOT start and prints a warning
+ * for each one that is missing. It never blocks: you can still run without the
+ * models, for example, and just not use capture.
+ *   - Supabase Postgres on :54322            fix: npm run db:up
+ *   - LM Studio server on :1234              fix: npm run llm:up
+ *   - the capture and embedding models       fix: npm run llm:up
+ * The schema is applied with `npm run db:reset`; this script does not check it.
  */
-import { spawn } from 'node:child_process';
-
+import { spawn, spawnSync } from 'node:child_process';
+import { connect } from 'node:net';
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const TASKS = [
   { name: 'api', script: 'api' },
   { name: 'web', script: 'start' },
+  { name: 'admin', script: 'start:backoffice' },
 ];
+const CHAT = process.env.LM_STUDIO_CHAT_MODEL || 'gemma-3-27b-it-qat';
+const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic-embed-text-v1.5';
+
+/** Resolves true when something accepts a TCP connection on the port. */
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    socket.setTimeout(1_500);
+    socket.once('connect', () => (socket.destroy(), resolve(true)));
+    socket.once('timeout', () => (socket.destroy(), resolve(false)));
+    socket.once('error', () => resolve(false));
+  });
+}
+
+/** Prints a warning for each missing dependency. Returns nothing; never exits. */
+async function preflight() {
+  const warnings = [];
+  if (!(await portOpen(54322))) {
+    warnings.push('Supabase Postgres is not reachable on :54322. Run: npm run db:up');
+  }
+  if (!(await portOpen(1234))) {
+    warnings.push('LM Studio server is not reachable on :1234. Capture and entry will fail. Run: npm run llm:up');
+  } else {
+    const ps = spawnSync('lms', ['ps', '--json'], { encoding: 'utf8' });
+    if (!ps.error && ps.status === 0) {
+      try {
+        const loaded = new Set(JSON.parse(ps.stdout).map((model) => model.identifier));
+        for (const model of [CHAT, EMBEDDING]) {
+          if (!loaded.has(model)) {
+            warnings.push(`Model "${model}" is not loaded. It will load on first use with the small default context. Run: npm run llm:up`);
+          }
+        }
+      } catch {
+        // `lms ps` gave unexpected output; the port check above is enough.
+      }
+    }
+  }
+  for (const warning of warnings) console.warn(`[dev] warning: ${warning}`);
+  if (warnings.length === 0) console.log('[dev] preflight ok: Supabase and LM Studio are ready');
+}
 
 const children = [];
 let shuttingDown = false;
@@ -62,6 +110,7 @@ function shutdown(code) {
   process.exitCode = code;
 }
 
+await preflight();
 for (const task of TASKS) {
   const child = spawn(NPM, ['run', task.script], {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -81,7 +130,7 @@ for (const task of TASKS) {
     remaining -= 1;
     if (!shuttingDown) {
       const reason = signal ? `signal ${signal}` : `exit code ${code}`;
-      console.log(`[dev] ${task.name} stopped (${reason}); stopping the other process`);
+      console.log(`[dev] ${task.name} stopped (${reason}); stopping the others`);
       shutdown(code ?? 1);
     }
     if (remaining === 0) process.exit(process.exitCode ?? 0);
@@ -94,4 +143,4 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => shutdown(0));
 }
 
-console.log('[dev] starting api and web (Ctrl+C stops both)');
+console.log('[dev] starting api, web and admin (Ctrl+C stops all)');

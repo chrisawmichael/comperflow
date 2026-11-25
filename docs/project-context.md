@@ -63,12 +63,16 @@ comp-pulse/
 │   │   ├── agent.ts             # CLI ingestion pipeline
 │   │   ├── api.ts               # HTTP routes, validation, extension jobs
 │   │   ├── capture.ts           # Page classification & capture service
+│   │   ├── draft-fields.ts      # Entry-detail schema, prompt rules & validation
+│   │   ├── db.ts                # JSON-in / JSON-out Postgres function bridge
+│   │   ├── server.ts            # Process wiring (pool, providers, entry settings)
+│   │   ├── extract.ts / pipeline.ts # CLI extraction & batch ingest
 │   │   ├── entry.ts             # glassbox entry agent (fills, never submits)
 │   │   ├── llm.ts / lmstudio.ts # Provider factory & LM Studio client
 │   │   └── jobs.ts              # In-memory job registry
 │   └── package.json
 │
-├── project-context.md           # Kiro Global Context Instruction Set
+├── docs/                        # architecture.md, project-context.md
 └── package.json                 # Global orchestrator commands
 ```
 
@@ -83,7 +87,7 @@ comp-pulse/
 - **Three-Tier Ingestion Deduplication Funnel:**
   1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking tracking data without cloning records.
   2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
-  3. **Tier 3 (Semantic Clustering):** Converts concatenated `promoter` + `title` properties into 768-dimension vectors via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
+  3. **Tier 3 (Semantic Clustering):** Converts the normalised `title` into a 768-dimension vector via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
 
 ### Human-In-The-Loop Data Lifecycle
 
@@ -91,7 +95,9 @@ To keep data pristine, the automated ingestion script inserts raw AI extractions
 
 ### Capture & Entry Pipeline (Chrome Extension)
 
-A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
+Today the extension talks to one process, the workers API on port 3000, which also writes to the database; the split described in `architecture.md` is not built yet.
+
+A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus any quiz question and answer. Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
 
 The entry agent drives a real Chrome session through glassbox's CDP library. The page is reduced to a compact list of interactive elements tagged with stable ids, the model selects one action (`fill`, `select`, `click`, `done`, `refuse`), and the loop repeats with a hard step limit. It must never submit: submission is opt-in and off by default, and the agent refuses submit-like controls, login walls, CAPTCHA and age gates. Personal data comes only from configured `ENTRY_*` variables — the agent refuses rather than inventing an identity.
 
@@ -99,7 +105,7 @@ Both buttons are asynchronous: the API returns a job id, the panel polls for sta
 
 ### API Documentation
 
-Endpoints, request/response shapes, error codes and the model-role table are documented in [README.md](README.md). Every endpoint maps to exactly one `api_*` PostgreSQL function through `workers/src/db.ts`; the API layer contains no SQL of its own.
+Endpoints, request/response shapes, error codes and the model-role table are documented in [README.md](../README.md). Every endpoint maps to exactly one `api_*` PostgreSQL function through `workers/src/db.ts`; the API layer contains no SQL of its own.
 
 ---
 

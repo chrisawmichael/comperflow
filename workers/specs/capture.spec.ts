@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, parsePageAnalysis } from '../src/capture';
+import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListingTitle, parsePageAnalysis } from '../src/capture';
 import { parseDraftExtras } from '../src/draft-fields';
 
 const page = { url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car with Acme.' };
@@ -166,5 +166,29 @@ describe('capture gap filling', () => {
     assert.equal(failed.captured.length, 1);
     assert.deepEqual(failed.captured[0].filled, []);
     assert.match(warnings[0], /boom/);
+  });
+});
+
+describe('listing titles from forum threads', () => {
+  it('strips end-date prefixes and entry tags', () => {
+    assert.equal(
+      cleanListingTitle('E: 21/12 (MD) Win an air up® Pro 3 their most advanced bottle yet'),
+      'Win an air up® Pro 3 their most advanced bottle yet',
+    );
+    assert.equal(cleanListingTitle('E: 03/11 (Daily) Win a Nintendo Switch 2 Bundle'), 'Win a Nintendo Switch 2 Bundle');
+    assert.equal(cleanListingTitle('Win a Dyson Airwrap (Weekly)'), 'Win a Dyson Airwrap');
+    assert.equal(cleanListingTitle('ENDS 5/1/2026 - [D] Win a holiday'), 'Win a holiday');
+  });
+
+  it('leaves ordinary titles and meaningful brackets alone', () => {
+    assert.equal(cleanListingTitle('Win a £500 Tesco voucher'), 'Win a £500 Tesco voucher');
+    assert.equal(cleanListingTitle('Win a Mini Cooper (Electric)'), 'Win a Mini Cooper (Electric)');
+    assert.equal(cleanListingTitle('E: 21/12'), 'E: 21/12');
+  });
+
+  it('applies the clean-up when parsing and tells the model not to reveal the forum', () => {
+    const parsed = parsePageAnalysis(reply({ title: 'E: 21/12 (MD) Win a car' }), page);
+    assert.equal(parsed.competitions[0].title, 'Win a car');
+    assert.match(buildPageAnalysisPrompt(page), /reveal that the competition was found on a forum/);
   });
 });

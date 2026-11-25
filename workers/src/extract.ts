@@ -65,6 +65,7 @@ export function buildExtractionPrompt(post: RawCompetitionPost, today = new Date
 Return ONLY a JSON object with this exact shape:
 {
   "title": string,
+  "promoter": string | null,
   "description": string,
   "url": string,
   "endDate": string | null,
@@ -78,6 +79,7 @@ Return ONLY a JSON object with this exact shape:
 
 Rules:
 - labels: one or more of "cash", "cars", "holidays", "tech", "gaming", "food-drink", "vouchers", "tickets", "home-garden", "family", "other". Use more than one when the prize genuinely fits several.</string>
+- promoter is the brand or organisation running the competition, or null when not stated.
 - endDate must be an ISO date (YYYY-MM-DD). Use null when no closing date is stated.
 - prizeValue is the total retail value in GBP as a number, without currency symbols. Use null when unknown.
 - If the competition asks a quiz question, put the question in entryQuestion and the correct answer in entryAnswer. Only answer when the source text states or clearly implies the answer; otherwise use null.
@@ -151,6 +153,7 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
 
   return {
     title,
+    promoter: nullableString(record['promoter'])?.slice(0, 200) ?? null,
     description,
     url,
     endDate: toIsoDate(record['endDate']),
@@ -307,7 +310,7 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Text embedded for Tier 2 clustering — the normalised title only, never the body. */
+/** Text embedded for Tier 3 clustering — the normalised title only, never the body. */
 export function buildEmbeddingInput(draft: Pick<ExtractedCompetitionDraft, 'title'>): string {
   return normalizeTitle(draft.title);
 }

@@ -1,6 +1,29 @@
 /** Width of the `nomic-embed-text` embedding space. */
 export const EMBEDDING_DIMENSIONS = 768;
 
+/**
+ * How a competition is entered. Slugs match `competition_types.slug` in the
+ * database (seed.sql plus migration 20250101000300). Keep the two in step; the
+ * capture model is constrained to this list and the database ignores unknown slugs.
+ */
+export const COMPETITION_TYPE_SLUGS = [
+  'simple-form',
+  'gleam',
+  'rafflecopter',
+  'facebook',
+  'instagram',
+  'twitter',
+  'tiktok',
+  'youtube',
+  'email',
+  'text-to-win',
+  'instant-win',
+  'creative',
+  'postal',
+  'app',
+  'other',
+] as const;
+export type CompetitionTypeSlug = (typeof COMPETITION_TYPE_SLUGS)[number];
 /** Cosine similarity at or above this value is treated as the same competition. */
 export const SEMANTIC_DUPLICATE_THRESHOLD = 0.85;
 

@@ -52,10 +52,11 @@ comp-pulse/
 ├── libs/                        # Shared Workspace Modules
 │   └── shared-models/           # Single source of truth TypeScript types
 │
-├── database/                    # Relational Database Layer
-│   ├── docker-compose.yml       # Custom pgvector container (PostgreSQL in Docker)
-│   ├── schema.sql               # Data structures, Indexes, Constraints
-│   └── functions/               # Postgres Stored Procedures & API Layers
+├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
+│   ├── config.toml
+│   ├── migrations/              # Schema + api_* Postgres functions
+│   └── seed.sql
+├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
 ├── workers/                     # Local AI Processing Hub & JSON API
 │   ├── src/
@@ -77,7 +78,7 @@ comp-pulse/
 
 ### Database & Deduplication Funnel
 
-- **Engine:** PostgreSQL running locally inside a Docker container using the `pgvector` extension.
+- **Engine:** PostgreSQL 17 with `pgvector`, run locally by the Supabase CLI (`supabase start`, Postgres on port 54322).
 - **API Exposure Strategy:** Expose tables, views, and core business intelligence actions directly from **PostgreSQL Functions (Stored Procedures)**, which map directly to lean endpoints.
 - **Three-Tier Ingestion Deduplication Funnel:**
   1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking tracking data without cloning records.

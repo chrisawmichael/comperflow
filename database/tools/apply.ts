@@ -1,6 +1,6 @@
 /**
- * Applies schema, functions and seed data to the local database and to the
- * isolated test database. Safe to run repeatedly.
+ * Applies the Supabase migrations and seed to the isolated test database.
+ * The dev database is managed by `supabase db reset`. Safe to run repeatedly.
  *
  *   npm run db:apply
  */
@@ -9,19 +9,29 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 
+/** Directory of this file; used to find the repo's supabase/ folder. */
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DATABASE_DIR = join(HERE, '..');
+const SUPABASE_DIR = join(HERE, '..', '..', 'supabase');
 
-const DEFAULT_DATABASE_URL = 'postgres://comp_pulse:comp_pulse@localhost:5432/comp_pulse';
-const DEFAULT_TEST_DATABASE_URL = 'postgres://comp_pulse:comp_pulse@localhost:5432/comp_pulse_test';
+const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
 
-const SQL_FILES = ['schema.sql', join('functions', 'index.sql'), 'seed.sql'];
+/** Applied in order: schema, functions, promoter/Tier 2, listing details, then seed (same order as `supabase db reset`). */
+const SQL_FILES = [
+  join('migrations', '20250101000000_schema.sql'),
+  join('migrations', '20250101000100_functions.sql'),
+  join('migrations', '20250101000200_promoter_tier2.sql'),
+  join('migrations', '20250101000300_listing_details.sql'),
+  'seed.sql',
+];
 
+/** Extracts the database name from a connection string. */
 function databaseName(connectionString: string): string {
   const parsed = new URL(connectionString);
   return decodeURIComponent(parsed.pathname.replace(/^\//, ''));
 }
 
+/** Creates the target database if missing (connects to `postgres` to do so). Name is validated before use in DDL. */
 async function ensureDatabase(connectionString: string): Promise<void> {
   const name = databaseName(connectionString);
   if (!/^[a-z_][a-z0-9_]*$/i.test(name)) {
@@ -43,13 +53,14 @@ async function ensureDatabase(connectionString: string): Promise<void> {
   }
 }
 
+/** Runs every SQL file against one database. Files are idempotent, so re-running is safe. */
 async function applyTo(connectionString: string): Promise<void> {
   const name = databaseName(connectionString);
   const client = new Client({ connectionString });
   await client.connect();
   try {
     for (const file of SQL_FILES) {
-      const sql = await readFile(join(DATABASE_DIR, file), 'utf8');
+      const sql = await readFile(join(SUPABASE_DIR, file), 'utf8');
       await client.query(sql);
       console.log(`  ${name} ← ${file}`);
     }
@@ -58,6 +69,10 @@ async function applyTo(connectionString: string): Promise<void> {
   }
 }
 
+/**
+ * Entry point. Targets DATABASE_URL (the dev database) and TEST_DATABASE_URL
+ * (comp_pulse_test). Requires `npm run db:up` to be running first.
+ */
 async function main(): Promise<void> {
   const targets = [
     process.env['DATABASE_URL'] ?? DEFAULT_DATABASE_URL,

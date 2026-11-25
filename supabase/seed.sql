@@ -1,4 +1,11 @@
 -- Demo data for local development and end-to-end tests.
+-- Run automatically by `supabase db reset` (see [db.seed] in supabase/config.toml)
+-- and by `npm run db:apply` for the test database. It runs after both
+-- migrations, so the schema and api_* functions already exist.
+-- Contents: one demo user, the label / competition-type / forum catalogues,
+-- sample listings in several statuses, forum sources, channels, comments and
+-- tracking rows. The demo user's id is the DEMO_USER_ID the public app uses
+-- until real sign-in replaces it.
 -- Deterministic IDs let journeys and specs reference rows without querying first.
 -- End dates are relative to the day the seed runs.
 

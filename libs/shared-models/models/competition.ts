@@ -100,7 +100,7 @@ export interface CompetitionChannel {
 export interface Competition {
   readonly id: string;
   readonly title: string;
-  readonly promoter?: string;
+  readonly promoter?: string | null;
   readonly description: string;
   /** The canonical public entry URL (tracking parameters stripped). */
   readonly url: string;
@@ -112,6 +112,14 @@ export interface Competition {
   readonly competitionTypeId?: string | null;
   readonly competitionType?: string | null;
   readonly competitionTypeName?: string | null;
+  readonly startDate?: string | null;
+  readonly winnersCount?: number | null;
+  readonly minAge?: number | null;
+  readonly eligibility?: string | null;
+  readonly purchaseRequired?: boolean | null;
+  readonly accountRequired?: boolean | null;
+  readonly entryRequirements?: readonly string[];
+  readonly termsUrl?: string | null;
   readonly entryFrequency: EntryFrequency | null;
   readonly prizeValue: number | null;
   readonly prizeDescription: string | null;

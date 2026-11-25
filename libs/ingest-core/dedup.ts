@@ -3,7 +3,8 @@ import type { DedupTier } from '@comp-pulse/shared-models';
 
 export const DEDUP_TIER_LABELS: Readonly<Record<DedupTier, string>> = {
   1: 'Deterministic URL hash',
-  2: 'Semantic vector clustering',
+  2: 'Promoter and end date match',
+  3: 'Semantic vector clustering',
 };
 
 export interface Tier1Fingerprint {

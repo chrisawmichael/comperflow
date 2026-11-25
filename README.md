@@ -50,15 +50,18 @@ comp-pulse/
 │   │       ├── constants.ts
 │   │       └── tracking.ts
 │   └── ingest-core/                # URL canonicalization & Tier-1 dedup engine
+├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)
+│   ├── config.toml                 # Ports, Google OAuth, redirect URLs
+│   ├── migrations/
+│   │   ├── 20250101000000_schema.sql     # Extensions, enums, tables, indexes
+│   │   ├── 20250101000100_functions.sql  # Database API stored procedures
+│   │   ├── 20250101000200_promoter_tier2.sql  # promoter column + Tier 2 dedup
+│   │   └── 20250101000300_listing_details.sql # start date, age, eligibility, entry requirements
+│   └── seed.sql                    # Baseline seed & test fixtures
 ├── database/
-│   ├── docker-compose.yml          # PostgreSQL 17 + pgvector container
-│   ├── schema.sql                  # Extensions, enums, tables, indexes
-│   ├── seed.sql                    # Baseline seed & test fixtures
-│   ├── functions/
-│   │   └── index.sql               # Database API stored procedures
 │   ├── tests/                      # Database function tests
 │   └── tools/
-│       └── apply.ts                # TypeScript migration/apply runner
+│       └── apply.ts                # Applies migrations + seed to the test database
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
 │   │   ├── api.ts                  # HTTP routes, validation, job endpoints
@@ -77,7 +80,8 @@ comp-pulse/
 │   ├── specs/
 │   └── package.json
 ├── scripts/dev.mjs
-├── project-context.md
+├── docs/                           # architecture.md, project-context.md
+├── .env.example
 └── README.md
 ```
 
@@ -92,19 +96,25 @@ comp-pulse/
    ```sh
    npm install
    ```
-3. Start the PostgreSQL container:
+3. Install [Docker](https://www.docker.com/) (or OrbStack) and the Supabase CLI:
    ```sh
-   npm run db:up
+   brew install supabase/tap/supabase
    ```
-4. Apply the database schema, functions, and seed data:
+4. Copy the env template and fill in the Google OAuth credentials (see [Local Supabase and Google sign-in](#local-supabase-and-google-sign-in)):
    ```sh
-   npm run db:apply
+   cp .env.example .env
    ```
-5. Start a local model server (see [Local AI Configuration](#local-ai-configuration)):
+5. Start the local Supabase stack, then apply the schema, functions and seed:
+   ```sh
+   npm run db:up           # supabase start
+   npm run db:reset        # supabase db reset: migrations + seed
+   npm run db:apply        # test database (comp_pulse_test) used by npm run test:db
+   ```
+6. Start a local model server (see [Local AI Configuration](#local-ai-configuration)):
    ```sh
    lms server start        # LM Studio, serves http://127.0.0.1:1234
    ```
-6. Start the API:
+7. Start the API:
    ```sh
    npm run api             # http://127.0.0.1:3000
    ```
@@ -146,6 +156,7 @@ LM_STUDIO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
 
 ### Constraints worth knowing
 
+- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 24,000 characters plus the schema). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. Models are not loaded automatically; `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
 - **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
 - **Structured output is enforced with `json_schema`.** Labels are constrained to the eleven category slugs, so the model cannot invent categories.
@@ -164,7 +175,10 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgres://comp_pulse:comp_pulse@localhost:5432/comp_pulse` | Postgres connection for the API and CLI |
+| `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` | Local Supabase Postgres for the API and CLI |
+| `SUPABASE_URL` | `http://127.0.0.1:54321` | Local Supabase API gateway |
+| `SUPABASE_ANON_KEY` | none | Printed by `supabase status` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google OAuth credentials read by `supabase/config.toml` |
 | `HOST` | `127.0.0.1` | API bind address |
 | `COMP_PULSE_API_PORT` / `PORT` | `3000` | API port |
 | `LLM_PROVIDER` | `lmstudio` | `lmstudio` or `ollama` |
@@ -468,7 +482,7 @@ curl -s "http://127.0.0.1:3000/api/extension/jobs/$JOB"
 
 ## Database Management & SQL Execution
 
-The database layer runs PostgreSQL 17 with `pgvector` inside Docker.
+The database layer runs PostgreSQL 17 with `pgvector` through the local Supabase stack (Docker).
 
 ### SQL File Execution Order & Dependencies
 
@@ -484,33 +498,38 @@ When executing or modifying the SQL files, they must run in this exact order:
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
 ### How to Run the SQL Files
-
-#### 1. Native Workspace Script (Recommended)
-Applies `schema.sql` ➔ `functions/index.sql` ➔ `seed.sql` idempotently to both the primary database (`comp_pulse`) and the isolated test database (`comp_pulse_test`):
-```sh
-npm run db:apply
-```
-
-#### 2. Automatic Docker Initialization (Fresh Volumes)
-The `database/docker-compose.yml` mounts the SQL files to `/docker-entrypoint-initdb.d/` with ordered prefixes (`01-schema.sql`, `02-functions.sql`, `03-seed.sql`). PostgreSQL executes them automatically on first boot:
-```sh
-npm run db:up
-```
-
-#### 3. Complete Reset (Wipe Volume & Re-apply)
-To destroy existing data volumes and rebuild both databases cleanly:
+The SQL lives in `supabase/migrations/` and `supabase/seed.sql`. Postgres runs in the Supabase container as `supabase_db_comp-pulse` on port 54322.
+#### 1. Rebuild the dev database
+Drops the dev database and re-applies every migration, then the seed:
 ```sh
 npm run db:reset
 ```
-
-#### 4. Direct CLI Execution via Docker
-To pipe SQL scripts manually into the running container (`comp-pulse-db`):
+#### 2. Apply to the test database
+Applies the same files to the isolated `comp_pulse_test` database, creating it if needed:
 ```sh
-docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/schema.sql
-docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/functions/index.sql
-docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/seed.sql
+npm run db:apply
 ```
+#### 3. Add a schema change
+Create a new migration; never edit an applied one:
+```sh
+supabase migration new <name>
+npm run db:reset
+```
+#### 4. Direct psql
+```sh
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres
+```
+### Local Supabase and Google sign-in
+`supabase/config.toml` enables the Google provider using `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from `.env`. The auth `site_url` is `http://localhost:4200`, and `localhost:4200` and `localhost:4300` (plus `/auth/callback`) are allowed redirects.
 
+In Google Cloud Console, create an OAuth client of type Web application and add:
+
+| Field | Value |
+| --- | --- |
+| Authorized JavaScript origins | `http://localhost:4200`, `http://localhost:4300` |
+| Authorized redirect URI | `http://127.0.0.1:54321/auth/v1/callback` |
+
+Restart the stack (`npm run db:down && npm run db:up`) after changing `.env`. Studio is at http://127.0.0.1:54323 and the local mail inbox at http://127.0.0.1:54324. The app does not yet call Supabase Auth; sign-in wiring is a separate step.
 ## npm Scripts
 
 | Script | What it does |
@@ -527,9 +546,9 @@ docker exec -i comp-pulse-db psql -U comp_pulse -d comp_pulse < database/seed.sq
 | `npm run e2e` | glassbox journeys for both apps |
 | `npm run api` | Start the HTTP API |
 | `npm run ingest` | Run the CLI ingestion pipeline |
-| `npm run db:up` / `db:down` | Start / stop the Postgres container |
-| `npm run db:apply` | Apply schema, functions and seed |
-| `npm run db:reset` | Destroy the volume and re-apply everything |
+| `npm run db:up` / `db:down` | Start / stop the local Supabase stack |
+| `npm run db:reset` | Rebuild the dev database from migrations and seed |
+| `npm run db:apply` | Apply migrations and seed to the test database |
 
 ## Contributing
 

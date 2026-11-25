@@ -4,3 +4,10 @@
 
 # Compiled Chrome extension output (npm run build:extension)
 /apps/comp-pulse-extension/dist
+
+# Local environment and Supabase secrets
+.env
+.env.*
+!.env.example
+/supabase/.temp
+/supabase/.branches

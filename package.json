@@ -30,10 +30,10 @@
     "e2e:backoffice": "glassbox run -c apps/comp-pulse-backoffice/e2e/glassbox.config.ts -u http://localhost:4300",
     "api": "npm run api --workspace comp-pulse-workers",
     "ingest": "npm run ingest --workspace comp-pulse-workers",
-    "db:up": "docker compose -f database/docker-compose.yml up -d --wait",
-    "db:down": "docker compose -f database/docker-compose.yml down",
-    "db:apply": "node --import tsx database/tools/apply.ts",
-    "db:reset": "docker compose -f database/docker-compose.yml down -v && npm run db:up && npm run db:apply"
+    "db:up": "supabase start",
+    "db:down": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:apply": "node --import tsx database/tools/apply.ts"
   },
   "dependencies": {
     "@angular/common": "^22.2.4",

@@ -1,0 +1,121 @@
+/**
+ * The "extra" listing fields the capture model fills in beyond title, prize and
+ * dates: how to enter, eligibility and entry requirements.
+ *
+ * What it is for: one definition shared by the capture schema (what the model
+ * may return), the prompt rules (how it should fill them) and the parser (how
+ * the reply is validated). capture.ts spreads these into its own schema and
+ * calls `parseDraftExtras` for every item the model returns.
+ *
+ * Nothing here is trusted: every value is checked and clamped, and anything
+ * that does not fit becomes null rather than being coerced.
+ */
+import { COMPETITION_TYPE_SLUGS, type ExtractedCompetitionDraft } from '@comp-pulse/shared-models';
+import type { JsonSchema } from './llm-types';
+import { toIsoDate } from './extract';
+
+const MAX_REQUIREMENTS = 8;
+const MAX_REQUIREMENT_CHARS = 120;
+
+/** JSON-schema properties for the extra fields. Merged into the capture item schema. */
+export const DRAFT_EXTRA_PROPERTIES: Readonly<Record<string, JsonSchema>> = {
+  competitionType: { type: ['string', 'null'], enum: [...COMPETITION_TYPE_SLUGS, null] },
+  startDate: { type: ['string', 'null'] },
+  winnersCount: { type: ['integer', 'null'] },
+  minAge: { type: ['integer', 'null'] },
+  eligibility: { type: ['string', 'null'] },
+  purchaseRequired: { type: ['boolean', 'null'] },
+  accountRequired: { type: ['boolean', 'null'] },
+  entryRequirements: { type: 'array', items: { type: 'string' } },
+  termsUrl: { type: ['string', 'null'] },
+};
+
+/** Every extra field is required in the schema so the model must answer (null is allowed). */
+export const DRAFT_EXTRA_REQUIRED: readonly string[] = Object.keys(DRAFT_EXTRA_PROPERTIES);
+
+/** Prompt rules describing how to fill the extra fields. Appended to the capture prompt. */
+export const DRAFT_EXTRA_PROMPT_RULES = `- competitionType: how people enter. One of ${COMPETITION_TYPE_SLUGS.join(', ')}, or null if unclear.
+  Use "simple-form" for a plain entry form on the promoter's own site, "gleam" or "rafflecopter" when that widget is used,
+  a social slug (facebook, instagram, twitter, tiktok, youtube) when entry is by following, commenting or sharing there,
+  "email" or "text-to-win" for entry by email or SMS, "instant-win" for instant-win games, "creative" for photo, caption or video contests.
+- startDate is the ISO date (YYYY-MM-DD) the competition opens, or null when not stated.
+- winnersCount is the number of winners as an integer, or null when not stated.
+- minAge is the minimum entrant age in years (for example 18), or null when not stated.
+- eligibility is who may enter, copied briefly (for example "UK residents only"), or null when not stated.
+- purchaseRequired is true when a purchase is needed to enter, false when the page says no purchase is necessary or entry is free, null when not stated.
+- accountRequired is true when entrants must register or log in, false when not, null when not stated.
+- entryRequirements lists the actions needed to enter as short phrases (for example "Follow @brand", "Tag a friend"). Use [] when none are stated.
+- termsUrl is a link to the terms and conditions when the page gives one, otherwise null.`;
+
+type DraftExtras = Pick<
+  ExtractedCompetitionDraft,
+  | 'competitionType'
+  | 'startDate'
+  | 'winnersCount'
+  | 'minAge'
+  | 'eligibility'
+  | 'purchaseRequired'
+  | 'accountRequired'
+  | 'entryRequirements'
+  | 'termsUrl'
+>;
+
+/** Validates the extra fields of one model item. Unknown or malformed values become null. */
+export function parseDraftExtras(record: Record<string, unknown>): DraftExtras {
+  return {
+    competitionType: toCompetitionType(record['competitionType']),
+    startDate: toIsoDate(record['startDate']),
+    winnersCount: toBoundedInt(record['winnersCount'], 1, 100_000),
+    minAge: toBoundedInt(record['minAge'], 1, 120),
+    eligibility: toShortText(record['eligibility'], 200),
+    purchaseRequired: typeof record['purchaseRequired'] === 'boolean' ? record['purchaseRequired'] : null,
+    accountRequired: typeof record['accountRequired'] === 'boolean' ? record['accountRequired'] : null,
+    entryRequirements: toRequirements(record['entryRequirements']),
+    termsUrl: toHttpUrl(record['termsUrl']),
+  };
+}
+
+function toCompetitionType(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const slug = value.trim().toLowerCase();
+  return (COMPETITION_TYPE_SLUGS as readonly string[]).includes(slug) ? slug : null;
+}
+
+function toBoundedInt(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null;
+}
+
+function toShortText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed.slice(0, max);
+}
+
+function toRequirements(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const item of value) {
+    const text = toShortText(item, MAX_REQUIREMENT_CHARS);
+    if (text && !out.includes(text)) {
+      out.push(text);
+    }
+    if (out.length >= MAX_REQUIREMENTS) {
+      break;
+    }
+  }
+  return out;
+}
+
+function toHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed.slice(0, 2000) : null;
+}

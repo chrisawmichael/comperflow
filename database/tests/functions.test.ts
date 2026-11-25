@@ -22,7 +22,7 @@ import type {
 } from '../../libs/shared-models';
 
 const TEST_DATABASE_URL =
-  process.env['TEST_DATABASE_URL'] ?? 'postgres://comp_pulse:comp_pulse@localhost:5432/comp_pulse_test';
+  process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
 
 const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
 const SEEDED_GAMING_ID = '20000000-0000-4000-8000-000000000004';
@@ -126,6 +126,48 @@ describe('api_ingest_competition — dedup funnel', () => {
     assert.equal(result.competition.channelCount, 1);
   });
 
+  it('stores entry details and ignores out-of-range values', async () => {
+    const result = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-details',
+      draft: draft({
+        url: 'https://dbtest.example.com/details',
+        competitionType: 'instagram',
+        startDate: '2099-01-01',
+        winnersCount: 3,
+        minAge: 18,
+        eligibility: 'UK residents only',
+        purchaseRequired: false,
+        accountRequired: true,
+        entryRequirements: ['Follow @acme', 'Tag a friend', 'Follow @acme', '  '],
+        termsUrl: 'https://dbtest.example.com/terms',
+      }),
+    });
+    const c = result.competition!;
+    assert.equal(c.competitionType, 'instagram');
+    assert.equal(c.startDate, '2099-01-01');
+    assert.equal(c.winnersCount, 3);
+    assert.equal(c.minAge, 18);
+    assert.equal(c.eligibility, 'UK residents only');
+    assert.equal(c.purchaseRequired, false);
+    assert.equal(c.accountRequired, true);
+    assert.deepEqual([...(c.entryRequirements ?? [])].sort(), ['Follow @acme', 'Tag a friend']);
+    assert.equal(c.termsUrl, 'https://dbtest.example.com/terms');
+    const bad = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-details-bad',
+      draft: draft({
+        url: 'https://dbtest.example.com/details-bad',
+        winnersCount: 0,
+        minAge: 500,
+        termsUrl: 'javascript:alert(1)',
+      }),
+    });
+    assert.equal(bad.competition!.winnersCount, null);
+    assert.equal(bad.competition!.minAge, null);
+    assert.equal(bad.competition!.termsUrl, null);
+    assert.equal(bad.competition!.purchaseRequired, null);
+  });
   it('Tier 1: collapses tracking-parameter variants onto one record', async () => {
     const first = draft({
       url: 'https://dbtest.example.com/tier-one?utm_source=newsletter',
@@ -162,7 +204,54 @@ describe('api_ingest_competition — dedup funnel', () => {
     assert.equal(counts.rows[0].channels, '1');
   });
 
-  it('Tier 2: clusters semantically similar listings at 85% cosine similarity', async () => {
+  it('Tier 2: merges listings from the same promoter closing on the same date', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2p-a',
+      draft: draft({
+        title: 'Win a Hampers Galore voucher',
+        promoter: 'Acme Foods Ltd',
+        endDate: '2099-12-31',
+        url: 'https://dbtest.example.com/promoter-a',
+      }),
+    });
+    const same = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2p-b',
+      draft: draft({
+        title: 'Totally different wording',
+        promoter: 'acme foods ltd.',
+        endDate: '2099-12-31',
+        url: 'https://other.example.com/promoter-b',
+      }),
+    });
+    assert.equal(same.decision, 'merged');
+    assert.equal(same.tier, 2);
+    assert.equal(same.competitionId, first.competitionId);
+    assert.equal(same.channelAppended, true);
+    assert.equal(same.similarity, null);
+    const otherDate = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2p-c',
+      draft: draft({
+        promoter: 'Acme Foods Ltd',
+        endDate: '2099-11-30',
+        url: 'https://dbtest.example.com/promoter-c',
+      }),
+    });
+    assert.equal(otherDate.decision, 'inserted');
+    const noPromoter = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2p-d',
+      draft: draft({
+        promoter: null,
+        endDate: '2099-12-31',
+        url: 'https://dbtest.example.com/promoter-d',
+      }),
+    });
+    assert.equal(noPromoter.decision, 'inserted');
+  });
+  it('Tier 3: clusters semantically similar listings at 85% cosine similarity', async () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-t2-a',
@@ -184,7 +273,7 @@ describe('api_ingest_competition — dedup funnel', () => {
     });
 
     assert.equal(nearDuplicate.decision, 'merged');
-    assert.equal(nearDuplicate.tier, 2);
+    assert.equal(nearDuplicate.tier, 3);
     assert.equal(nearDuplicate.competitionId, first.competitionId);
     assert.ok((nearDuplicate.similarity ?? 0) >= 0.85);
 

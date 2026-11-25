@@ -7,7 +7,7 @@
  * Each process is prefixed in the output. Ctrl+C stops both, and if either one
  * dies on its own the other is taken down with it so no orphan keeps a port.
  *
- * Assumes `npm run db:up` and `npm run db:apply` have already seeded Postgres.
+ * Assumes `npm run db:up` (Supabase) is running and `npm run db:reset` has applied the schema.
  */
 import { spawn } from 'node:child_process';
 

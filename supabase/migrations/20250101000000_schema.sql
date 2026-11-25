@@ -1,11 +1,33 @@
--- Comp-Pulse relational schema
--- PostgreSQL 17 + pgvector. Applied by `npm run db:apply`.
--- All statements are idempotent so the file can be re-run against a live volume.
+-- =============================================================================
+-- Comp-Pulse relational schema (migration 1 of 4)
+-- =============================================================================
+-- WHAT: every extension, enum, table, index, trigger and view the app stores
+--       data in. It contains no business logic; that lives in the next
+--       migrations (20250101000100_functions.sql, 20250101000200_promoter_tier2.sql,
+--       20250101000300_listing_details.sql).
+-- HOW IT RUNS:
+--   * `npm run db:reset` (supabase db reset) applies it to the local Supabase
+--     Postgres (port 54322) and then runs supabase/seed.sql.
+--   * `npm run db:apply` applies the same file to the isolated
+--     `comp_pulse_test` database used by `npm run test:db`.
+--   * Never edit an applied migration for a real change. Add a new one with
+--     `supabase migration new <name>`.
+-- All statements are idempotent (IF NOT EXISTS / DO blocks) so re-running the
+-- file against an existing database is safe.
+-- NOTE: `users` is a standalone table today. When Supabase Auth is wired in,
+-- users.id should match auth.users.id so a signed-in Google user maps to a row.
+-- =============================================================================
+
+-- vector: pgvector, stores the 768-dim title embeddings used for Tier-3 dedup.
+-- pg_trgm: trigram index for fast fuzzy title search.
+-- pgcrypto: digest() for the SHA-256 URL hash.
 
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+-- Listing lifecycle. AI ingestion only ever creates 'pending'; only the review
+-- function (api_review_competition) can move a row to 'live'.
 DO $$
 BEGIN
   CREATE TYPE competition_status AS ENUM ('pending', 'live', 'rejected', 'archived');
@@ -14,6 +36,8 @@ EXCEPTION
 END
 $$;
 
+-- Per-user tracking state. 'neutral' is never stored (see api_set_tracking), it
+-- is the absence of a row.
 DO $$
 BEGIN
   CREATE TYPE tracking_state AS ENUM ('neutral', 'entered', 'ignored');
@@ -22,7 +46,8 @@ EXCEPTION
 END
 $$;
 
--- 1. Users
+-- 1. Users: people who track and comment. Today a single demo user is seeded;
+-- the public app passes its id as `userId` to the api_* functions.
 CREATE TABLE IF NOT EXISTS users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text NOT NULL UNIQUE,
@@ -30,7 +55,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2. Labels (e.g. Cash, Cars, Holidays, Tech, Gaming, Vouchers). A competition
+-- 2. Labels: browse categories, seeded in seed.sql. (e.g. Cash, Cars, Holidays, Tech, Gaming, Vouchers). A competition
 -- can carry several, so the catalogue is related through competition_labels.
 DO $$
 BEGIN
@@ -53,7 +78,7 @@ CREATE TABLE IF NOT EXISTS labels (
 DROP INDEX IF EXISTS prize_categories_order_idx;
 CREATE INDEX IF NOT EXISTS labels_order_idx ON labels (display_order, name);
 
--- 3. Competition Types (e.g. Simple Web Form, Gleam, Rafflecopter, Facebook, Instagram)
+-- 3. Competition Types: how you enter. (e.g. Simple Web Form, Gleam, Rafflecopter, Facebook, Instagram)
 CREATE TABLE IF NOT EXISTS competition_types (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL UNIQUE,
@@ -62,7 +87,8 @@ CREATE TABLE IF NOT EXISTS competition_types (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 4. Forums (e.g. MoneySavingExpert, Loquax, HotUKDeals)
+-- 4. Forums: sites where listings are discovered. Upserted by slug via
+-- api_attach_forum_source. (e.g. MoneySavingExpert, Loquax, HotUKDeals)
 CREATE TABLE IF NOT EXISTS forums (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL UNIQUE,
@@ -71,7 +97,14 @@ CREATE TABLE IF NOT EXISTS forums (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 5. Competitions
+-- 5. Competitions: the master listing, one row per real-world competition.
+--   url_hash       SHA-256 of the canonical URL (Tier-1 dedup, UNIQUE).
+--   title_norm     lowercased, punctuation-stripped title for matching.
+--   embedding      768-dim vector of the title (Tier-3 semantic dedup), HNSW
+--                  indexed below for cosine-distance search.
+--   status         lifecycle, see competition_status.
+--   source         who created the row (e.g. 'extension', 'manual').
+--   published_at   set the first time a row is approved to 'live'.
 CREATE TABLE IF NOT EXISTS competitions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   title text NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 300),
@@ -116,6 +149,8 @@ CREATE TABLE IF NOT EXISTS competition_labels (
 CREATE INDEX IF NOT EXISTS competition_labels_label_idx
   ON competition_labels (label_id, competition_id);
 
+-- One-off upgrade path for databases created before labels were many-to-many.
+-- On a fresh database the column does not exist and this block does nothing.
 -- Existing volumes still carry the old single category; fold it into the join
 -- table before the column goes away.
 DROP VIEW IF EXISTS v_live_competitions;
@@ -136,7 +171,8 @@ BEGIN
 END
 $$;
 
--- 6. Forum sources (where competitions were found; one comp can be on multiple forums)
+-- 6. Forum sources: join between a listing and each forum thread that mentioned it.
+-- (where competitions were found; one comp can be on multiple forums)
 CREATE TABLE IF NOT EXISTS competition_forums (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   competition_id uuid NOT NULL REFERENCES competitions (id) ON DELETE CASCADE,
@@ -152,7 +188,8 @@ CREATE INDEX IF NOT EXISTS competition_forums_competition_idx
 CREATE INDEX IF NOT EXISTS competition_forums_forum_idx
   ON competition_forums (forum_id);
 
--- Alternative entry URLs / mirrors
+-- Alternative entry URLs / mirrors. When ingest recognises a duplicate (Tier 1
+-- or Tier 3) the new URL is stored here instead of creating a second listing.
 CREATE TABLE IF NOT EXISTS competition_channels (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   competition_id uuid NOT NULL REFERENCES competitions (id) ON DELETE CASCADE,
@@ -166,7 +203,7 @@ CREATE TABLE IF NOT EXISTS competition_channels (
 CREATE INDEX IF NOT EXISTS competition_channels_competition_idx
   ON competition_channels (competition_id, discovered_at DESC);
 
--- 7. User comments and discussion threads (supports nested replies via parent_id)
+-- 7. User comments: one table, replies point at parent_id. ( and discussion threads (supports nested replies via parent_id)
 CREATE TABLE IF NOT EXISTS competition_comments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   competition_id uuid NOT NULL REFERENCES competitions (id) ON DELETE CASCADE,
@@ -185,7 +222,8 @@ CREATE INDEX IF NOT EXISTS competition_comments_parent_idx
 CREATE INDEX IF NOT EXISTS competition_comments_user_idx
   ON competition_comments (user_id);
 
--- 8. Tri-state tracking (entered, ignored, or neutral)
+-- 8. Tri-state tracking: one row per (user, competition). 'neutral' is represented
+-- by deleting the row, which is what lets a user fully undo a selection.
 CREATE TABLE IF NOT EXISTS competition_tracking (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   competition_id uuid NOT NULL REFERENCES competitions (id) ON DELETE CASCADE,
@@ -194,6 +232,7 @@ CREATE TABLE IF NOT EXISTS competition_tracking (
   PRIMARY KEY (user_id, competition_id)
 );
 
+-- Trigger function that stamps updated_at on every UPDATE of the tables below.
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -216,7 +255,9 @@ CREATE TRIGGER competition_comments_set_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION set_updated_at();
 
--- Public read model view
+-- Public read model: only live, un-ended listings. Handy for ad-hoc queries and
+-- Studio; the app itself goes through api_list_competitions, which applies the
+-- same live/not-ended rule.
 CREATE OR REPLACE VIEW v_live_competitions AS
 SELECT
   c.id,

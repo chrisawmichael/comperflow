@@ -15,6 +15,7 @@ import {
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
 import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { DRAFT_EXTRA_PROMPT_RULES, DRAFT_EXTRA_PROPERTIES, DRAFT_EXTRA_REQUIRED, parseDraftExtras } from './draft-fields';
 import {
   buildEmbeddingInput,
   inferCategory,
@@ -33,6 +34,7 @@ const DRAFT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     title: { type: 'string' },
+    promoter: nullable('string'),
     description: { type: 'string' },
     url: nullable('string'),
     endDate: nullable('string'),
@@ -42,9 +44,11 @@ const DRAFT_SCHEMA: JsonSchema = {
     prizeDescription: nullable('string'),
     entryQuestion: nullable('string'),
     entryAnswer: nullable('string'),
+    ...DRAFT_EXTRA_PROPERTIES,
   },
   required: [
     'title',
+    'promoter',
     'description',
     'url',
     'endDate',
@@ -54,6 +58,7 @@ const DRAFT_SCHEMA: JsonSchema = {
     'prizeDescription',
     'entryQuestion',
     'entryAnswer',
+    ...DRAFT_EXTRA_REQUIRED,
   ],
   additionalProperties: false,
 };
@@ -102,10 +107,14 @@ Rules:
 - For "forum", return one item per distinct competition mentioned, using that competition's own
   entry URL when the thread gives one. Never reuse the thread URL for more than one item.
 - For "other", competitions must be an empty array.
-- labels: one or more of ${LABEL_SLUGS.join(', ')}. Use several when the prize genuinely fits several.
+- labels: choose from ${LABEL_SLUGS.join(', ')}. Give the ONE label that best describes the main prize. Add a second only when the prize clearly
+  belongs to two categories (for example a theme park holiday: holidays, tickets). Never label incidental items, and use the
+  prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
+- promoter is the brand or organisation running the competition (e.g. "Tesco"), or null when the page does not say. Never use the forum poster's username.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none.
 - prizeValue is the total retail value in GBP as a number, or null when unknown.
 - description is one factual sentence of at most 240 characters. No marketing language.
+${DRAFT_EXTRA_PROMPT_RULES}
 - entryQuestion/entryAnswer only when the page states the question and its answer.
 - forum is the forum name and slug (lower-case, hyphenated) for "forum" pages, otherwise null.
 - Never invent a title, prize, date or URL. Copy what the page says.
@@ -199,6 +208,7 @@ function toDraft(
 
   return {
     title,
+    promoter: nullableText(record['promoter'])?.slice(0, 200) ?? null,
     description,
     url,
     endDate: toIsoDate(record['endDate']),
@@ -209,6 +219,7 @@ function toDraft(
     // An answer without a question is meaningless to the entry agent.
     entryQuestion: question,
     entryAnswer: question ? answer : null,
+    ...parseDraftExtras(record),
   };
 }
 

@@ -13,9 +13,27 @@ export interface RawCompetitionPost {
 /** The structured listing an LLM extraction is expected to produce. */
 export interface ExtractedCompetitionDraft {
   readonly title: string;
-  readonly promoter?: string;
+  /** The organisation running the competition. Used by the Tier 2 dedup rule. */
+  readonly promoter?: string | null;
   readonly description: string;
   readonly url: string;
+  /** How the competition is entered (see COMPETITION_TYPE_SLUGS). */
+  readonly competitionType?: string | null;
+  /** ISO date the competition opens, when stated. */
+  readonly startDate?: string | null;
+  readonly winnersCount?: number | null;
+  /** Minimum entrant age in years, e.g. 18. */
+  readonly minAge?: number | null;
+  /** Who may enter, in the page's own terms, e.g. "UK residents only". */
+  readonly eligibility?: string | null;
+  /** True when a purchase is needed to enter, false when stated free, null when unknown. */
+  readonly purchaseRequired?: boolean | null;
+  /** True when entrants must sign up or log in. */
+  readonly accountRequired?: boolean | null;
+  /** Short actions needed to enter, e.g. "Follow @brand", "Tag a friend". */
+  readonly entryRequirements?: readonly string[];
+  /** Link to the terms and conditions, when the page gives one. */
+  readonly termsUrl?: string | null;
   readonly endDate: string | null;
   readonly labels: readonly CompetitionCategory[];
   readonly entryFrequency: EntryFrequency | null;
@@ -28,7 +46,8 @@ export interface ExtractedCompetitionDraft {
 /** 768-dimension vector produced by `nomic-embed-text`. */
 export type Embedding = readonly number[];
 
-export type DedupTier = 1 | 2;
+/** 1 = canonical URL hash, 2 = same promoter + end date, 3 = semantic similarity. */
+export type DedupTier = 1 | 2 | 3;
 
 export type IngestDecision = 'inserted' | 'merged' | 'duplicate';
 

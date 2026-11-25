@@ -1,10 +1,27 @@
--- Comp-Pulse database API.
--- Every application endpoint maps to one of these JSON-in / JSON-out functions.
+-- =============================================================================
+-- Comp-Pulse database API (migration 2 of 4)
+-- =============================================================================
+-- WHAT: all business logic, as Postgres functions. Two kinds:
+--   * helpers (canonicalize_url, url_sha256, competition_title_key,
+--     competition_json, append_channel): not callable from the app.
+--   * api_* functions: one per application endpoint. Each takes a single jsonb
+--     argument and returns jsonb.
+-- HOW THEY ARE CALLED: workers/src/db.ts runs `SELECT api_xxx($1::jsonb)` and
+--   only for the names in its SQL_FUNCTIONS allowlist. The HTTP layer
+--   (workers/src/api.ts) validates input and maps one route to one function;
+--   it contains no SQL of its own.
+-- ERRORS: bad input raises SQLSTATE 22023 (invalid parameter); a duplicate URL on
+--   review edit raises 23505. The API layer turns these into 4xx responses.
+-- CAUTION: the api_* functions do not check who the caller is. Authorisation
+--   (who may review, who is `userId`) must be enforced by the layer in front.
+-- =============================================================================
 
 -- ---------------------------------------------------------------------------
 -- Tier 1 primitives
 -- ---------------------------------------------------------------------------
 
+-- List of query-string keys that identify a visitor or campaign rather than a
+-- page. They are stripped when a URL is canonicalised.
 CREATE OR REPLACE FUNCTION tracking_query_params()
 RETURNS text[]
 LANGUAGE sql
@@ -21,6 +38,12 @@ AS $$
   ];
 $$;
 
+-- canonicalize_url(raw): reduce a URL to one stable form so the same page always
+-- hashes the same. Steps: drop #fragment, require http(s) (default https), lower-
+-- case host, strip leading www., drop default ports (80/443), collapse repeated
+-- slashes, drop trailing slash, remove utm_* and tracking params, sort what is
+-- left. Raises 22023 for empty input, non-http(s) schemes or an empty host.
+-- Example: HTTPS://www.Acme.com/win/?utm_source=x&b=2&a=1  ->  https://acme.com/win?a=1&b=2
 -- Mirrors libs/ingest-core/canonicalize.ts. Keep the two in lockstep: the
 -- database owns the hash, the worker needs the same value for local previews.
 CREATE OR REPLACE FUNCTION canonicalize_url(raw text)
@@ -145,6 +168,8 @@ BEGIN
 END;
 $$;
 
+-- url_sha256(raw): hex SHA-256 of canonicalize_url(raw). Stored in
+-- competitions.url_hash and competition_channels.url_hash for Tier-1 dedup.
 CREATE OR REPLACE FUNCTION url_sha256(raw text)
 RETURNS char(64)
 LANGUAGE sql
@@ -157,6 +182,8 @@ $$;
 -- Text normalization
 -- ---------------------------------------------------------------------------
 
+-- competition_title_key(title): lowercase, punctuation to single spaces, trimmed.
+-- Stored in competitions.title_norm.
 CREATE OR REPLACE FUNCTION competition_title_key(p_title text)
 RETURNS text
 LANGUAGE sql
@@ -169,6 +196,10 @@ $$;
 -- JSON shaping
 -- ---------------------------------------------------------------------------
 
+-- competition_json(row, user_id): the single place a competition row becomes the
+-- camelCase JSON the apps receive (matches libs/shared-models). Includes the
+-- calling user's trackingState ('neutral' when no user or no row) and counts.
+-- Every api_* function that returns a listing goes through this.
 CREATE OR REPLACE FUNCTION competition_json(c competitions, p_user_id uuid DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE sql
@@ -216,6 +247,9 @@ AS $$
   );
 $$;
 
+-- append_channel(competition, url, source): record an extra entry URL on an
+-- existing listing. Returns true only if the URL was new (ON CONFLICT on the
+-- hash skips repeats) and bumps the listing's updated_at when it was.
 CREATE OR REPLACE FUNCTION append_channel(p_competition_id uuid, p_url text, p_source text)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -239,6 +273,21 @@ $$;
 -- Ingestion: URL hash & semantic clustering deduplication
 -- ---------------------------------------------------------------------------
 
+-- api_ingest_competition: the only way AI/captured data enters the database.
+-- Called by workers (capture.ts / pipeline.ts) for every draft.
+-- Input : { draft: { title, url, description?, endDate?, labels?[], competitionType?,
+--           entryFrequency?, prizeValue?, prizeDescription?, entryQuestion?,
+--           entryAnswer? }, embedding?: number[768], source? }
+-- Output: { competitionId, decision, tier, similarity, channelAppended, competition }
+-- Decision, in order:
+--   1. Tier 1, same canonical URL hash (listing or channel) -> 'duplicate'.
+--   2. Tier 3, nearest live/pending listing by cosine similarity >= 0.85
+--      (needs `embedding`; must be exactly 768 numbers) -> 'merged', the new URL
+--      becomes a channel on the existing listing.
+--   3. Otherwise insert -> 'inserted'.
+-- New rows are always status 'pending'. Nothing here can publish a listing.
+-- NOTE: superseded by migration 20250101000200_promoter_tier2.sql, which adds the
+-- promoter + end date tier (tier 2) and renumbers the semantic match to tier 3.
 CREATE OR REPLACE FUNCTION api_ingest_competition(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -298,7 +347,8 @@ BEGIN
   v_canonical := canonicalize_url(v_url);
   v_hash := url_sha256(v_url);
 
-  -- Tier 1: deterministic canonical URL hash.
+  -- Tier 1: deterministic canonical URL hash. Checks both listing URLs and the
+  -- extra channel URLs, so a known mirror is recognised too.
   SELECT found.id INTO v_existing
   FROM (
     SELECT c.id FROM competitions c WHERE c.url_hash = v_hash
@@ -320,7 +370,8 @@ BEGIN
     );
   END IF;
 
-  -- Tier 2: semantic clustering on title embeddings.
+  -- Semantic clustering on title embeddings. Skipped when the caller sent no
+  -- embedding (the listing is then stored without a fingerprint).
   IF jsonb_typeof(payload -> 'embedding') = 'array' THEN
     IF jsonb_array_length(payload -> 'embedding') <> 768 THEN
       RAISE EXCEPTION 'Embedding must have 768 dimensions' USING ERRCODE = '22023';
@@ -355,6 +406,8 @@ BEGIN
     v_existing := NULL;
   END IF;
 
+  -- No match: create the listing as 'pending' for human review, attach labels
+  -- (falling back to 'other'), and record the submitted URL as its first channel.
   INSERT INTO competitions (
     title, title_norm, description, url, canonical_url, url_hash,
     end_date, competition_type_id, entry_frequency,
@@ -405,6 +458,8 @@ $$;
 
 -- Links a captured listing back to the forum thread it was found on. The forum
 -- row is upserted by slug so a new forum needs no manual seeding.
+-- Input : { competitionId, forumSlug, forumName, threadUrl, threadTitle?, forumBaseUrl? }
+-- Output: { competitionId, forumId, threadUrl }
 CREATE OR REPLACE FUNCTION api_attach_forum_source(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -448,6 +503,13 @@ $$;
 -- Public directory
 -- ---------------------------------------------------------------------------
 
+-- api_list_competitions: the public directory query (public app, :4200).
+-- Input : { userId?, search?, label?, competitionType?, trackingState?,
+--           sort?: ending-soon|newest|prize-value|title, includeEnded?,
+--           limit? (1-500, default 100), offset? }
+-- Output: { items[], total, counts{all,neutral,entered,ignored}, labelFacets[] }
+-- Only status 'live' rows are ever returned. `counts` and `labelFacets` ignore
+-- the tracking and label filters respectively so the UI tabs keep stable totals.
 CREATE OR REPLACE FUNCTION api_list_competitions(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -552,6 +614,9 @@ BEGIN
 END;
 $$;
 
+-- api_get_competition: one listing with its channels, forum threads and comments.
+-- Input : { competitionId, userId? }   Output: { competition, channels[], forums[], comments[] }
+-- Returns NULL when the id does not exist. Does not filter by status.
 CREATE OR REPLACE FUNCTION api_get_competition(payload jsonb)
 RETURNS jsonb
 LANGUAGE sql
@@ -604,6 +669,9 @@ AS $$
   WHERE c.id = (payload ->> 'competitionId')::uuid;
 $$;
 
+-- api_set_tracking: set a user's tracking state on a listing.
+-- Input : { userId, competitionId, state: neutral|entered|ignored }
+-- Output: { competitionId, state }. 'neutral' deletes the row (full reversion).
 CREATE OR REPLACE FUNCTION api_set_tracking(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -642,6 +710,9 @@ $$;
 -- Comments & Forum Thread APIs
 -- ---------------------------------------------------------------------------
 
+-- api_add_comment: post a comment or reply.
+-- Input : { competitionId, userId, content, parentId? } (parent must be on the same listing)
+-- Output: the new comment.
 CREATE OR REPLACE FUNCTION api_add_comment(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -681,6 +752,7 @@ BEGIN
 END;
 $$;
 
+-- Lookup lists for filters and the backoffice edit form. Payload is ignored.
 CREATE OR REPLACE FUNCTION api_list_labels(payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb
 LANGUAGE sql
@@ -737,6 +809,9 @@ $$;
 -- Backoffice review
 -- ---------------------------------------------------------------------------
 
+-- api_review_queue: backoffice list of listings by status (default 'pending').
+-- Input : { status?: pending|live|rejected|archived|all, search?, limit? (1-200), offset? }
+-- Output: { items[], total }, newest first.
 CREATE OR REPLACE FUNCTION api_review_queue(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -775,6 +850,15 @@ BEGIN
 END;
 $$;
 
+-- api_review_competition: the human-in-the-loop gate (backoffice, :4300).
+-- Input : { competitionId, action: approve|reject|archive|reopen, overrides? }
+--   overrides may edit title, description, url, endDate, labels[] (slugs),
+--   competitionType, entryFrequency, prizeValue, prizeDescription, entryQuestion,
+--   entryAnswer. They are applied first, then the status change.
+-- Allowed transitions: approve from pending|archived (needs an end date),
+--   reject from pending|live, archive from live|rejected, reopen from any state
+--   back to pending. Anything else raises 22023.
+-- This is the only function that can set status 'live'.
 CREATE OR REPLACE FUNCTION api_review_competition(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -894,6 +978,8 @@ BEGIN
 END;
 $$;
 
+-- api_dashboard_stats: counts for the backoffice dashboard. `mergedChannels` is
+-- how many extra URLs dedup folded onto existing listings.
 CREATE OR REPLACE FUNCTION api_dashboard_stats(payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb
 LANGUAGE sql

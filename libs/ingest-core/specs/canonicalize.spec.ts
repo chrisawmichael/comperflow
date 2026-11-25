@@ -72,6 +72,7 @@ describe('classifySimilarity', () => {
   it('describes every tier for logs and the backoffice', () => {
     assert.equal(describeDedup(null), 'New listing');
     assert.equal(describeDedup(1), 'Deterministic URL hash');
-    assert.equal(describeDedup(2), 'Semantic vector clustering');
+    assert.equal(describeDedup(2), 'Promoter and end date match');
+    assert.equal(describeDedup(3), 'Semantic vector clustering');
   });
 });

@@ -57,6 +57,8 @@ export interface ReviewQueueResponse {
 }
 
 export type ReviewAction = 'approve' | 'reject' | 'archive' | 'reopen';
+/** What the API accepts: `save` edits a listing and leaves its status unchanged. */
+export type ReviewRequestAction = ReviewAction | 'save';
 
 export interface ReviewOverrides {
   readonly title?: string;
@@ -73,7 +75,7 @@ export interface ReviewOverrides {
 
 export interface ReviewCompetitionRequest {
   readonly competitionId: string;
-  readonly action: ReviewAction;
+  readonly action: ReviewRequestAction;
   readonly overrides?: ReviewOverrides;
 }
 
@@ -81,6 +83,14 @@ export interface ReviewCompetitionResponse {
   readonly competition: Competition;
 }
 
+export interface DeleteCompetitionRequest {
+  readonly competitionId: string;
+}
+export interface DeleteCompetitionResponse {
+  readonly deleted: true;
+  readonly id: string;
+  readonly title: string;
+}
 export interface CompetitionDetailResponse {
   readonly competition: Competition;
   readonly channels: CompetitionChannel[];

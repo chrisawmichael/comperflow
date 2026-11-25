@@ -85,6 +85,25 @@ describe('API server', () => {
     assert.equal(captured.length, 0);
   });
 
+  it('forwards delete requests and validates the competition id', async () => {
+    captured = [];
+    const bad = await fetch(`${baseUrl}/api/review/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ competitionId: 'nope' }),
+    });
+    assert.equal(bad.status, 400);
+    assert.equal(captured.length, 0);
+    const id = '00000000-0000-4000-8000-000000000099';
+    const ok = await fetch(`${baseUrl}/api/review/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ competitionId: id }),
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(captured[0].fn, 'api_delete_competition');
+    assert.equal(captured[0].payload['competitionId'], id);
+  });
   it('rejects malformed JSON', async () => {
     const response = await fetch(`${baseUrl}/api/review/queue`, {
       method: 'POST',

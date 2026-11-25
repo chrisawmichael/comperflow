@@ -180,6 +180,13 @@ export function createApiServer(options: ApiServerOptions): Server {
             sendJson(res, 200, await options.call('api_review_competition', body), corsOrigin);
             return;
           }
+          case '/api/review/delete': {
+            const body = await readJson(req, maxBodyBytes);
+            requireString(body, 'competitionId');
+            requireUuid(body['competitionId'] as string, 'competitionId');
+            sendJson(res, 200, await options.call('api_delete_competition', body), corsOrigin);
+            return;
+          }
           case '/api/extension/capture': {
             const llm = options.llm;
             if (!llm) {
@@ -293,6 +300,7 @@ function isKnownPath(path: string): boolean {
       path === '/api/tracking' ||
       path === '/api/review/queue' ||
       path === '/api/review/action' ||
+      path === '/api/review/delete' ||
       path === '/api/extension/capture' ||
       path === '/api/extension/enter' ||
       path === '/api/stats' ||

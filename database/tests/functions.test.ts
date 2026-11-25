@@ -417,6 +417,33 @@ describe('backoffice review workflow', () => {
     assert.equal(reopened.competition.publishedAt, null);
   });
 
+  it('saves edits to a live listing without changing its status, and deletes it', async () => {
+    const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-save-delete-1',
+      draft: draft({ title: 'DBTest Save Delete', endDate: '2032-02-02' }),
+    });
+    const id = inserted.competitionId;
+    await call('api_review_competition', { competitionId: id, action: 'approve' });
+    const saved = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: id,
+      action: 'save',
+      overrides: { title: 'DBTest Saved Title', prizeValue: 250 },
+    });
+    assert.equal(saved.competition.status, 'live');
+    assert.equal(saved.competition.title, 'DBTest Saved Title');
+    assert.equal(saved.competition.prizeValue, 250);
+    await assert.rejects(
+      call('api_review_competition', { competitionId: id, action: 'save', overrides: { endDate: null } }),
+      /needs an end date/i,
+    );
+    const deleted = await call<{ deleted: boolean; id: string; title: string }>('api_delete_competition', {
+      competitionId: id,
+    });
+    assert.equal(deleted.deleted, true);
+    assert.equal(deleted.title, 'DBTest Saved Title');
+    await assert.rejects(call('api_delete_competition', { competitionId: id }), /unknown competition/i);
+  });
   it('only archives live or rejected listings', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',

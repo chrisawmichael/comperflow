@@ -16,13 +16,15 @@ const SUPABASE_DIR = join(HERE, '..', '..', 'supabase');
 const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
 
-/** Applied in order: schema, functions, promoter/Tier 2, listing details, then seed (same order as `supabase db reset`). */
+/** Applied in order: schema, functions, promoter/Tier 2, listing details, published management, then seed, then the test-only sample data (the dev database gets everything except the sample data). */
 const SQL_FILES = [
   join('migrations', '20250101000000_schema.sql'),
   join('migrations', '20250101000100_functions.sql'),
   join('migrations', '20250101000200_promoter_tier2.sql'),
   join('migrations', '20250101000300_listing_details.sql'),
+  join('migrations', '20250101000400_published_management.sql'),
   'seed.sql',
+  join('..', 'database', 'tests', 'sample-data.sql'),
 ];
 
 /** Extracts the database name from a connection string. */

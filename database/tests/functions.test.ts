@@ -444,6 +444,38 @@ describe('backoffice review workflow', () => {
     assert.equal(deleted.title, 'DBTest Saved Title');
     await assert.rejects(call('api_delete_competition', { competitionId: id }), /unknown competition/i);
   });
+  it('fills only the empty fields of an existing listing', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-fill-1',
+      draft: draft({ title: 'DBTest Fill Gaps', endDate: '2032-03-03', prizeValue: 100, entryQuestion: null, entryAnswer: null }),
+    });
+    const id = first.competitionId;
+    const result = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: id,
+      draft: draft({
+        title: 'DBTest Fill Gaps',
+        endDate: '2040-01-01',
+        prizeValue: 999,
+        entryQuestion: 'Which city is the capital of France?',
+        entryAnswer: 'Paris',
+      }),
+    });
+    assert.deepEqual([...result.filled].sort(), ['entryAnswer', 'entryQuestion']);
+    assert.equal(result.competition.entryQuestion, 'Which city is the capital of France?');
+    assert.equal(result.competition.entryAnswer, 'Paris');
+    assert.equal(result.competition.endDate, '2032-03-03');
+    assert.equal(result.competition.prizeValue, 100);
+    const again = await call<{ filled: string[] }>('api_fill_competition_gaps', {
+      competitionId: id,
+      draft: draft({ title: 'DBTest Fill Gaps', entryQuestion: 'A different question?', entryAnswer: 'No' }),
+    });
+    assert.deepEqual(again.filled, []);
+    await assert.rejects(
+      call('api_fill_competition_gaps', { competitionId: randomUUID(), draft: draft({}) }),
+      /unknown competition/i,
+    );
+  });
   it('only archives live or rejected listings', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',

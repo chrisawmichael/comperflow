@@ -174,7 +174,7 @@ The script reads the same `LM_STUDIO_*` variables as the API and leaves already-
 
 ### Constraints worth knowing
 
-- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 24,000 characters plus the schema). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. `npm run llm:up` does this for you. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
+- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. `npm run llm:up` does this for you. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
 - **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
 - **Structured output is enforced with `json_schema`.** Labels are constrained to the eleven category slugs, so the model cannot invent categories.
@@ -247,7 +247,7 @@ The panel sits bottom-right with a collapse toggle.
 
 ### Capture page
 
-The content script sends `url`, `title`, `document.body.innerText` (capped at 60,000 characters) and the page's outer HTML (capped at 400,000). The API truncates further to 24,000 characters of text for the model.
+The content script sends `url`, `title` and the page text (capped at 60,000 characters). The text is built by `page-text.ts`, not `innerText`, so it keeps cues the model needs: `**bold**`, `~~struck~~`, `[x]`/`[ ]` for checkboxes, `(selected)` options, `[text](url)` links and `[image: alt]`. The raw HTML is no longer sent.
 
 The classifier returns one of three page types:
 
@@ -262,6 +262,8 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 - **Created** — a new `pending` listing
 - **Merged (tier 2)** — same promoter and end date as an existing listing; the URL was appended as another channel
 - **Merged (tier 3)** — title is at least 85% similar by embedding to an existing listing; the URL was appended as another channel
+
+When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as a quiz question and answer. It only fills empty values; anything already set, including backoffice edits, is kept. Each listing in the job result carries a `filled` array naming the fields set.
 - **Already known** — the canonical URL hash already existed
 
 Captured listings land in the backoffice review queue; nothing is published automatically.
@@ -377,7 +379,7 @@ Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory an
 }
 ```
 
-`url`, `title` and `text` are required. Text is truncated to 24,000 characters and HTML to 400,000; the body limit is 2 MB. Returns `503 llm_unavailable` when no provider is configured.
+`url`, `title` and `text` are required. Text is truncated to 60,000 characters (`html` is accepted but ignored); the body limit is 2 MB. Returns `503 llm_unavailable` when no provider is configured.
 
 Capture result:
 

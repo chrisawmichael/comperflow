@@ -32,6 +32,11 @@ export interface CapturedListing {
   readonly similarity: number | null;
   readonly channelAppended: boolean;
   readonly status: CompetitionStatus;
+  /**
+   * Fields this capture filled in on an existing listing that was missing them
+   * (camelCase, for example `entryQuestion`). Always empty for a new listing.
+   */
+  readonly filled: readonly string[];
 }
 
 export interface CaptureResult {
@@ -91,7 +96,7 @@ export interface EnterRequest {
 }
 
 /** Longest page body accepted for analysis; keeps a huge DOM inside the context window. */
-export const MAX_CAPTURE_TEXT_CHARS = 24_000;
+export const MAX_CAPTURE_TEXT_CHARS = 60_000;
 
 /** Longest markup the extension is allowed to upload. */
 export const MAX_CAPTURE_HTML_CHARS = 400_000;

@@ -220,6 +220,11 @@ export function createApiServer(options: ApiServerOptions): Server {
                     payload as unknown as Record<string, unknown>,
                   ),
                 attachForum: (payload) => options.call('api_attach_forum_source', payload),
+                fillGaps: (payload) =>
+                  options.call<{ filled: string[] }>(
+                    'api_fill_competition_gaps',
+                    payload as unknown as Record<string, unknown>,
+                  ),
                 onWarning: (message) => log(`Capture warning: ${message}`),
               }),
             );

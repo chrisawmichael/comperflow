@@ -26,6 +26,7 @@ interface CaptureResultView {
     readonly title: string;
     readonly decision: string;
     readonly tier: number | null;
+    readonly filled?: readonly string[];
   }[];
   readonly skipped?: number;
   readonly errors: readonly string[];
@@ -56,7 +57,6 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
   }
 
   const MAX_TEXT = 60_000;
-  const MAX_HTML = 400_000;
   const POLL_MS = 1_500;
   const TIMEOUT_MS = 10 * 60 * 1_000;
 
@@ -176,14 +176,27 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
   }
 
   function pagePayload(): Record<string, unknown> {
-    const text = (document.body ? document.body.innerText : '').slice(0, MAX_TEXT);
-    const html = (document.documentElement ? document.documentElement.outerHTML : '').slice(0, MAX_HTML);
+    let text = '';
+    try {
+      // Text with the cues innerText drops: bold, ticked boxes, link addresses.
+      text = document.body ? serializePageText(document.body, MAX_TEXT, ROOT_ID) : '';
+    } catch {
+      text = '';
+    }
+    if (!text.trim()) {
+      text = (document.body ? document.body.innerText : '').slice(0, MAX_TEXT);
+    }
+    // The raw HTML is no longer sent: the server never read it, and it is a
+    // poor input for the model compared with the annotated text above.
     return {
       url: location.href,
       title: document.title || location.hostname,
       text,
-      html,
     };
+  }
+
+  function fieldName(field: string): string {
+    return field.replace(/([A-Z])/g, ' $1').toLowerCase();
   }
 
   function label(pageType: string): string {
@@ -214,8 +227,16 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       setStatus(`Found ${parsed} but none were saved.`, 'error');
     } else if (failed > 0 || skipped > 0) {
       setStatus(`Saved ${saved} of ${parsed} found.`, 'busy');
+    } else if (created === 0) {
+      const added = result.captured.filter((item) => (item.filled ?? []).length > 0).length;
+      setStatus(
+        added > 0
+          ? `Already in Comp-Pulse. Filled in missing details on ${added}.`
+          : 'Already in Comp-Pulse. Nothing new to add.',
+        'ok',
+      );
     } else {
-      setStatus(`Saved ${saved} listing${saved === 1 ? '' : 's'} for review.`, 'ok');
+      setStatus(`Saved ${created} new listing${created === 1 ? '' : 's'} for review.`, 'ok');
     }
 
     addLog(`Page type: ${label(result.pageType)}`);
@@ -245,6 +266,9 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
             ? `Merged (tier ${item.tier ?? '?'})`
             : 'Already known';
       addLog(`${decision}: ${item.title}`);
+      if (item.filled && item.filled.length > 0) {
+        addLog(`Filled in on the existing listing: ${item.filled.map(fieldName).join(', ')}`);
+      }
     }
     if (result.forum) {
       addLog(`Forum: ${result.forum.name}`);

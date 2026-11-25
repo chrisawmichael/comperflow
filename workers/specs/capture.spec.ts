@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, parsePageAnalysis } from '../src/capture';
+import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, parsePageAnalysis } from '../src/capture';
 import { parseDraftExtras } from '../src/draft-fields';
 
 const page = { url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car with Acme.' };
@@ -49,6 +49,8 @@ describe('capture quiz question', () => {
     assert.match(prompt, /even when the answer is not given/);
     assert.match(prompt, /infer it from the cues/);
     assert.match(prompt, /emojis or ticks beside one option/);
+    assert.match(prompt, /Options: Yes \/ No/);
+    assert.match(prompt, /\*\*bold\*\* is bold text/);
     assert.doesNotMatch(prompt, /only when the page states the question and its answer/);
   });
 });
@@ -108,5 +110,61 @@ describe('capture draft details', () => {
       assert.ok(item.required.includes(key), `${key} not required`);
     }
     assert.match(buildPageAnalysisPrompt(page), /competitionType: how people enter/);
+  });
+});
+
+describe('capture gap filling', () => {
+  const llm = {
+    complete: async () => reply({ entryQuestion: 'Which city is the capital of France?', entryAnswer: 'Paris' }),
+    embed: async () => [],
+  };
+  const ingest = (decision: 'inserted' | 'duplicate') => async () => ({
+    competitionId: 'id-1',
+    decision,
+    tier: decision === 'duplicate' ? (1 as const) : null,
+    similarity: null,
+    channelAppended: false,
+    competition: null,
+  });
+
+  it('fills gaps on an existing listing and reports what was filled', async () => {
+    const calls: string[] = [];
+    const result = await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('duplicate') as never,
+      fillGaps: async ({ competitionId }) => {
+        calls.push(competitionId);
+        return { filled: ['entryQuestion', 'entryAnswer'] };
+      },
+    });
+    assert.deepEqual(calls, ['id-1']);
+    assert.deepEqual(result.captured[0].filled, ['entryQuestion', 'entryAnswer']);
+  });
+
+  it('does not fill gaps on a new listing, and survives a fill failure', async () => {
+    let called = false;
+    const created = await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('inserted') as never,
+      fillGaps: async () => {
+        called = true;
+        return { filled: [] };
+      },
+    });
+    assert.equal(called, false);
+    assert.deepEqual(created.captured[0].filled, []);
+
+    const warnings: string[] = [];
+    const failed = await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('duplicate') as never,
+      fillGaps: async () => {
+        throw new Error('boom');
+      },
+      onWarning: (message) => warnings.push(message),
+    });
+    assert.equal(failed.captured.length, 1);
+    assert.deepEqual(failed.captured[0].filled, []);
+    assert.match(warnings[0], /boom/);
   });
 });

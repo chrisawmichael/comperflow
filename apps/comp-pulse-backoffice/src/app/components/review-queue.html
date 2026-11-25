@@ -4,9 +4,6 @@
       Queue
       <span class="count tabular" data-testid="queue-count">{{ store.visibleQueue().length }}</span>
     </h2>
-    <button type="button" class="refresh" data-testid="queue-refresh" [disabled]="store.loading()" (click)="store.refresh()">
-      {{ store.loading() ? 'Loading…' : 'Reload' }}
-    </button>
   </div>
 
   <div class="tabs" role="group" aria-label="Queue status">

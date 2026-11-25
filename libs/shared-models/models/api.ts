@@ -1,4 +1,10 @@
-import type { Competition, CompetitionChannel, CompetitionCategory, CompetitionStatus } from './competition';
+import type {
+  Competition,
+  CompetitionChannel,
+  CompetitionCategory,
+  CompetitionForum,
+  CompetitionStatus,
+} from './competition';
 import type { TrackingCounts, TrackingState } from './tracking';
 
 export type CompetitionSort = 'ending-soon' | 'newest' | 'prize-value' | 'title';
@@ -94,6 +100,8 @@ export interface DeleteCompetitionResponse {
 export interface CompetitionDetailResponse {
   readonly competition: Competition;
   readonly channels: CompetitionChannel[];
+  /** Forum threads the listing was captured from. Shown in the backoffice only. */
+  readonly forums: CompetitionForum[];
 }
 
 export interface DashboardStats {

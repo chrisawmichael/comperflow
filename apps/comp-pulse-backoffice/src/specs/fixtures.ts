@@ -59,6 +59,7 @@ export class FakeBackofficeApi {
   readonly deleteCalls: string[] = [];
   readonly requestedStatuses: string[] = [];
   readonly detailCalls: string[] = [];
+  forums: CompetitionDetailResponse['forums'] = [];
 
   queueResponse: ReviewQueueResponse = { items: [FIRST, SECOND], total: 2 };
 
@@ -147,6 +148,7 @@ export class FakeBackofficeApi {
       this.queueResponse.items.find((item) => item.id === competitionId) ?? makeCompetition({ id: competitionId });
     return of<CompetitionDetailResponse>({
       competition,
+      forums: this.forums,
       channels: [
         {
           id: `${competitionId}-channel`,

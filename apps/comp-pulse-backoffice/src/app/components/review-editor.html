@@ -52,6 +52,21 @@
       }
     </div>
 
+    @if (store.forums().length > 0) {
+      <div class="channels" data-testid="selected-forums">
+        <h3>Captured from</h3>
+        <ul>
+          @for (forum of store.forums(); track forum.id) {
+            <li>
+              <span class="source">{{ forum.forumName }}</span>
+              <a [href]="forum.threadUrl" target="_blank" rel="noopener noreferrer nofollow">
+                {{ forum.threadTitle || forum.threadUrl }}
+              </a>
+            </li>
+          }
+        </ul>
+      </div>
+    }
     @if (store.draft(); as draft) {
       <div class="form" role="group" aria-label="Listing fields">
         <label class="field field--wide">

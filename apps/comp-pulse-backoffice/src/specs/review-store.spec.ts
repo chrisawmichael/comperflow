@@ -141,6 +141,24 @@ describe('ReviewStore', () => {
     expect(store.checkedIds().size).toBe(0);
   });
 
+  it('loads the forum threads a listing was captured from', () => {
+    api.forums = [
+      {
+        id: 'cf-1',
+        forumId: 'f-1',
+        forumSlug: 'mse',
+        forumName: 'MoneySavingExpert',
+        threadUrl: 'https://forums.example.com/thread/1',
+        threadTitle: 'E: 21/12 (MD) Win a thing',
+        discoveredAt: '2026-11-25T16:17:46.000Z',
+      },
+    ];
+    store.load();
+    expect(store.forums().map((forum) => forum.forumName)).toEqual(['MoneySavingExpert']);
+    store.select('pending-2');
+    expect(store.forums()).toHaveLength(1);
+  });
+
   it('restores the original draft on reset', () => {
     store.load();
     const original = store.draft();

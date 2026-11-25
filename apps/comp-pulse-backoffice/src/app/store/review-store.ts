@@ -3,6 +3,7 @@ import { catchError, concatMap, forkJoin, from, map, of, toArray } from 'rxjs';
 import type {
   Competition,
   CompetitionChannel,
+  CompetitionForum,
   DashboardStats,
   ReviewAction,
 } from '@comp-pulse/shared-models';
@@ -29,6 +30,8 @@ export class ReviewStore {
   readonly selectedId = signal<string | null>(null);
   readonly draft = signal<ReviewDraft | null>(null);
   readonly channels = signal<readonly CompetitionChannel[]>([]);
+  /** Forum threads the selected listing was captured from. */
+  readonly forums = signal<readonly CompetitionForum[]>([]);
   readonly stats = signal<DashboardStats | null>(null);
 
   readonly loading = signal(false);
@@ -86,6 +89,7 @@ export class ReviewStore {
           this.selectedId.set(null);
           this.draft.set(null);
           this.channels.set([]);
+    this.forums.set([]);
           if (queue.items.length > 0) {
             this.select(queue.items[0].id);
           }
@@ -112,6 +116,7 @@ export class ReviewStore {
     this.selectedId.set(null);
     this.draft.set(null);
     this.channels.set([]);
+    this.forums.set([]);
     this.load();
   }
 
@@ -128,12 +133,14 @@ export class ReviewStore {
     this.selectedId.set(competitionId);
     this.draft.set(draftFromCompetition(competition));
     this.channels.set([]);
+    this.forums.set([]);
     this.error.set(null);
     this.loadingChannels.set(true);
 
     this.api.competitionDetail(competitionId).subscribe({
       next: (detail) => {
         this.channels.set(detail.channels);
+        this.forums.set(detail.forums ?? []);
         this.loadingChannels.set(false);
       },
       error: () => {
@@ -181,6 +188,7 @@ export class ReviewStore {
           this.selectedId.set(null);
           this.draft.set(null);
           this.channels.set([]);
+    this.forums.set([]);
           this.load();
         },
         error: (error: unknown) => {
@@ -267,6 +275,7 @@ export class ReviewStore {
         this.selectedId.set(null);
         this.draft.set(null);
         this.channels.set([]);
+    this.forums.set([]);
         this.load();
       });
   }

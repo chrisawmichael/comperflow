@@ -32,13 +32,13 @@ comp-pulse/
 ├── apps/                        # Angular Applications & Browser Extension
 │   ├── comp-pulse-public/        # Public user directory & tracking PWA
 │   │   ├── src/
-│   │   │   ├── app/...          # Components, Services, Signals
+│   │   │   ├── app/...          # Components, Services, NgRx Signals store
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Local Logic)
 │   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous browse, email sign-up)
 │   │
 │   ├── comp-pulse-backoffice/    # Private Admin Review & Control Panel
 │   │   ├── src/
-│   │   │   ├── app/...          # Curation views & review workflow
+│   │   │   ├── app/...          # Curation views & review workflow (NgRx Signals stores)
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
 │   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous redirect to /login)
 │   │
@@ -53,7 +53,8 @@ comp-pulse/
 │
 ├── libs/                        # Shared Workspace Modules
 │   ├── shared-models/           # Single source of truth TypeScript types
-│   ├── auth/                    # Sign-in client, session, interceptor, guards, login pages
+│   ├── auth/                    # Sign-in client, session store, interceptor, guards, login pages
+│   ├── store-features/          # Shared signalStore features (withMessages, withDraftEditing, apiErrorMessage)
 │   ├── ingest-core/             # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                   # ThemeService + toggle shared by both apps
 │
@@ -139,7 +140,7 @@ All frontend functionality must be accompanied by robust automated tests using t
 ## 5. Coding & Generation Constraints for Kiro
 
 1. **TypeScript Only:** Never output Python, pure JavaScript, or shell script workarounds for data handling. Write clean, typesafe TypeScript modules.
-2. **Modern Angular Architecture:** Prioritize native Angular Signals for component state management, modern control flow blocks (`@if`, `@switch`, `@for`), and scalable workspace lazy-loading over legacy constructors or bloated RxJS constructs.
+2. **Modern Angular Architecture:** NgRx Signals (`signalStore` from `@ngrx/signals`) is the standard for shared state; async work uses `rxMethod`, never bare `.subscribe()` in a store, and reusable store features go in `libs/store-features`. Plain Angular Signals are for state local to one component. Also prefer modern control flow blocks (`@if`, `@switch`, `@for`), and scalable workspace lazy-loading over legacy constructors or bloated RxJS constructs.
 3. **Database-First Logic:** When requested to construct application endpoints, map them to efficient PostgreSQL function definitions passing JSON strings. Make sure scripts align with the containerised local Docker deployment.
 4. **Leverage Testing Framework Context:** When designing new components or reactive services, write or update corresponding automated test assertions using the conventions of `@mechris3/glassbox`, choosing the correct workspace test directory (`src/specs/` vs `e2e/`) based on the scope.
 5. **Assume Enterprise Compute Assets:** Do not design restrictive prompt engineering layouts out of a fear of token overhead limits. Program routines to handle multi-layered classification, deep analysis, and massive data structures natively.

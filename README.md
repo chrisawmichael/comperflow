@@ -18,6 +18,10 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 - [Contributing](#contributing)
 - [License](#license)
 
+## State management
+
+Shared state lives in NgRx Signals `signalStore`s (`@ngrx/signals`): `CompetitionStore` (public), `ReviewStore`, `PublishedStore` and `StatsStore` (backoffice) and `AuthSessionStore` (`libs/auth`). Reusable store features live in `libs/store-features`. Async work uses `rxMethod`, not `.subscribe()`. State local to one component stays in plain signals.
+
 ## Project Structure
 
 ```text
@@ -25,13 +29,13 @@ comp-pulse/
 ├── apps/
 │   ├── comp-pulse-public/          # Public user directory & tracking PWA
 │   │   ├── src/
-│   │   │   ├── app/                # components, services, signals, models, store
+│   │   │   ├── app/                # components, services, signals, models, NgRx Signals store
 │   │   │   └── specs/              # Unit & component specs
 │   │   ├── e2e/                    # glassbox journeys + page objects (anonymous browse, email sign-up)
 │   │   ├── vercel.json             # SPA rewrite: every path serves index.html
 │   │   └── package.json
 │   ├── comp-pulse-backoffice/      # Private admin curation & review panel
-│   │   ├── src/app/                # review queue, published screen, editor, signal stores
+│   │   ├── src/app/                # review queue, published screen, editor, NgRx Signals stores
 │   │   ├── src/specs/
 │   │   └── e2e/                    # glassbox journeys + page objects (anonymous redirect to /login)
 │   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
@@ -54,7 +58,8 @@ comp-pulse/
 │   │       ├── api.ts
 │   │       ├── constants.ts
 │   │       └── tracking.ts
-│   ├── auth/                       # Sign-in: Supabase client, session, interceptor, guards, login pages, account menu
+│   ├── auth/                       # Sign-in: Supabase client, session store, interceptor, guards, login pages, account menu
+│   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, apiErrorMessage
 │   ├── ingest-core/                # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                      # ThemeService + toggle shared by both Angular apps
 ├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)

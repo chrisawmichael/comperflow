@@ -76,7 +76,12 @@ describe('account data', () => {
     it('exportData reports rate limiting', async () => {
       await signedIn();
       account.exportData();
-      http.expectOne('/api/me/export').flush({}, { status: 429, statusText: 'Too Many Requests' });
+      http
+        .expectOne('/api/me/export')
+        .flush(
+          { error: { code: 'rate_limited', message: 'Too many requests, try again later' } },
+          { status: 429, statusText: 'Too Many Requests' },
+        );
       expect(account.exportError()).toMatch(/too many requests/i);
       expect(account.deleteError()).toBeNull();
     });
@@ -123,10 +128,22 @@ describe('account data', () => {
       http
         .expectOne('/api/me/delete')
         .flush(
-          { code: 'conflict', message: 'Administrators cannot delete their own account.' },
+          { error: { code: 'conflict', message: 'Administrators cannot delete their own account.' } },
           { status: 409, statusText: 'Conflict' },
         );
       expect(account.deleteError()).toBe('Administrators cannot delete their own account.');
+      expect(store.isAuthenticated()).toBe(true);
+    });
+    it('deleteAccount explains a mismatched email', async () => {
+      await signedIn();
+      account.deleteAccount('other@example.com');
+      http
+        .expectOne('/api/me/delete')
+        .flush(
+          { error: { code: 'invalid_request', message: 'confirmEmail does not match' } },
+          { status: 400, statusText: 'Bad Request' },
+        );
+      expect(account.deleteError()).toMatch(/does not match your account/i);
       expect(store.isAuthenticated()).toBe(true);
     });
   });

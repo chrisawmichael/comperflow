@@ -54,7 +54,7 @@ comp-pulse/
 ├── libs/                        # Shared Workspace Modules
 │   ├── shared-models/           # Single source of truth TypeScript types
 │   ├── auth/                    # Sign-in client, AuthStore, interceptor, guards, login pages
-│   ├── store-features/          # Shared signalStore features (withMessages, withDraftEditing, withRequestState, apiErrorMessage)
+│   ├── store-features/          # Shared signalStore features (withMessages, withDraftEditing, withRequestState, apiErrorMessage, readApiError)
 │   ├── ingest-core/             # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                   # ThemeService + toggle shared by both apps
 │

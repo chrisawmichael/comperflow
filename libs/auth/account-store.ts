@@ -1,7 +1,7 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 import type { DeleteAccountResponse, MyDataExport } from '@comp-pulse/shared-models';
-import { withRequestState } from '@comp-pulse/store-features';
+import { readApiError, withRequestState } from '@comp-pulse/store-features';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, catchError, exhaustMap, pipe, tap } from 'rxjs';
@@ -34,7 +34,7 @@ export const AccountStore = signalStore(
                 store.endRequest();
               }),
               catchError((error: unknown) => {
-                store.endRequest(accountErrorMessage(error, 'Could not download your data. Try again later.'));
+                store.endRequest(accountError(error, 'Could not download your data. Try again later.'));
                 return EMPTY;
               }),
             ),
@@ -57,7 +57,7 @@ export const AccountStore = signalStore(
                 patchState(store, { deleted: true });
               }),
               catchError((error: unknown) => {
-                store.endRequest(accountErrorMessage(error, 'Could not delete your account. Try again later.'));
+                store.endRequest(accountError(error, 'Could not delete your account. Try again later.'));
                 return EMPTY;
               }),
             ),
@@ -70,17 +70,16 @@ export const AccountStore = signalStore(
 
 export type AccountStore = InstanceType<typeof AccountStore>;
 
-function accountErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof HttpErrorResponse) {
-    if (error.status === 429) {
-      return 'Too many requests, try again later.';
-    }
-    if (error.status === 409 && typeof error.error?.message === 'string') {
-      return error.error.message;
-    }
-    if (error.status === 400) {
-      return 'The email address does not match your account.';
-    }
+const ACCOUNT_ERROR_COPY: Readonly<Record<string, string>> = {
+  rate_limited: 'Too many requests, try again later.',
+  invalid_request: 'The email address does not match your account.',
+};
+
+function accountError(error: unknown, fallback: string): string {
+  const body = readApiError(error);
+  if (body === null) {
+    return fallback;
   }
-  return fallback;
+  // The API words its own admin refusal, so show it as sent.
+  return body.code === 'conflict' ? body.message : (ACCOUNT_ERROR_COPY[body.code] ?? fallback);
 }

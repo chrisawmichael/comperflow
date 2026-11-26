@@ -196,3 +196,8 @@ export interface DeleteAccountResponse {
   readonly repliesDeleted: number;
   readonly trackingDeleted: number;
 }
+
+/** The JSON body the API sends with every error response. */
+export interface ApiErrorBody {
+  readonly error: { readonly code: string; readonly message: string };
+}

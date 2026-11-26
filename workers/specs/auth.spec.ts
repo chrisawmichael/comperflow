@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
-import { SignJWT, exportSPKI, generateKeyPair, createLocalJWKSet, exportJWK, type JWK } from 'jose';
+import { SignJWT, errors, exportSPKI, generateKeyPair, createLocalJWKSet, exportJWK, type JWK } from 'jose';
 import {
   AuthError,
   createJwtVerifier,
@@ -130,6 +130,24 @@ describe('JWT verifier', () => {
     await assertRejected('not.a.jwt');
     await assertRejected('garbage');
   });
+  for (const [name, failure] of [
+    ['a key fetch failure', new Error('fetch failed')],
+    ['a JWKS timeout', new errors.JWKSTimeout()],
+  ] as const) {
+    it(`reports ${name} as the service being unavailable`, async () => {
+      const failing = createJwtVerifier({
+        supabaseUrl: SUPABASE_URL,
+        keys: async () => {
+          throw failure;
+        },
+      });
+      const token = await sign({});
+      await assert.rejects(
+        () => failing.verify(token),
+        (error: unknown) => error instanceof AuthError && error.code === 'auth_unavailable',
+      );
+    });
+  }
 });
 
 describe('normaliseEmail', () => {
@@ -172,10 +190,7 @@ describe('resolveAdmin', () => {
   it('is true for a verified admin, in either googlemail or gmail spelling', async () => {
     const { call, calls } = fakeCall(verified);
     assert.equal(await resolveAdmin({ userId: USER_ID, email: 'chrisawmichael@gmail.com' }, call, admins), true);
-    assert.equal(
-      await resolveAdmin({ userId: USER_ID, email: 'chrisawmichael@googlemail.com' }, call, admins),
-      true,
-    );
+    assert.equal(await resolveAdmin({ userId: USER_ID, email: 'chrisawmichael@googlemail.com' }, call, admins), true);
     assert.deepEqual(calls, ['api_auth_identity', 'api_auth_identity']);
   });
 

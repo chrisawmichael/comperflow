@@ -72,34 +72,23 @@ export function createJwtVerifier(options: JwtVerifierOptions): TokenVerifier {
   };
 }
 
+/** Failures that mean the caller's token is bad. Anything else is the verifier or its key source failing. */
+const TOKEN_FAULTS = [
+  errors.JWTExpired,
+  errors.JWTClaimValidationFailed,
+  errors.JWSSignatureVerificationFailed,
+  errors.JWSInvalid,
+  errors.JWTInvalid,
+  errors.JOSEAlgNotAllowed,
+  errors.JWKSNoMatchingKey,
+  errors.JWKSMultipleMatchingKeys,
+  errors.JOSENotSupported,
+] as const;
 function mapJoseError(error: unknown): AuthError {
-  if (
-    error instanceof errors.JWTExpired ||
-    error instanceof errors.JWTClaimValidationFailed ||
-    error instanceof errors.JWSSignatureVerificationFailed ||
-    error instanceof errors.JWSInvalid ||
-    error instanceof errors.JWTInvalid ||
-    error instanceof errors.JOSEAlgNotAllowed ||
-    error instanceof errors.JWKSNoMatchingKey ||
-    error instanceof errors.JWKSMultipleMatchingKeys ||
-    error instanceof errors.JOSENotSupported
-  ) {
-    return new AuthError('unauthorized', 'invalid token');
-  }
-  if (error instanceof TypeError) {
-    // jose throws TypeError for malformed key material or input; treat as a bad token only
-    // when it is not a fetch failure.
-    if (/fetch|network|ECONN/i.test(error.message)) {
-      return new AuthError('auth_unavailable', 'authentication service unavailable');
-    }
-    return new AuthError('unauthorized', 'invalid token');
-  }
-  if (error instanceof errors.JWKSTimeout || error instanceof errors.JOSEError) {
-    return new AuthError('auth_unavailable', 'authentication service unavailable');
-  }
-  return new AuthError('auth_unavailable', 'authentication service unavailable');
+  return TOKEN_FAULTS.some((fault) => error instanceof fault)
+    ? new AuthError('unauthorized', 'invalid token')
+    : new AuthError('auth_unavailable', 'authentication service unavailable');
 }
-
 interface AuthIdentity {
   readonly id: string;
   readonly email: string | null;

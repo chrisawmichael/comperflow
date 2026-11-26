@@ -59,7 +59,7 @@ comp-pulse/
 │   │       ├── constants.ts
 │   │       └── tracking.ts
 │   ├── auth/                       # Sign-in: Supabase client, AuthStore, interceptor, guards, login pages, account menu
-│   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, withRequestState, apiErrorMessage
+│   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, withRequestState, apiErrorMessage, readApiError
 │   ├── ingest-core/                # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                      # ThemeService + toggle shared by both Angular apps
 ├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)

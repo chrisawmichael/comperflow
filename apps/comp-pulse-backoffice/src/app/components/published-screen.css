@@ -299,3 +299,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.promoter {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--color-info);
+  font-size: 0.76rem;
+  font-weight: 500;
+}

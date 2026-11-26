@@ -8,6 +8,14 @@ import type {
 import type { TrackingCounts, TrackingState } from './tracking';
 
 export type CompetitionSort = 'ending-soon' | 'newest' | 'prize-value' | 'title';
+export type SortDirection = 'asc' | 'desc';
+/** The direction each sort uses when the request does not name one. */
+export const DEFAULT_SORT_DIRECTION: Record<CompetitionSort, SortDirection> = {
+  'ending-soon': 'asc',
+  newest: 'desc',
+  'prize-value': 'desc',
+  title: 'asc',
+};
 
 export const COMPETITION_SORTS: readonly { value: CompetitionSort; label: string }[] = [
   { value: 'ending-soon', label: 'Ending soon' },
@@ -22,6 +30,7 @@ export interface ListCompetitionsRequest {
   readonly label?: CompetitionCategory | 'all';
   readonly trackingState?: TrackingState | 'all';
   readonly sort?: CompetitionSort;
+  readonly sortDirection?: SortDirection;
   readonly includeEnded?: boolean;
   readonly limit?: number;
   readonly offset?: number;
@@ -68,6 +77,7 @@ export type ReviewRequestAction = ReviewAction | 'save';
 
 export interface ReviewOverrides {
   readonly title?: string;
+  readonly promoter?: string | null;
   readonly description?: string;
   readonly url?: string;
   readonly endDate?: string | null;

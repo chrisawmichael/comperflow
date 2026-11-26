@@ -72,7 +72,14 @@
     } @else {
       @switch (store.viewMode()) {
         @case ('table') {
-          <cp-competition-table [competitions]="store.competitions()" (trackingRequested)="track($event)" />
+          <cp-competition-table
+            [competitions]="store.competitions()"
+            [sort]="store.sort()"
+            [sortDirection]="store.sortDirection()"
+            (sortRequested)="store.sortBy($event)"
+            (trackingRequested)="track($event)"
+            (trackingSet)="store.setTracking($event.competitionId, $event.state)"
+          />
         }
         @case ('tiles') {
           <cp-competition-tiles [competitions]="store.competitions()" (trackingRequested)="track($event)" />

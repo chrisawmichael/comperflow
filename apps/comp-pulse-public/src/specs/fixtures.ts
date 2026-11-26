@@ -51,7 +51,7 @@ export class FakeCompetitionApi {
   readonly listCalls: ListCompetitionsRequest[] = [];
   readonly trackingCalls: SetTrackingRequest[] = [];
 
-  readonly response: ListCompetitionsResponse = {
+  response: ListCompetitionsResponse = {
     items: [
       makeCompetition({
         id: 'coffee',

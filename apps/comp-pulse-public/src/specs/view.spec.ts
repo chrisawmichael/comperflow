@@ -6,8 +6,8 @@ import {
   formatDate,
   formatPrize,
   formatRelativeTime,
-  parseLabel,
-  sortCompetitions,
+  matchesChips,
+  nextChipState,
 } from '../app/models/view';
 import { makeCompetition, makeLabel } from './fixtures';
 
@@ -50,48 +50,57 @@ const items = [coffee, vouchers, car];
 
 describe('filterCompetitions', () => {
   it('matches every search term across title, description and labels', () => {
-    expect(filterCompetitions(items, { search: 'amazon voucher', label: 'all', tracking: 'all' })).toEqual([
+    expect(filterCompetitions(items, { search: 'amazon voucher', labels: new Map(), routes: new Map(), tracking: 'all' })).toEqual([
       vouchers,
     ]);
-    expect(filterCompetitions(items, { search: 'subscription', label: 'all', tracking: 'all' })).toEqual([
+    expect(filterCompetitions(items, { search: 'subscription', labels: new Map(), routes: new Map(), tracking: 'all' })).toEqual([
       coffee,
     ]);
-    expect(filterCompetitions(items, { search: 'cars', label: 'all', tracking: 'all' })).toEqual([car]);
+    expect(filterCompetitions(items, { search: 'cars', labels: new Map(), routes: new Map(), tracking: 'all' })).toEqual([car]);
   });
 
   it('filters by label and tracking state', () => {
-    expect(filterCompetitions(items, { search: '', label: 'food-drink', tracking: 'all' })).toEqual([coffee]);
-    expect(filterCompetitions(items, { search: '', label: 'all', tracking: 'ignored' })).toEqual([vouchers]);
-    expect(filterCompetitions(items, { search: '', label: 'all', tracking: 'neutral' })).toEqual([car]);
+    expect(filterCompetitions(items, { search: '', labels: new Map([['food-drink', 'include']]), routes: new Map(), tracking: 'all' })).toEqual([coffee]);
+    expect(filterCompetitions(items, { search: '', labels: new Map(), routes: new Map(), tracking: 'ignored' })).toEqual([vouchers]);
+    expect(filterCompetitions(items, { search: '', labels: new Map(), routes: new Map(), tracking: 'neutral' })).toEqual([car]);
   });
 
   it('treats every label on a listing as matchable', () => {
-    expect(filterCompetitions(items, { search: '', label: 'tech', tracking: 'all' })).toEqual([car]);
-    expect(filterCompetitions(items, { search: '', label: 'cars', tracking: 'all' })).toEqual([car]);
+    expect(filterCompetitions(items, { search: '', labels: new Map([['tech', 'include']]), routes: new Map(), tracking: 'all' })).toEqual([car]);
+    expect(filterCompetitions(items, { search: '', labels: new Map([['cars', 'include']]), routes: new Map(), tracking: 'all' })).toEqual([car]);
   });
 
   it('returns everything when filters are empty', () => {
-    expect(filterCompetitions(items, { search: '', label: 'all', tracking: 'all' })).toHaveLength(3);
-    expect(filterCompetitions(items, { search: 'nothing-matches', label: 'all', tracking: 'all' })).toEqual([]);
+    expect(filterCompetitions(items, { search: '', labels: new Map(), routes: new Map(), tracking: 'all' })).toHaveLength(3);
+    expect(filterCompetitions(items, { search: 'nothing-matches', labels: new Map(), routes: new Map(), tracking: 'all' })).toEqual([]);
   });
 });
 
-describe('sortCompetitions', () => {
-  it('sorts by prize value with unknown prizes last', () => {
-    expect(sortCompetitions(items, 'prize-value').map((item) => item.id)).toEqual(['car', 'coffee', 'vouchers']);
+describe('include / exclude chips', () => {
+  it('same gesture clears, other gesture switches', () => {
+    expect(nextChipState(undefined, 'include')).toBe('include');
+    expect(nextChipState('include', 'include')).toBeNull();
+    expect(nextChipState('include', 'exclude')).toBe('exclude');
+    expect(nextChipState('exclude', 'exclude')).toBeNull();
   });
-
-  it('sorts by closing date with missing dates last', () => {
-    expect(sortCompetitions(items, 'ending-soon').map((item) => item.id)).toEqual(['coffee', 'car', 'vouchers']);
+  it('ORs includes and lets any exclude veto', () => {
+    expect(matchesChips(['cars', 'tech'], new Map())).toBe(true);
+    expect(matchesChips(['cars'], new Map([['cars', 'include'], ['cash', 'include']]))).toBe(true);
+    expect(matchesChips(['tech'], new Map([['cars', 'include']]))).toBe(false);
+    expect(matchesChips(['cars', 'tech'], new Map([['cars', 'include'], ['tech', 'exclude']]))).toBe(false);
+    expect(matchesChips([], new Map([['tech', 'exclude']]))).toBe(true);
   });
-
-  it('sorts by newest and alphabetically without mutating the input', () => {
-    expect(sortCompetitions(items, 'newest').map((item) => item.id)).toEqual(['vouchers', 'car', 'coffee']);
-    expect(sortCompetitions(items, 'title').map((item) => item.id)).toEqual(['vouchers', 'coffee', 'car']);
-    expect(items.map((item) => item.id)).toEqual(['coffee', 'vouchers', 'car']);
+  it('filters by entry route, and an included route drops listings with no known route', () => {
+    const insta = { ...car, id: 'insta', competitionType: 'instagram' };
+    const form = { ...coffee, id: 'form', competitionType: 'simple-form' };
+    const unknown = { ...vouchers, id: 'unknown', competitionType: null };
+    const all = [insta, form, unknown];
+    const only = (routes: Map<string, 'include' | 'exclude'>) =>
+      filterCompetitions(all, { search: '', labels: new Map(), routes, tracking: 'all' }).map((item) => item.id);
+    expect(only(new Map([['instagram', 'include']]))).toEqual(['insta']);
+    expect(only(new Map([['instagram', 'exclude']]))).toEqual(['form', 'unknown']);
   });
 });
-
 describe('date helpers', () => {
   it('computes whole days remaining in UTC', () => {
     expect(daysRemaining('2026-11-02', TODAY)).toBe(0);
@@ -132,9 +141,4 @@ describe('formatting', () => {
     expect(formatRelativeTime(new Date('2026-11-02T09:00:00.000Z'), now)).toBe('Synced 3h ago');
   });
 
-  it('validates label selections', () => {
-    expect(parseLabel('gaming')).toBe('gaming');
-    expect(parseLabel('all')).toBe('all');
-    expect(parseLabel('not-a-category')).toBe('all');
-  });
 });

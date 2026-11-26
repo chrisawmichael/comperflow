@@ -23,6 +23,8 @@ import {
 @Injectable({ providedIn: 'root' })
 export class ReviewStore {
   private readonly api = inject(BackofficeApiService);
+  /** After a review action, the listing to open next once the queue reloads. */
+  private advanceTo: string | null = null;
 
   readonly queue = signal<readonly Competition[]>([]);
   readonly queueFilter = signal<ReviewQueueFilter>('pending');
@@ -85,13 +87,16 @@ export class ReviewStore {
         this.loading.set(false);
 
         const current = this.selectedId();
+        const advanceTo = this.advanceTo;
+        this.advanceTo = null;
         if (!current || !queue.items.some((item) => item.id === current)) {
           this.selectedId.set(null);
           this.draft.set(null);
           this.channels.set([]);
     this.forums.set([]);
-          if (queue.items.length > 0) {
-            this.select(queue.items[0].id);
+          const next = queue.items.find((item) => item.id === advanceTo) ?? queue.items[0];
+          if (next) {
+            this.select(next.id);
           }
         }
       },
@@ -160,6 +165,26 @@ export class ReviewStore {
     }
   }
 
+  /** The listing below this one in the visible queue, or the one above when it is last. */
+  private neighbourOf(competitionId: string): string | null {
+    const items = this.visibleQueue();
+    const index = items.findIndex((item) => item.id === competitionId);
+    if (index === -1) {
+      return null;
+    }
+    return items[index + 1]?.id ?? items[index - 1]?.id ?? null;
+  }
+
+  /** Keyboard approve / reject: only for a pending listing, and only when the action is allowed. */
+  shortcut(action: 'approve' | 'reject'): boolean {
+    const selected = this.selected();
+    if (!selected || selected.status !== 'pending' || this.saving() || !this.actions().includes(action)) {
+      return false;
+    }
+    this.submit(action);
+    return true;
+  }
+
   submit(action: ReviewAction): void {
     const competition = this.selected();
     const draft = this.draft();
@@ -178,13 +203,14 @@ export class ReviewStore {
     this.saving.set(true);
     this.error.set(null);
     this.notice.set(null);
-
+    const advanceTo = this.neighbourOf(competition.id);
     this.api
       .review({ competitionId: competition.id, action, overrides: overridesFromDraft(draft) })
       .subscribe({
         next: (response) => {
           this.saving.set(false);
           this.notice.set(`${actionLabel(action)} · “${response.competition.title}” is now ${response.competition.status}.`);
+          this.advanceTo = advanceTo;
           this.selectedId.set(null);
           this.draft.set(null);
           this.channels.set([]);

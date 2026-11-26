@@ -79,6 +79,10 @@
           />
         </label>
 
+        <label class="field field--wide">
+          <span>Promoter</span>
+          <input type="text" data-testid="draft-promoter" [value]="draft.promoter" (input)="setText('promoter', $event)" />
+        </label>
         <fieldset class="field field--wide" data-testid="draft-labels">
           <legend>Labels</legend>
           <div class="label-grid">
@@ -201,6 +205,12 @@
         </button>
         <span class="saving" data-testid="saving">{{ store.saving() ? 'Saving…' : '' }}</span>
       </footer>
+      @if (selected.status === 'pending') {
+        <p class="keys-hint" data-testid="review-keyboard-hint">
+          <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> approve · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Backspace</kbd> or
+          <kbd>Delete</kbd> reject · then the next pending listing opens
+        </p>
+      }
     }
   } @else {
     <div class="placeholder" data-testid="editor-empty">

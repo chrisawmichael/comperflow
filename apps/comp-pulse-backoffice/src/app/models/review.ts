@@ -9,6 +9,7 @@ import { isCompetitionCategory } from '@comp-pulse/shared-models';
 
 export interface ReviewDraft {
   readonly title: string;
+  readonly promoter: string;
   readonly description: string;
   readonly url: string;
   readonly endDate: string;
@@ -31,6 +32,7 @@ export const QUEUE_FILTERS: readonly { value: ReviewQueueFilter; label: string }
 export function draftFromCompetition(competition: Competition): ReviewDraft {
   return {
     title: competition.title,
+    promoter: competition.promoter ?? '',
     description: competition.description,
     url: competition.url,
     endDate: competition.endDate ?? '',
@@ -45,6 +47,7 @@ export function draftFromCompetition(competition: Competition): ReviewDraft {
 export function overridesFromDraft(draft: ReviewDraft): ReviewOverrides {
   return {
     title: draft.title.trim() || undefined,
+    promoter: draft.promoter.trim() || null,
     description: draft.description.trim(),
     url: draft.url.trim() || undefined,
     endDate: draft.endDate.trim() ? draft.endDate.trim() : null,

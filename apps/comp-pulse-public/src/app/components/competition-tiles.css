@@ -39,15 +39,6 @@
   font-size: 0.7rem;
 }
 
-.routes {
-  padding: 0.12rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
-  color: var(--color-accent);
-  font-size: 0.68rem;
-  white-space: nowrap;
-}
-
 .tile__title {
   color: var(--color-text-primary);
   font-size: 1rem;
@@ -132,4 +123,9 @@
 .pill--closed {
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
   color: var(--color-state-ignored);
+}
+.prize--text {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  font-size: 0.8rem;
 }

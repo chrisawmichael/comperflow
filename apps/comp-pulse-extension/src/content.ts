@@ -165,14 +165,28 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     enterButton.disabled = next;
   }
 
-  function send(message: Record<string, unknown>): Promise<Reply> {
-    return chrome.runtime.sendMessage(message).then(
-      (reply) => reply as Reply,
-      (error: unknown) => ({
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
+  /**
+   * Reloading or updating the extension orphans the content scripts already running in open tabs:
+   * `chrome.runtime` becomes undefined and every call throws. Only a page refresh brings it back.
+   */
+  const RELOADED_MESSAGE = 'Comp-Pulse was reloaded. Refresh this page to use it again.';
+  function contextAlive(): boolean {
+    try {
+      return typeof chrome !== 'undefined' && !!chrome.runtime?.id;
+    } catch {
+      return false;
+    }
+  }
+  async function send(message: Record<string, unknown>): Promise<Reply> {
+    if (!contextAlive()) {
+      return { ok: false, error: RELOADED_MESSAGE };
+    }
+    try {
+      return (await chrome.runtime.sendMessage(message)) as Reply;
+    } catch (error: unknown) {
+      const text = error instanceof Error ? error.message : String(error);
+      return { ok: false, error: /context invalidated/i.test(text) ? RELOADED_MESSAGE : text };
+    }
   }
 
   function pagePayload(): Record<string, unknown> {

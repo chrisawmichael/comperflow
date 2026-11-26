@@ -46,15 +46,19 @@ comp-pulse/
 │       ├── manifest.json
 │       └── src/
 │           ├── content.ts       # Shadow-DOM panel (classic content script)
+│           ├── page-text.ts     # Builds the page text sent for capture
+│           ├── popup.html/.ts   # Toolbar popup: enable everywhere / per site
 │           ├── background.ts    # Service worker: all API calls
 │           └── config.ts        # API base URL
 │
 ├── libs/                        # Shared Workspace Modules
-│   └── shared-models/           # Single source of truth TypeScript types
+│   ├── shared-models/           # Single source of truth TypeScript types
+│   ├── ingest-core/             # URL canonicalization & Tier-1 dedup engine
+│   └── theme/                   # ThemeService + toggle shared by both apps
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions
+│   ├── migrations/              # Schema + api_* Postgres functions (10 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
@@ -68,10 +72,13 @@ comp-pulse/
 │   │   ├── server.ts            # Process wiring (pool, providers, entry settings)
 │   │   ├── extract.ts / pipeline.ts # CLI extraction & batch ingest
 │   │   ├── entry.ts             # glassbox entry agent (fills, never submits)
-│   │   ├── llm.ts / lmstudio.ts # Provider factory & LM Studio client
+│   │   ├── llm.ts / llm-types.ts # Provider factory, model roles, LlmProvider contract
+│   │   ├── lmstudio.ts / ollama.ts # LM Studio client (default) & Ollama client
 │   │   └── jobs.ts              # In-memory job registry
+│   ├── specs/                   # node --test specs
 │   └── package.json
 │
+├── scripts/                     # dev.mjs (API + both apps), llm-up.mjs (LM Studio)
 ├── docs/                        # architecture.md, project-context.md
 └── package.json                 # Global orchestrator commands
 ```
@@ -88,6 +95,8 @@ comp-pulse/
   1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking tracking data without cloning records.
   2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
   3. **Tier 3 (Semantic Clustering):** Converts the normalised `title` into a 768-dimension vector via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
+  - **One listing per entry route:** tiers 2 and 3 do not merge two listings whose competition types are both known and different (for example Instagram and Facebook), so each route can be tracked and reviewed on its own.
+  - **Gap filling:** when a capture merges into an existing listing, `api_fill_competition_gaps` fills only empty fields (such as a missing quiz answer). It never overwrites a value already set, including backoffice edits.
 
 ### Human-In-The-Loop Data Lifecycle
 

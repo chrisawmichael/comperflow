@@ -4,6 +4,7 @@ import {
   isCompetitionCategory,
   type CompetitionCategory,
 } from '@comp-pulse/shared-models';
+import { reviewKeyAction } from '../keyboard/review-keys';
 import { ReviewStore } from '../store/review-store';
 import {
   actionButtonStyle,
@@ -21,6 +22,9 @@ type TextField = Exclude<keyof ReviewDraft, 'labels'>;
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './review-editor.html',
   styleUrl: './review-editor.css',
+  host: {
+    '(document:keydown)': 'onKeydown($event)',
+  },
 })
 export class ReviewEditor {
   protected readonly store = inject(ReviewStore);
@@ -30,6 +34,13 @@ export class ReviewEditor {
   protected readonly statusLabel = statusLabel;
   protected readonly formatDateTime = formatDateTime;
   protected readonly formatPrize = formatPrize;
+
+  protected onKeydown(event: KeyboardEvent): void {
+    const action = reviewKeyAction(event);
+    if (action && this.store.shortcut(action)) {
+      event.preventDefault();
+    }
+  }
 
   protected setText(field: TextField, event: Event): void {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement;

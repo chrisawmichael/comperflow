@@ -1,7 +1,9 @@
+import { vi } from 'vitest';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { App } from '../app/app';
 import { CompetitionApiService } from '../app/services/competition-api.service';
+import { CompetitionStore } from '../app/store/competition-store';
 import { FakeCompetitionApi } from './fixtures';
 
 let api: FakeCompetitionApi;
@@ -119,5 +121,73 @@ describe('Public app shell', () => {
     fixture.detectChanges();
 
     expect(api.listCalls).toHaveLength(2);
+  });
+});
+describe('Quiz question and answer', () => {
+  it('shows them in the table and the tiles, and nothing when there are none', async () => {
+    expect(count('[data-testid="entry-question"]')).toBe(0);
+    const [coffee, car] = api.response.items;
+    api.response = {
+      ...api.response,
+      items: [coffee, { ...car, entryQuestion: 'Which colour is the car?', entryAnswer: 'Blue' }],
+    };
+    TestBed.inject(CompetitionStore).refresh();
+    fixture.detectChanges();
+    expect(count('[data-testid="entry-question"]')).toBe(1);
+    expect(element('[data-testid="entry-question-text"]').textContent).toContain('Which colour is the car?');
+    expect(element('[data-testid="entry-answer-text"]').textContent).toContain('Blue');
+    element<HTMLButtonElement>('[data-testid="view-tiles"]').click();
+    fixture.detectChanges();
+    expect(count('[data-testid="competition-tile"] [data-testid="entry-question"]')).toBe(1);
+  });
+  it('shows an answer on its own when the question is unknown', async () => {
+    const [coffee] = api.response.items;
+    api.response = { ...api.response, items: [{ ...coffee, entryQuestion: null, entryAnswer: 'Yes' }] };
+    TestBed.inject(CompetitionStore).refresh();
+    fixture.detectChanges();
+    expect(count('[data-testid="entry-question-text"]')).toBe(0);
+    expect(element('[data-testid="entry-answer-text"]').textContent).toContain('Yes');
+  });
+});
+describe('Sibling routes, prize summary and answer copy', () => {
+  async function show(items: typeof api.response.items): Promise<void> {
+    api.response = { ...api.response, items };
+    TestBed.inject(CompetitionStore).refresh();
+    fixture.detectChanges();
+  }
+  it('names the other routes of the same prize, using the host when the type is unknown', async () => {
+    const [coffee, car] = api.response.items;
+    await show([
+      {
+        ...car,
+        siblings: [
+          { id: 's1', title: 'Win a Car', url: 'https://instagram.com/p/x', competitionType: 'instagram', competitionTypeName: 'Instagram' },
+          { id: 's2', title: 'Win a Car', url: 'https://www.example.com/enter', competitionType: null, competitionTypeName: null },
+        ],
+      },
+      coffee,
+    ]);
+    expect(count('[data-testid="sibling-routes"]')).toBe(1);
+    expect(element('[data-testid="sibling-s1"]').textContent?.trim()).toBe('Instagram');
+    expect(element('[data-testid="sibling-s2"]').textContent?.trim()).toBe('example.com');
+    expect(element<HTMLAnchorElement>('[data-testid="sibling-s1"]').href).toBe('https://instagram.com/p/x');
+  });
+  it('falls back to the prize description when there is no value', async () => {
+    const [coffee] = api.response.items;
+    await show([{ ...coffee, prizeValue: null, prizeDescription: 'A year of coffee' }]);
+    expect(element('.cell-prize').textContent?.trim()).toBe('A year of coffee');
+    await show([{ ...coffee, prizeValue: null, prizeDescription: null }]);
+    expect(element('.cell-prize').textContent?.trim()).toBe('—');
+  });
+  it('copies the answer to the clipboard on click', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const [coffee] = api.response.items;
+    await show([{ ...coffee, entryQuestion: 'Pick one', entryAnswer: '1 TB' }]);
+    element<HTMLButtonElement>('[data-testid="entry-answer-copy"]').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(writeText).toHaveBeenCalledWith('1 TB');
+    expect(element('[data-testid="entry-answer-copy"]').textContent).toContain('Copied');
   });
 });

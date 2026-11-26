@@ -603,6 +603,33 @@ describe('public directory API', () => {
     assert.ok(ignored.items.every((item) => item.trackingState === 'ignored'));
   });
 
+  it('lists the other live routes of the same prize as siblings', async () => {
+    const common = { endDate: '2032-06-06', promoter: 'DBTest Sibling Co', prizeValue: 300 };
+    const ids: Record<string, string> = {};
+    for (const type of ['instagram', 'facebook', 'simple-form'] as const) {
+      const ingested = await call<IngestCompetitionResponse>('api_ingest_competition', {
+        source: 'dbtest',
+        draft: draft({ ...common, title: `DBTest Sibling prize (${type})`, competitionType: type }),
+      });
+      ids[type] = ingested.competitionId;
+    }
+    // A pending route is not public, so it must not appear as a sibling.
+    for (const type of ['instagram', 'facebook'] as const) {
+      await call('api_review_competition', { competitionId: ids[type], action: 'approve' });
+    }
+    const list = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      search: 'DBTest Sibling prize',
+    });
+    assert.equal(list.items.length, 2);
+    const insta = list.items.find((item) => item.id === ids['instagram']);
+    assert.deepEqual(
+      insta?.siblings?.map((sibling) => [sibling.id, sibling.competitionType]),
+      [[ids['facebook'], 'facebook']],
+    );
+    const unrelated = await call<ListCompetitionsResponse>('api_list_competitions', { userId: DEMO_USER_ID });
+    assert.ok(unrelated.items.every((item) => Array.isArray(item.siblings)));
+  });
   it('sorts and pages results', async () => {
     const byPrize = await call<ListCompetitionsResponse>('api_list_competitions', {
       userId: DEMO_USER_ID,
@@ -620,6 +647,22 @@ describe('public directory API', () => {
     const dates = endingSoon.items.map((item) => item.endDate ?? '9999-12-31');
     assert.deepEqual(dates, [...dates].sort());
 
+    const prizeAsc = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      sort: 'prize-value',
+      sortDirection: 'asc',
+    });
+    const known = prizeAsc.items.filter((item) => item.prizeValue !== null).map((item) => item.prizeValue as number);
+    assert.deepEqual(known, [...known].sort((a, b) => a - b));
+    const firstUnknown = prizeAsc.items.findIndex((item) => item.prizeValue === null);
+    assert.ok(firstUnknown === -1 || prizeAsc.items.slice(firstUnknown).every((item) => item.prizeValue === null));
+    const endingLatest = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      sort: 'ending-soon',
+      sortDirection: 'desc',
+    });
+    const dated = endingLatest.items.filter((item) => item.endDate !== null).map((item) => item.endDate as string);
+    assert.deepEqual(dated, [...dated].sort().reverse());
     const page = await call<ListCompetitionsResponse>('api_list_competitions', {
       userId: DEMO_USER_ID,
       limit: 2,

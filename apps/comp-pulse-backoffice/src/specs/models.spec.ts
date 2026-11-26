@@ -18,6 +18,7 @@ import { makeCompetition, makeLabel } from './fixtures';
 
 const draft: ReviewDraft = {
   title: '  Win a car  ',
+  promoter: ' Acme ',
   description: ' A description ',
   url: ' https://example.com/win ',
   endDate: '2030-05-18',
@@ -33,6 +34,7 @@ describe('draftFromCompetition', () => {
     const competition = makeCompetition({ entryQuestion: null, prizeValue: 1000 });
     expect(draftFromCompetition(competition)).toEqual({
       title: 'Win a £1,000 John Lewis Gift Card',
+      promoter: '',
       description: 'A four-figure gift card for the home department.',
       url: 'https://example.com/john-lewis',
       endDate: '2030-05-18',
@@ -53,6 +55,7 @@ describe('overridesFromDraft', () => {
   it('trims text and converts empty values to null', () => {
     expect(overridesFromDraft(draft)).toEqual({
       title: 'Win a car',
+      promoter: 'Acme',
       description: 'A description',
       url: 'https://example.com/win',
       endDate: '2030-05-18',
@@ -78,6 +81,7 @@ describe('overridesFromDraft', () => {
 
     expect(cleared.title).toBeUndefined();
     expect(cleared.url).toBeUndefined();
+    expect(overridesFromDraft({ ...draft, promoter: '  ' }).promoter).toBeNull();
     expect(cleared.endDate).toBeNull();
     expect(cleared.prizeValue).toBeNull();
     expect(cleared.prizeDescription).toBeNull();

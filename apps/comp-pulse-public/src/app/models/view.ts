@@ -1,32 +1,61 @@
-import type {
-  Competition,
-  CompetitionCategory,
-  CompetitionSort,
-  TrackingState,
-} from '@comp-pulse/shared-models';
-import { isCompetitionCategory } from '@comp-pulse/shared-models';
+import type { Competition, TrackingState } from '@comp-pulse/shared-models';
 
 export type ViewMode = 'table' | 'tiles';
 export type TrackingFilter = TrackingState | 'all';
-export type LabelFilter = CompetitionCategory | 'all';
+
+/** A chip is either required (include) or forbidden (exclude). Absent means no opinion. */
+export type ChipState = 'include' | 'exclude';
+export type ChipFilter = ReadonlyMap<string, ChipState>;
+/** Click includes, right-click or the "−" control excludes. */
+export type ChipGesture = 'include' | 'exclude';
 
 export interface CompetitionsFilters {
   readonly search: string;
-  readonly label: LabelFilter;
+  /** Prize type: label slugs. */
+  readonly labels: ChipFilter;
+  /** Entry route: competition type slugs. */
+  readonly routes: ChipFilter;
   readonly tracking: TrackingFilter;
-  readonly sort: CompetitionSort;
 }
 
 const DAY_MS = 86_400_000;
 
-export function filterCompetitions(
-  items: readonly Competition[],
-  filters: Pick<CompetitionsFilters, 'search' | 'label' | 'tracking'>,
-): Competition[] {
-  const search = filters.search.trim().toLowerCase();
+/** The same gesture again clears the chip; the other gesture switches it. */
+export function nextChipState(current: ChipState | undefined, gesture: ChipGesture): ChipState | null {
+  return current === gesture ? null : gesture;
+}
 
+/**
+ * A listing passes when it has none of the excluded values and, if anything is included,
+ * at least one included value. Included values are OR-ed, so "Cars + Tech" means either.
+ */
+export function matchesChips(values: readonly string[], filter: ChipFilter): boolean {
+  let hasInclude = false;
+  let matchedInclude = false;
+  for (const [value, state] of filter) {
+    const present = values.includes(value);
+    if (state === 'exclude' && present) {
+      return false;
+    }
+    if (state === 'include') {
+      hasInclude = true;
+      matchedInclude ||= present;
+    }
+  }
+  return !hasInclude || matchedInclude;
+}
+
+export function routeValues(competition: Competition): string[] {
+  return competition.competitionType ? [competition.competitionType] : [];
+}
+
+export function filterCompetitions(items: readonly Competition[], filters: CompetitionsFilters): Competition[] {
+  const search = filters.search.trim().toLowerCase();
   return items.filter((competition) => {
-    if (filters.label !== 'all' && !competition.labels.some((label) => label.slug === filters.label)) {
+    if (!matchesChips(competition.labels.map((label) => label.slug), filters.labels)) {
+      return false;
+    }
+    if (!matchesChips(routeValues(competition), filters.routes)) {
       return false;
     }
     if (filters.tracking !== 'all' && competition.trackingState !== filters.tracking) {
@@ -44,38 +73,6 @@ export function filterCompetitions(
       .toLowerCase();
     return search.split(/\s+/).every((term) => haystack.includes(term));
   });
-}
-
-export function sortCompetitions(items: readonly Competition[], sort: CompetitionSort): Competition[] {
-  const sorted = [...items];
-  const byTitle = (a: Competition, b: Competition) => a.title.localeCompare(b.title, 'en-GB');
-
-  switch (sort) {
-    case 'ending-soon':
-      sorted.sort((a, b) => {
-        if (!a.endDate && !b.endDate) return byTitle(a, b);
-        if (!a.endDate) return 1;
-        if (!b.endDate) return -1;
-        return a.endDate.localeCompare(b.endDate) || byTitle(a, b);
-      });
-      break;
-    case 'newest':
-      sorted.sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt) || byTitle(a, b));
-      break;
-    case 'prize-value':
-      sorted.sort((a, b) => {
-        if (a.prizeValue === null && b.prizeValue === null) return byTitle(a, b);
-        if (a.prizeValue === null) return 1;
-        if (b.prizeValue === null) return -1;
-        return b.prizeValue - a.prizeValue || byTitle(a, b);
-      });
-      break;
-    case 'title':
-      sorted.sort(byTitle);
-      break;
-  }
-
-  return sorted;
 }
 
 export function daysRemaining(endDate: string | null, today: Date = new Date()): number | null {
@@ -124,6 +121,14 @@ export function formatDate(endDate: string | null): string {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
+/** Prize column text: the value when known, otherwise the prize description, otherwise a dash. */
+export function prizeSummary(value: number | null, description: string | null | undefined): string {
+  if (value !== null) {
+    return formatPrize(value);
+  }
+  const text = description?.trim();
+  return text ? text : '—';
+}
 export function formatPrize(value: number | null): string {
   if (value === null) {
     return '—';
@@ -147,8 +152,4 @@ export function formatRelativeTime(date: Date | null, now: Date = new Date()): s
   if (minutes < 60) return `Synced ${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   return `Synced ${hours}h ago`;
-}
-
-export function parseLabel(value: string): LabelFilter {
-  return isCompetitionCategory(value) ? value : 'all';
 }

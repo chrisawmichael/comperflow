@@ -10,6 +10,7 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 - [Setup Instructions](#setup-instructions)
 - [Local AI Configuration](#local-ai-configuration)
 - [Chrome Extension](#chrome-extension)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
 - [HTTP API](#http-api)
 - [Database Management & SQL Execution](#database-management--sql-execution)
 - [npm Scripts](#npm-scripts)
@@ -24,13 +25,14 @@ comp-pulse/
 │   ├── comp-pulse-public/          # Public user directory & tracking PWA
 │   │   ├── src/
 │   │   │   ├── app/                # components, services, signals, models, store
-│   │   │   ├── specs/              # Unit & component specs
-│   │   │   └── e2e/                # glassbox journeys
+│   │   │   └── specs/              # Unit & component specs
+│   │   ├── e2e/                    # glassbox journeys + page objects (no journeys written yet)
+│   │   ├── vercel.json             # SPA rewrite: every path serves index.html
 │   │   └── package.json
 │   ├── comp-pulse-backoffice/      # Private admin curation & review panel
-│   │   ├── src/app/                # review queue, editor, signal store
+│   │   ├── src/app/                # review queue, published screen, editor, signal stores
 │   │   ├── src/specs/
-│   │   └── e2e/
+│   │   └── e2e/                    # glassbox journeys + page objects (no journeys written yet)
 │   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
 │       ├── manifest.json
 │       ├── scripts/
@@ -38,6 +40,8 @@ comp-pulse/
 │       └── src/
 │           ├── background.ts       # Service worker: every API call
 │           ├── content.ts          # Shadow-DOM panel (classic content script)
+│           ├── page-text.ts        # Builds the page text sent for capture (classic script)
+│           ├── popup.html / popup.ts # Toolbar popup: enable everywhere / per site
 │           ├── config.ts           # API base URL
 │           └── chrome.d.ts         # Ambient chrome.* declarations
 ├── libs/
@@ -49,14 +53,21 @@ comp-pulse/
 │   │       ├── api.ts
 │   │       ├── constants.ts
 │   │       └── tracking.ts
-│   └── ingest-core/                # URL canonicalization & Tier-1 dedup engine
+│   ├── ingest-core/                # URL canonicalization & Tier-1 dedup engine
+│   └── theme/                      # ThemeService + toggle shared by both Angular apps
 ├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml                 # Ports, Google OAuth, redirect URLs
 │   ├── migrations/
 │   │   ├── 20250101000000_schema.sql     # Extensions, enums, tables, indexes
 │   │   ├── 20250101000100_functions.sql  # Database API stored procedures
 │   │   ├── 20250101000200_promoter_tier2.sql  # promoter column + Tier 2 dedup
-│   │   └── 20250101000300_listing_details.sql # start date, age, eligibility, entry requirements
+│   │   ├── 20250101000300_listing_details.sql # start date, age, eligibility, entry requirements
+│   │   ├── 20250101000400_published_management.sql # 'save' review action, api_delete_competition
+│   │   ├── 20250101000500_fill_gaps.sql      # api_fill_competition_gaps
+│   │   ├── 20250101000600_fill_gaps_answer_only.sql # answer-only drafts fill a missing answer
+│   │   ├── 20250101000700_route_listings.sql # one listing per entry route
+│   │   ├── 20250101000800_sort_direction.sql # sortDirection for the public directory
+│   │   └── 20250101000900_sibling_routes.sql # siblings: other routes of the same prize
 │   └── seed.sql                    # Reference data only: demo user, labels, types, forums
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -78,7 +89,7 @@ comp-pulse/
 │   │   ├── jobs.ts                 # In-memory job registry
 │   │   ├── pipeline.ts             # Batch ingest orchestration
 │   │   └── agent.ts                # CLI ingest runner
-│   ├── specs/
+│   ├── specs/                      # api, capture, extract, ollama, pipeline
 │   └── package.json
 ├── scripts/
 │   ├── dev.mjs                     # API + public app + backoffice, with a preflight check
@@ -232,6 +243,8 @@ npm run build:extension   # compiles into apps/comp-pulse-extension/dist
 3. Choose **Load unpacked** and select `apps/comp-pulse-extension/dist`.
 4. Rebuild and press the extension's reload button after any change.
 
+The toolbar icon opens a popup that turns the panel off everywhere or on the current site only (stored in `chrome.storage.local`, applied without a page reload).
+
 The extension needs the API running (`npm run api`) and a model server. It has host permission for `http://127.0.0.1:3000/*` and `http://localhost:3000/*`; if you move the API, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
 
 ### The panel
@@ -247,7 +260,7 @@ The panel sits bottom-right with a collapse toggle.
 
 ### Capture page
 
-The content script sends `url`, `title` and the page text (capped at 60,000 characters). The text is built by `page-text.ts`, not `innerText`, so it keeps cues the model needs: `**bold**`, `~~struck~~`, `[x]`/`[ ]` for checkboxes, `(selected)` options, `[text](url)` links and `[image: alt]`. The raw HTML is no longer sent.
+The content script sends `url`, `title` and the page text (capped at 60,000 characters, all of which reaches the model). The text is built by `page-text.ts`, not `innerText`, so it keeps cues the model needs: `**bold**`, `~~struck~~`, `[x]`/`[ ]` for checkboxes, `(selected)` options, `[text](url)` links and `[image: alt]`. The raw HTML is no longer sent.
 
 The classifier returns one of three page types:
 
@@ -263,9 +276,11 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 - **Merged (tier 2)** — same promoter and end date as an existing listing; the URL was appended as another channel
 - **Merged (tier 3)** — title is at least 85% similar by embedding to an existing listing; the URL was appended as another channel
 
-When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as a quiz question and answer. It only fills empty values; anything already set, including backoffice edits, is kept. Each listing in the job result carries a `filled` array naming the fields set.
 - **Already known** — the canonical URL hash already existed
 
+A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. Tier 1 is unchanged.
+
+When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as a quiz question and answer. It only fills empty values; anything already set, including backoffice edits, is kept. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.
 
 A forum item with no entry link is skipped rather than given a synthetic URL, and the count appears as `skipped` in the result.
@@ -311,8 +326,29 @@ To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data d
 - `content.ts` is compiled as a classic script (no `import`/`export`) because Chrome does not load content scripts as modules. `background.ts` is an ES module.
 - The panel lives in a shadow root, so page styles cannot leak in either direction.
 
-## HTTP API
+## Keyboard Shortcuts
 
+Shortcuts never fire while focus is in a text field, and never with Alt held.
+
+**Public app, table view.** J and K work from anywhere on the page. The other keys need focus inside the table, so arrow keys still scroll the page elsewhere.
+
+| Key | Action |
+| --- | --- |
+| `J` / `↓` | Focus the next row |
+| `K` / `↑` | Focus the previous row |
+| `O`, or `Enter` on a focused row | Open the entry page in a new tab (`noopener,noreferrer`) |
+| `E` / `I` / `U` | Set the focused row to Entered / Ignored / Not tracked |
+
+**Backoffice, pending listing selected.** After either action, the next listing in the queue opens (the one above when it was the last).
+
+| Key | Action |
+| --- | --- |
+| `Ctrl`/`⌘` + `Enter` | Approve & publish |
+| `Ctrl`/`⌘` + `Backspace`, or `Delete` | Reject (reversible with Reopen) |
+
+Permanent delete has no shortcut.
+
+## HTTP API
 Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge — the API layer holds no SQL.
 
 ### Conventions
@@ -374,12 +410,11 @@ Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory an
 {
   "url": "https://example.com/win-a-car",
   "title": "Win a car",
-  "text": "Enter our free prize draw …",
-  "html": "<html>…</html>"
+  "text": "Enter our free prize draw …"
 }
 ```
 
-`url`, `title` and `text` are required. Text is truncated to 60,000 characters (`html` is accepted but ignored); the body limit is 2 MB. Returns `503 llm_unavailable` when no provider is configured.
+`url`, `title` and `text` are required. Text is truncated to 60,000 characters. `html` is optional, truncated to 400,000 characters and not used for extraction; the extension does not send it. The body limit is 2 MB. Returns `503 llm_unavailable` when no provider is configured.
 
 Capture result:
 
@@ -404,7 +439,7 @@ Capture result:
 }
 ```
 
-`decision` is `inserted`, `merged` or `duplicate`. `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel but does not copy the new draft's other fields onto the existing listing. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
+`decision` is `inserted`, `merged` or `duplicate`. Each captured entry also carries a `filled` array (empty on `inserted`). `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then `api_fill_competition_gaps` copies in details the existing listing lacks (named in `filled` on each captured entry). It never overwrites a value that is already set. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
 
 ### POST /api/extension/enter
 
@@ -439,15 +474,18 @@ Entry result:
   "label": "cars",
   "trackingState": "all",
   "sort": "ending-soon",
+  "sortDirection": "asc",
   "includeEnded": false,
   "limit": 50,
   "offset": 0
 }
 ```
 
-`sort` is one of `ending-soon`, `newest`, `prize-value`, `title`. `limit` is clamped to 1–500 and defaults to 100. `label` accepts a category slug or `all`; `trackingState` accepts `neutral`, `entered`, `ignored` or `all`.
+`sort` is one of `ending-soon`, `newest`, `prize-value`, `title`. `sortDirection` is `asc` or `desc`; when omitted, `ending-soon` and `title` run ascending and `newest` and `prize-value` run descending. Listings with no end date or prize value come last in either direction. The public app sends a new request whenever the sort or direction changes, rather than re-ordering in the browser. `limit` is clamped to 1–500 and defaults to 100. `label` accepts a category slug or `all`; `trackingState` accepts `neutral`, `entered`, `ignored` or `all`.
 
 Response: `{ items, total, counts, labelFacets }`, where `counts` has `all`/`neutral`/`entered`/`ignored`.
+
+Each item carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
 
 ### GET /api/competitions/:id
 
@@ -487,7 +525,7 @@ Returns `201` with the created comment.
 }
 ```
 
-`action` is `approve`, `reject`, `archive` or `reopen`. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion`, `entryAnswer`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. Approving requires an end date.
+`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion`, `entryAnswer`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. Approving requires an end date.
 
 ### Example session
 
@@ -511,15 +549,27 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
 1. **`supabase/migrations/20250101000000_schema.sql`**
    * **Purpose:** Sets up core extensions (`vector`, `pg_trgm`, `pgcrypto`), creates the enum types (`competition_status`, `tracking_state`), and the tables `users`, `labels`, `competition_types`, `forums`, `competitions`, `competition_labels`, `competition_forums`, `competition_channels`, `competition_comments` and `competition_tracking`, with their indexes, constraints, triggers and the `v_live_competitions` view.
 2. **`supabase/migrations/20250101000100_functions.sql`**
-   * **Purpose:** Installs the JSON API and its primitives: `canonicalize_url`, `url_sha256`, `tracking_query_params`, `competition_title_key`, `competition_json`, `append_channel`, and the twelve `api_*` functions (`api_ingest_competition`, `api_attach_forum_source`, `api_list_competitions`, `api_get_competition`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_review_competition`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`). Relies on the tables and types from the schema.
+   * **Purpose:** Installs the JSON API and its primitives: `canonicalize_url`, `url_sha256`, `tracking_query_params`, `competition_title_key`, `competition_json`, `append_channel`, and twelve `api_*` functions (`api_ingest_competition`, `api_attach_forum_source`, `api_list_competitions`, `api_get_competition`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_review_competition`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`). Relies on the tables and types from the schema. Later migrations add `api_delete_competition` and `api_fill_competition_gaps`, making fourteen.
 3. **`supabase/migrations/20250101000200_promoter_tier2.sql`**
    * **Purpose:** Adds `competitions.promoter` / `promoter_norm`, the Tier 2 dedup rule (same promoter and end date) and renumbers the semantic match to Tier 3. Redefines `competition_json`, `api_ingest_competition` and `api_review_competition`.
 4. **`supabase/migrations/20250101000300_listing_details.sql`**
    * **Purpose:** Adds `start_date`, `winners_count`, `min_age`, `eligibility`, `purchase_required`, `account_required`, `entry_requirements` and `terms_url`, plus seven extra competition types. Redefines the same three functions again.
-5. **`supabase/seed.sql`**
+5. **`supabase/migrations/20250101000400_published_management.sql`**
+   * **Purpose:** Adds the `save` action to `api_review_competition` (edit without changing status) and `api_delete_competition` (permanent delete; labels, channels, forum links, comments and tracking go with it).
+6. **`supabase/migrations/20250101000500_fill_gaps.sql`**
+   * **Purpose:** Adds `api_fill_competition_gaps`, which fills only empty fields on an existing listing when a capture merges into it. The status is never touched.
+7. **`supabase/migrations/20250101000600_fill_gaps_answer_only.sql`**
+   * **Purpose:** Redefines `api_fill_competition_gaps` so a draft with an answer but no question can fill the answer of a listing that has no question yet.
+8. **`supabase/migrations/20250101000700_route_listings.sql`**
+   * **Purpose:** Redefines `api_ingest_competition` so tier 2 and tier 3 no longer merge listings whose entry types are both known and different.
+9. **`supabase/migrations/20250101000800_sort_direction.sql`**
+   * **Purpose:** Redefines `api_list_competitions` with an optional `sortDirection` (`asc` or `desc`).
+10. **`supabase/migrations/20250101000900_sibling_routes.sql`**
+   * **Purpose:** Adds `competition_siblings` and redefines `api_list_competitions` so each item carries `siblings`: the other live listings with the same promoter and end date.
+11. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the demo user and the label, competition-type and forum catalogues. It contains no competitions. The sample listings the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version of `competition_json`, `api_ingest_competition` and `api_review_competition`.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `competition_json` (file 4), `api_review_competition` (file 5), `api_fill_competition_gaps` (file 7) and `api_ingest_competition` (file 8) and `api_list_competitions` (file 10).
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 

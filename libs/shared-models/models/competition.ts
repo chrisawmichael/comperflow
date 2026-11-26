@@ -97,6 +97,14 @@ export interface CompetitionChannel {
   readonly discoveredAt: string;
 }
 
+/** Another live listing for the same prize, entered a different way (same promoter and end date). */
+export interface CompetitionSibling {
+  readonly id: string;
+  readonly title: string;
+  readonly url: string;
+  readonly competitionType: string | null;
+  readonly competitionTypeName: string | null;
+}
 export interface Competition {
   readonly id: string;
   readonly title: string;
@@ -128,6 +136,8 @@ export interface Competition {
   readonly status: CompetitionStatus;
   readonly trackingState: TrackingState;
   readonly channelCount: number;
+  /** Only on public directory items (`api_list_competitions`). */
+  readonly siblings?: readonly CompetitionSibling[];
   readonly channels?: readonly CompetitionChannel[];
   readonly forumCount?: number;
   readonly forums?: readonly CompetitionForum[];

@@ -13,24 +13,6 @@
       />
     </label>
 
-    <div class="control">
-      <label class="visually-hidden" for="category-select">Label</label>
-      <select id="category-select" data-testid="category-select" [value]="store.label()" (change)="setLabel($event)">
-        <option value="all">All labels</option>
-        @for (label of labels; track label.value) {
-          <option [value]="label.value">{{ label.label }}</option>
-        }
-      </select>
-    </div>
-
-    <div class="control">
-      <label class="visually-hidden" for="sort-select">Sort by</label>
-      <select id="sort-select" data-testid="sort-select" [value]="store.sort()" (change)="setSort($event)">
-        @for (sort of sorts; track sort.value) {
-          <option [value]="sort.value">{{ sort.label }}</option>
-        }
-      </select>
-    </div>
 
     <div class="view-switch" role="group" aria-label="Layout">
       <button
@@ -54,6 +36,20 @@
     </div>
   </div>
 
+  <div class="toolbar__chips">
+    <cp-filter-chips
+      legend="Prize type"
+      kind="labels"
+      [options]="store.labelOptions()"
+      (toggled)="store.toggleChip('labels', $event.value, $event.gesture)"
+    />
+    <cp-filter-chips
+      legend="Entry route"
+      kind="routes"
+      [options]="store.routeOptions()"
+      (toggled)="store.toggleChip('routes', $event.value, $event.gesture)"
+    />
+  </div>
   <div class="toolbar__row toolbar__row--secondary">
     <div class="tabs" role="group" aria-label="Tracking state">
       @for (tab of tabs(); track tab.value) {

@@ -1,0 +1,66 @@
+:host {
+  display: block;
+}
+.qa {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.4rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 2px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-inset);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.qa__row {
+  display: flex;
+  gap: 0.5rem;
+}
+dt {
+  flex: none;
+  min-width: 3.6rem;
+  color: var(--color-text-tertiary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding-top: 0.1rem;
+}
+dd {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.qa__row--answer dd {
+  color: var(--color-accent);
+  font-weight: 650;
+}
+.copy {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: copy;
+}
+.copy__hint {
+  color: var(--color-text-tertiary);
+  font-size: 0.7rem;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.copy:hover .copy__hint,
+.copy:focus-visible .copy__hint {
+  opacity: 1;
+}
+.copy:hover span:first-child {
+  text-decoration: underline;
+}
+.copy.is-copied .copy__hint {
+  opacity: 1;
+  color: var(--color-accent);
+}

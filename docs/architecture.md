@@ -60,12 +60,12 @@ The extension posts a raw page; Tier 1 turns it into validated drafts; Tier 2 wr
 
 ```mermaid
 flowchart TB
-  EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k · html ≤400k"]
+  EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k, no html"]
   CAPI["capture-api :3100 · api.ts<br/>CORS · body caps · error codes<br/>answers 202 + jobId<br/>jobs.ts holds status in memory"]
-  CLASS["capture.ts · ONE model call<br/>text ≤24k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels, type,<br/>promoter, age, entry requirements"]
+  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels, type,<br/>promoter, age, entry requirements"]
   PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>dedupes by canonical URL<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
   IAPI["ingest-api · POST /ingest/drafts<br/>validates against shared-models<br/>forces status PENDING<br/>no route can publish"]
-  DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>→ inserted · merged · duplicate")]
+  DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>→ inserted · merged · duplicate")]
 
   EXT -->|"1. raw page"| CAPI
   CAPI -->|"2. capturePage()"| CLASS
@@ -130,10 +130,10 @@ The public app only ever reads. Only the backoffice crosses into the write API.
 flowchart LR
   PUB["Public PWA :4200"] -->|"list · detail<br/>tracking · comments"| RAPI
   BO["Backoffice :4300"] -->|"pending queue"| RAPI
-  BO -->|"approve · reject<br/>archive · reopen"| IAPI
+  BO -->|"approve · reject · archive<br/>reopen · save · delete"| IAPI
   RAPI["read-api<br/>POST /competitions/list<br/>GET /competitions/:id"] --> BRIDGE
-  IAPI["ingest-api<br/>POST /review/action"] --> BRIDGE
-  BRIDGE["db.ts bridge<br/>12 api_* functions<br/>JSON in / JSON out"] --> DB
+  IAPI["ingest-api<br/>POST /review/action<br/>POST /review/delete"] --> BRIDGE
+  BRIDGE["db.ts bridge<br/>14 api_* functions<br/>JSON in / JSON out"] --> DB
   DB[("Postgres + pgvector<br/>v_live_competitions")]
 
   classDef client fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -157,7 +157,7 @@ flowchart TB
   EXT["Extension"] -->|"/api/extension/capture<br/>/api/extension/enter<br/>/api/extension/jobs/:id"| API
   PUB["Public :4200"] -->|"/api/competitions/list<br/>/api/tracking"| API
   BO["Backoffice :4300"] -->|"/api/review/queue<br/>/api/review/action"| API
-  API["workers API :3000<br/>api.ts · 14 routes<br/>all tiers in one process"] -->|"job"| JOBS["jobs.ts"]
+  API["workers API :3000<br/>api.ts · 15 routes<br/>all tiers in one process"] -->|"job"| JOBS["jobs.ts"]
   JOBS --> CAP["capture.ts"]
   CAP --> LLM["llm.ts"]
   API --> ENTRY["entry.ts"]
@@ -184,14 +184,18 @@ The single `API` box is the problem the split solves: extension writes, public r
 
 ## 6. Listing lifecycle
 
-AI output can only ever create a `pending` row.
+AI output can only ever create a `pending` row. `save` edits a listing without changing its status, and delete removes it permanently.
 
 ```mermaid
 stateDiagram-v2
   [*] --> pending : ingest creates or merges
   pending --> live : approve, needs end_date
+  archived --> live : approve
   pending --> rejected : reject
+  live --> rejected : reject
   live --> archived : archive
+  rejected --> archived : archive
+  live --> pending : reopen
   rejected --> pending : reopen
   archived --> pending : reopen
   note right of pending : AI output lands here and stops
@@ -204,9 +208,9 @@ stateDiagram-v2
 
 | Node | Lives in | Owns | Speaks to | If it dies |
 | --- | --- | --- | --- | --- |
-| Extension panel | `apps/comp-pulse-extension/src/content.ts` | Shadow-DOM UI, two buttons, status line, log | `background.ts` via messages | Panel gone; page unaffected |
+| Extension panel | `apps/comp-pulse-extension/src/content.ts` | Shadow-DOM UI, two buttons, status line, log; `popup.ts` toggles it per site | `background.ts` via messages | Panel gone; page unaffected |
 | Extension worker | `background.ts`, `config.ts`, `manifest.json` | All network calls, `API_BASE`, host permissions | capture-api | "Could not reach Comp-Pulse" |
-| capture-api | `workers/src/api.ts` (425 lines, `node:http`, no framework) | Routing, CORS, body caps, 202 + job id, error codes | jobs, LLM, ingest-api | No capture or entry at all |
+| capture-api | `workers/src/api.ts` (`node:http`, no framework) | Routing, CORS, body caps, 202 + job id, error codes | jobs, LLM, ingest-api | No capture or entry at all |
 | Job registry | `workers/src/jobs.ts` | Status snapshots, background execution | in-process only | Job status lost; rows already written survive |
 | Classifier | `workers/src/capture.ts` | Page type, draft extraction, per-draft error isolation | LLM, ingest-api | Capture fails per page, not per batch |
 | Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 11 label slugs | — | Model could invent labels or dates |
@@ -216,7 +220,7 @@ stateDiagram-v2
 | LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | API starts, extension routes answer `503 llm_unavailable` |
 | ingest-api | not built (target) | Auth, validation, status forcing, write surface | db.ts | Captures queue but do not land |
 | read-api | not built (target), or a route group | Public queries, cache headers, no write surface | db.ts | Directory and tracking down; capture still works |
-| Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`, 12-function allowlist | Postgres | Every data route 5xx |
+| Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`, 14-function allowlist | Postgres | Every data route 5xx |
 | Postgres | `database/` | Dedup funnel, constraints, status rules | — | Everything data-side down |
 
 ---
@@ -225,11 +229,11 @@ stateDiagram-v2
 
 | Hop | Direction | Payload | Defined by |
 | --- | --- | --- | --- |
-| Extension → capture-api | inbound, untrusted | `url`, `title`, `text` ≤60k, `html` ≤400k, 2 MB body cap | `CaptureRequest` |
-| capture-api → model | outbound | page text ≤24k fenced as data, `json_schema`, temp 0.1 | `buildPageAnalysisPrompt()` |
+| Extension → capture-api | inbound, untrusted | `url`, `title`, `text` ≤60k, optional `html` (≤400k, unused), 2 MB body cap | `CaptureRequest` |
+| capture-api → model | outbound | page text ≤60k fenced as data, `json_schema`, temp 0.1 | `buildPageAnalysisPrompt()` |
 | capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload[]` + `embedding: number[768]` + `source` | `libs/shared-models/models/ingestion.ts` |
 | ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
-| Public → read-api | inbound | list query (`search`, `label`, `trackingState`, `sort`, `limit`) | `api_list_competitions` |
+| Public → read-api | inbound | list query (`search`, `label`, `trackingState`, `sort`, `sortDirection`, `limit`) | `api_list_competitions` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
 
 Only the cross-tier hop needs versioning and stability. Everything else stays inside one deploy and can change freely.

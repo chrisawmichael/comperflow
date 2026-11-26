@@ -1,0 +1,22 @@
+:host {
+  display: block;
+}
+.siblings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0 0;
+  color: var(--color-text-tertiary);
+  font-size: 0.74rem;
+}
+.siblings__lead {
+  font-weight: 600;
+}
+a {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.siblings__sep {
+  color: var(--color-text-tertiary);
+}

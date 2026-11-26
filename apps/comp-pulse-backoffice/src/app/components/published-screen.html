@@ -60,7 +60,12 @@
                 (click)="store.select(item.id)"
                 (keydown.enter)="store.select(item.id)"
               >
-                <td class="title">{{ item.title }}</td>
+                <td class="title">
+                  {{ item.title }}
+                  @if (item.promoter) {
+                    <span class="promoter">{{ item.promoter }}</span>
+                  }
+                </td>
                 <td>
                   @for (label of item.labels; track label.slug) {
                     <span class="chip">{{ label.name }}</span>
@@ -95,6 +100,10 @@
           <label class="field field--wide">
             <span>Title</span>
             <input type="text" data-testid="pub-title" [value]="draft.title" (input)="setText('title', $event)" />
+          </label>
+          <label class="field field--wide">
+            <span>Promoter</span>
+            <input type="text" data-testid="pub-promoter" [value]="draft.promoter" (input)="setText('promoter', $event)" />
           </label>
           <fieldset class="field field--wide">
             <legend>Labels</legend>

@@ -4,15 +4,28 @@
     <thead>
       <tr>
         <th scope="col" class="col-main">Competition</th>
-        <th scope="col">Labels</th>
-        <th scope="col">Closing</th>
-        <th scope="col" class="col-prize">Prize</th>
-        <th scope="col" class="col-track">Tracking</th>
+        <th scope="col" class="col-fit" [attr.aria-sort]="ariaSort('ending-soon')">
+          <button type="button" class="sort" data-testid="sort-closing" (click)="requestSort('ending-soon')">
+            Closing<span class="sort__icon" aria-hidden="true"></span>
+          </button>
+        </th>
+        <th scope="col" class="col-fit col-prize" [attr.aria-sort]="ariaSort('prize-value')">
+          <button type="button" class="sort" data-testid="sort-prize" (click)="requestSort('prize-value')">
+            Prize<span class="sort__icon" aria-hidden="true"></span>
+          </button>
+        </th>
+        <th scope="col" class="col-fit col-track">Tracking</th>
       </tr>
     </thead>
     <tbody>
-      @for (row of rows(); track row.competition.id) {
-        <tr data-testid="competition-row" [attr.data-competition-id]="row.competition.id">
+      @for (row of rows(); track row.competition.id; let index = $index) {
+        <tr
+          data-testid="competition-row"
+          [attr.data-competition-id]="row.competition.id"
+          [attr.tabindex]="index === activeIndex() ? 0 : -1"
+          [class.is-active]="index === activeIndex()"
+          (focusin)="activate(index)"
+        >
           <td class="cell-main">
             <a
               class="title"
@@ -26,26 +39,28 @@
               @if (row.competition.promoter) {
                 <span class="promoter">{{ row.competition.promoter }}</span>
               }
-              @if (row.competition.channelCount > 1) {
-                <span class="routes" [attr.data-testid]="'channel-count-' + row.competition.id">
-                  {{ row.competition.channelCount }} entry routes
-                </span>
-              }
               @if (row.competition.entryFrequency) {
                 <span class="frequency">{{ row.competition.entryFrequency }} entry</span>
               }
             </div>
-          </td>
-          <td>
-            @for (label of row.competition.labels; track label.slug) {
-              <span class="category" [attr.data-label]="label.slug">{{ label.name }}</span>
+            @if (row.competition.description) {
+              <cp-clamped-text [text]="row.competition.description" [lines]="2" />
+            }
+            <cp-sibling-routes [siblings]="row.competition.siblings" />
+            <cp-entry-question [question]="row.competition.entryQuestion" [answer]="row.competition.entryAnswer" />
+            @if (row.competition.labels.length > 0) {
+              <div class="labels">
+                @for (label of row.competition.labels; track label.slug) {
+                  <span class="category" [attr.data-label]="label.slug">{{ label.name }}</span>
+                }
+              </div>
             }
           </td>
           <td class="cell-date">
             <span class="date tabular">{{ row.endDate }}</span>
             <span class="pill" [class.pill--soon]="row.soon" [class.pill--closed]="row.closed">{{ row.endLabel }}</span>
           </td>
-          <td class="cell-prize tabular">{{ row.prize }}</td>
+          <td class="cell-prize tabular" [class.cell-prize--text]="row.prizeEstimated" [title]="row.prize">{{ row.prize }}</td>
           <td class="cell-track">
             <cp-tracking-toggle
               [competitionId]="row.competition.id"
@@ -58,3 +73,6 @@
     </tbody>
   </table>
 </div>
+<p class="keys-hint" data-testid="keyboard-hint">
+  <kbd>J</kbd>/<kbd>K</kbd> move · <kbd>O</kbd> open · <kbd>E</kbd> entered · <kbd>I</kbd> ignored · <kbd>U</kbd> not tracked
+</p>

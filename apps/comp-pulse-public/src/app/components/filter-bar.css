@@ -181,3 +181,7 @@
     align-items: flex-start;
   }
 }
+.toolbar__chips {
+  display: grid;
+  gap: 0.45rem;
+}

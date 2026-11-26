@@ -5,9 +5,6 @@
         @for (label of card.competition.labels; track label.slug) {
           <span class="category">{{ label.name }}</span>
         }
-        @if (card.competition.channelCount > 1) {
-          <span class="routes">{{ card.competition.channelCount }} entry routes</span>
-        }
       </div>
 
       <a
@@ -24,10 +21,12 @@
       }
       <p class="tile__description">{{ card.competition.description }}</p>
 
+      <cp-sibling-routes [siblings]="card.competition.siblings" />
+      <cp-entry-question [question]="card.competition.entryQuestion" [answer]="card.competition.entryAnswer" />
       <dl class="tile__meta">
         <div>
           <dt>Prize</dt>
-          <dd class="prize tabular">{{ card.prize }}</dd>
+          <dd class="prize tabular" [class.prize--text]="card.prizeEstimated">{{ card.prize }}</dd>
         </div>
         <div>
           <dt>Closing</dt>

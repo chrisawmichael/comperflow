@@ -46,10 +46,15 @@ td {
   vertical-align: middle;
 }
 
-.col-main {
-  width: 45%;
+/* Closing, prize and tracking hold short, fixed-width content: width 1% plus nowrap shrinks
+   each to its content, so the competition column takes all the remaining space. */
+.col-fit {
+  width: 1%;
+  white-space: nowrap;
 }
 
+thead th.col-prize,
+thead th.col-track,
 .col-prize,
 .cell-prize {
   text-align: right;
@@ -87,7 +92,6 @@ td {
   font-weight: 550;
 }
 
-.routes,
 .frequency {
   padding: 0.08rem 0.4rem;
   border: 1px solid var(--color-border-subtle);
@@ -98,11 +102,13 @@ td {
   white-space: nowrap;
 }
 
-.routes {
-  color: var(--color-accent);
-  border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
-}
 
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
 .category {
   display: inline-block;
   padding: 0.18rem 0.5rem;
@@ -150,16 +156,10 @@ td {
   font-weight: 650;
 }
 
-@media (max-width: 900px) {
-  th:nth-child(2),
-  td:nth-child(2) {
-    display: none;
-  }
-}
 
 @media (max-width: 720px) {
-  th:nth-child(4),
-  td:nth-child(4) {
+  th:nth-child(3),
+  td:nth-child(3) {
     display: none;
   }
 
@@ -169,5 +169,83 @@ td {
 
   td {
     padding: 0.7rem 0.65rem;
+  }
+}
+.sort {
+  display: inline-flex;
+  overflow: visible;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.sort:hover,
+th[aria-sort='ascending'] .sort,
+th[aria-sort='descending'] .sort {
+  color: var(--color-text-primary);
+}
+.sort__icon {
+  /* Fixed box: the arrow glyphs come from a fallback font whose width differs per glyph and
+     can change after first paint, which clipped the icon until the next layout. */
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  text-align: center;
+  overflow: visible;
+}
+.sort__icon::after {
+  content: '↕';
+  opacity: 0.35;
+}
+th[aria-sort='ascending'] .sort__icon::after {
+  content: '↑';
+  opacity: 1;
+}
+th[aria-sort='descending'] .sort__icon::after {
+  content: '↓';
+  opacity: 1;
+}
+.cell-prize--text {
+  /* No value: show the prize description, clipped to the column with the full text on hover. */
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  font-size: 0.8rem;
+}
+tbody tr:focus {
+  outline: none;
+}
+tbody tr:focus-visible,
+tbody tr.is-active:focus-within {
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+.keys-hint {
+  margin: 0.55rem 0.2rem 0;
+  color: var(--color-text-tertiary);
+  font-size: 0.72rem;
+  text-align: right;
+}
+kbd {
+  padding: 0.05rem 0.32rem;
+  border: 1px solid var(--color-border-subtle);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--color-bg-raised);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+@media (hover: none) {
+  .keys-hint {
+    display: none;
   }
 }

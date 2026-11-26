@@ -15,6 +15,8 @@ declare namespace chrome {
       sendResponse: (response: unknown) => void,
     ) => boolean | void;
 
+    /** Undefined once the extension has been reloaded and this script is orphaned. */
+    const id: string | undefined;
     const onMessage: {
       addListener(listener: MessageListener): void;
     };

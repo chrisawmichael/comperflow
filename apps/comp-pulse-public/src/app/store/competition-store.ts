@@ -1,12 +1,15 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import type { Subscription } from 'rxjs';
 import {
+  DEFAULT_SORT_DIRECTION,
+  COMPETITION_LABELS,
   DEMO_USER_ID,
   MAX_LIST_LIMIT,
   nextTrackingState,
   summarizeTracking,
   type Competition,
-  type CompetitionCategory,
   type CompetitionSort,
+  type SortDirection,
   type TrackingState,
 } from '@comp-pulse/shared-models';
 import { CompetitionApiService } from '../services/competition-api.service';
@@ -14,14 +17,25 @@ import { withTrackingState } from '../signals/tracking-update';
 import {
   filterCompetitions,
   formatRelativeTime,
-  parseLabel,
-  sortCompetitions,
-  type LabelFilter,
+  nextChipState,
+  routeValues,
+  type ChipFilter,
+  type ChipGesture,
+  type ChipState,
   type TrackingFilter,
   type ViewMode,
 } from '../models/view';
 
 const VIEW_MODE_KEY = 'comp-pulse:view-mode';
+
+export type ChipKind = 'labels' | 'routes';
+
+export interface ChipOption {
+  readonly value: string;
+  readonly label: string;
+  readonly count: number;
+  readonly state: ChipState | null;
+}
 
 function readStoredViewMode(): ViewMode {
   try {
@@ -36,36 +50,79 @@ export class CompetitionStore {
   private readonly api = inject(CompetitionApiService);
 
   private readonly catalogue = signal<readonly Competition[]>([]);
+  private request: Subscription | null = null;
 
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly lastSyncedAt = signal<Date | null>(null);
 
   readonly search = signal('');
-  readonly label = signal<LabelFilter>('all');
+  /** Prize type chips (label slugs). */
+  readonly labelChips = signal<ChipFilter>(new Map());
+  /** Entry route chips (competition type slugs). */
+  readonly routeChips = signal<ChipFilter>(new Map());
   readonly trackingFilter = signal<TrackingFilter>('all');
   readonly sort = signal<CompetitionSort>('ending-soon');
+  readonly sortDirection = signal<SortDirection>(DEFAULT_SORT_DIRECTION['ending-soon']);
   readonly viewMode = signal<ViewMode>(readStoredViewMode());
 
   readonly counts = computed(() => summarizeTracking(this.catalogue()));
 
+  /** Filtered view of the catalogue. The order is whatever the API returned for the current sort. */
   readonly competitions = computed(() =>
-    sortCompetitions(
-      filterCompetitions(this.catalogue(), {
-        search: this.search(),
-        label: this.label(),
-        tracking: this.trackingFilter(),
-      }),
-      this.sort(),
-    ),
+    filterCompetitions(this.catalogue(), {
+      search: this.search(),
+      labels: this.labelChips(),
+      routes: this.routeChips(),
+      tracking: this.trackingFilter(),
+    }),
   );
 
   readonly activeFilterCount = computed(() => {
     let count = 0;
     if (this.search().trim()) count += 1;
-    if (this.label() !== 'all') count += 1;
+    count += this.labelChips().size + this.routeChips().size;
     if (this.trackingFilter() !== 'all') count += 1;
     return count;
+  });
+
+  /** Prize types present in the catalogue, plus any chip still set. Counts ignore the chip filters. */
+  readonly labelOptions = computed<readonly ChipOption[]>(() => {
+    const counts = new Map<string, number>();
+    for (const competition of this.catalogue()) {
+      for (const label of competition.labels) {
+        counts.set(label.slug, (counts.get(label.slug) ?? 0) + 1);
+      }
+    }
+    const chips = this.labelChips();
+    return COMPETITION_LABELS.filter((option) => counts.has(option.value) || chips.has(option.value)).map((option) => ({
+      value: option.value,
+      label: option.label,
+      count: counts.get(option.value) ?? 0,
+      state: chips.get(option.value) ?? null,
+    }));
+  });
+
+  /** Entry routes present in the catalogue, by name. */
+  readonly routeOptions = computed<readonly ChipOption[]>(() => {
+    const found = new Map<string, { label: string; count: number }>();
+    for (const competition of this.catalogue()) {
+      const [slug] = routeValues(competition);
+      if (!slug) {
+        continue;
+      }
+      const entry = found.get(slug) ?? { label: competition.competitionTypeName ?? slug, count: 0 };
+      found.set(slug, { ...entry, count: entry.count + 1 });
+    }
+    const chips = this.routeChips();
+    for (const slug of chips.keys()) {
+      if (!found.has(slug)) {
+        found.set(slug, { label: slug, count: 0 });
+      }
+    }
+    return [...found.entries()]
+      .map(([value, entry]) => ({ value, ...entry, state: chips.get(value) ?? null }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'en-GB'));
   });
 
   readonly hasCompetitions = computed(() => this.catalogue().length > 0);
@@ -82,23 +139,29 @@ export class CompetitionStore {
   }
 
   load(): void {
-    if (this.loading()) {
-      return;
-    }
+    // A newer request supersedes one still in flight, so a quick second sort change wins.
+    this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set(null);
 
-    this.api.listCompetitions({ userId: DEMO_USER_ID, limit: MAX_LIST_LIMIT }).subscribe({
-      next: (response) => {
-        this.catalogue.set(response.items);
-        this.lastSyncedAt.set(new Date());
-        this.loading.set(false);
-      },
-      error: () => {
-        this.error.set('Could not reach the competition service. Check that the API and database are running.');
-        this.loading.set(false);
-      },
-    });
+    this.request = this.api
+      .listCompetitions({
+        userId: DEMO_USER_ID,
+        sort: this.sort(),
+        sortDirection: this.sortDirection(),
+        limit: MAX_LIST_LIMIT,
+      })
+      .subscribe({
+        next: (response) => {
+          this.catalogue.set(response.items);
+          this.lastSyncedAt.set(new Date());
+          this.loading.set(false);
+        },
+        error: () => {
+          this.error.set('Could not reach the competition service. Check that the API and database are running.');
+          this.loading.set(false);
+        },
+      });
   }
 
   refresh(): void {
@@ -109,8 +172,18 @@ export class CompetitionStore {
     this.search.set(value);
   }
 
-  setLabel(value: string): void {
-    this.label.set(parseLabel(value));
+  toggleChip(kind: ChipKind, value: string, gesture: ChipGesture): void {
+    const target = kind === 'labels' ? this.labelChips : this.routeChips;
+    target.update((chips) => {
+      const next = new Map(chips);
+      const state = nextChipState(chips.get(value), gesture);
+      if (state) {
+        next.set(value, state);
+      } else {
+        next.delete(value);
+      }
+      return next;
+    });
   }
 
   setTrackingFilter(value: TrackingFilter): void {
@@ -120,6 +193,22 @@ export class CompetitionStore {
   setSort(value: string): void {
     if (value === 'ending-soon' || value === 'newest' || value === 'prize-value' || value === 'title') {
       this.sort.set(value);
+      this.sortDirection.set(DEFAULT_SORT_DIRECTION[value]);
+      this.load();
+    }
+  }
+
+  toggleSortDirection(): void {
+    this.sortDirection.update((direction) => (direction === 'asc' ? 'desc' : 'asc'));
+    this.load();
+  }
+
+  /** Column-header behaviour: a new column starts in its default direction, the same column flips. */
+  sortBy(sort: CompetitionSort): void {
+    if (this.sort() === sort) {
+      this.toggleSortDirection();
+    } else {
+      this.setSort(sort);
     }
   }
 
@@ -129,18 +218,13 @@ export class CompetitionStore {
 
   clearFilters(): void {
     this.search.set('');
-    this.label.set('all');
+    this.labelChips.set(new Map());
+    this.routeChips.set(new Map());
     this.trackingFilter.set('all');
   }
 
   dismissError(): void {
     this.error.set(null);
-  }
-
-  labelCount(label: CompetitionCategory): number {
-    return this.catalogue().filter((competition) =>
-      competition.labels.some((entry) => entry.slug === label),
-    ).length;
   }
 
   /**
@@ -149,12 +233,18 @@ export class CompetitionStore {
    */
   toggleTracking(competitionId: string): void {
     const current = this.catalogue().find((competition) => competition.id === competitionId);
-    if (!current) {
+    if (current) {
+      this.setTracking(competitionId, nextTrackingState(current.trackingState));
+    }
+  }
+
+  /** Sets one state directly (keyboard E / I / U). Optimistic, reverted if the API rejects it. */
+  setTracking(competitionId: string, next: TrackingState): void {
+    const current = this.catalogue().find((competition) => competition.id === competitionId);
+    if (!current || current.trackingState === next) {
       return;
     }
-
     const previous: TrackingState = current.trackingState;
-    const next = nextTrackingState(previous);
     this.catalogue.update((items) => withTrackingState(items, competitionId, next));
 
     this.api.setTracking({ userId: DEMO_USER_ID, competitionId, state: next }).subscribe({

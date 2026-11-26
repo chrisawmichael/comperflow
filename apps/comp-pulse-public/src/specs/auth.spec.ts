@@ -157,7 +157,7 @@ describe('authInterceptor', () => {
   });
 
   it('adds the bearer token to /api/ requests only', () => {
-    TestBed.inject(AuthSessionStore).accessToken.set('token-1');
+    TestBed.inject(AuthSessionStore).setSession('token-1', 'user-1');
     http.get('/api/me').subscribe();
     expect(controller.expectOne('/api/me').request.headers.get('Authorization')).toBe('Bearer token-1');
     http.get('https://other.example/api/me').subscribe();

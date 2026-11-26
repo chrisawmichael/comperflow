@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import type { AuthConfigResponse, DeleteAccountResponse, MeResponse, MyDataExport } from '@comp-pulse/shared-models';
 import { firstValueFrom } from 'rxjs';
@@ -38,12 +38,12 @@ export class AuthService {
   private profileRequest: Promise<void> | null = null;
 
   /** True once start-up finished, whether or not sign-in is available. */
-  readonly ready = signal(false);
+  readonly ready = this.session.ready;
   /** True when the API config or the auth client could not be loaded. The app stays usable anonymously. */
-  readonly unavailable = signal(false);
-  readonly profile = signal<MeResponse | null>(null);
+  readonly unavailable = this.session.unavailable;
+  readonly profile = this.session.profile;
   /** True after a password-recovery link was opened. */
-  readonly recovery = signal(false);
+  readonly recovery = this.session.recovery;
   readonly userId = this.session.userId;
   readonly isAuthenticated = computed(() => this.session.userId() !== null);
   readonly isAdmin = computed(() => this.profile()?.isAdmin === true);
@@ -70,42 +70,39 @@ export class AuthService {
       await this.profileRequest;
     } catch {
       this.client = null;
-      this.unavailable.set(true);
+      this.session.setUnavailable(true);
     } finally {
-      this.ready.set(true);
+      this.session.setReady(true);
     }
   }
 
   private onStateChange(event: AuthEvent, session: AuthSessionInfo | null): void {
     this.applySession(session);
     if (event === 'PASSWORD_RECOVERY') {
-      this.recovery.set(true);
+      this.session.setRecovery(true);
       void this.router.navigateByUrl('/auth/reset-password');
     }
   }
 
   private applySession(session: AuthSessionInfo | null): void {
     if (!session) {
-      this.session.accessToken.set(null);
-      this.session.userId.set(null);
-      this.profile.set(null);
+      this.session.clearSession();
       this.profileRequest = null;
       return;
     }
     const sameUser = this.session.userId() === session.userId;
-    this.session.accessToken.set(session.accessToken);
-    this.session.userId.set(session.userId);
+    this.session.setSession(session.accessToken, session.userId);
     if (!sameUser || (!this.profile() && !this.profileRequest)) {
-      this.profile.set(null);
+      this.session.setProfile(null);
       this.profileRequest = this.loadProfile();
     }
   }
 
   private async loadProfile(): Promise<void> {
     try {
-      this.profile.set(await firstValueFrom(this.http.get<MeResponse>('/api/me')));
+      this.session.setProfile(await firstValueFrom(this.http.get<MeResponse>('/api/me')));
     } catch {
-      this.profile.set(null);
+      this.session.setProfile(null);
     }
   }
 
@@ -211,7 +208,7 @@ export class AuthService {
     if (error) {
       return { ok: false, message: error.message };
     }
-    this.recovery.set(false);
+    this.session.setRecovery(false);
     return { ok: true };
   }
 

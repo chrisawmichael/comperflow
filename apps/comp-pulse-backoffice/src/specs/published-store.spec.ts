@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { BackofficeApiService } from '../app/services/backoffice-api.service';
 import { PublishedStore } from '../app/store/published-store';
+import { ReviewStore } from '../app/store/review-store';
 import { FakeBackofficeApi, makeCompetition } from './fixtures';
 
 let api: FakeBackofficeApi;
@@ -79,5 +80,15 @@ describe('PublishedStore', () => {
     expect(store.items().map((item) => item.id)).toEqual(['live-2']);
     expect(store.selectedId()).toBeNull();
     expect(store.notice()).toMatch(/deleted/i);
+  });
+  it('refreshes the header counts shown on the review screen after a delete', () => {
+    store.load();
+    TestBed.inject(ReviewStore).load();
+    expect(TestBed.inject(ReviewStore).stats()?.live).toBe(10);
+    api.statsResponse = { ...api.statsResponse, live: 9 };
+    store.select('live-1');
+    store.requestDelete();
+    store.confirmDelete();
+    expect(TestBed.inject(ReviewStore).stats()?.live).toBe(9);
   });
 });

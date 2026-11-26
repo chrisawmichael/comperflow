@@ -200,10 +200,6 @@ export const ReviewStore = signalStore(
         submit(action);
         return true;
       },
-      /** Temporary: removed when PublishedStore moves to StatsStore. */
-      refreshStats(): void {
-        statsStore.refresh();
-      },
       /** Saves the draft and keeps the listing in its current status. */
       saveEdits(): void {
         store.saveDraft();

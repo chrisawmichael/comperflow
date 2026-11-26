@@ -1,180 +1,139 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { computed, inject } from '@angular/core';
 import type { Competition } from '@comp-pulse/shared-models';
+import { apiErrorMessage, withDraftEditing, withMessages } from '@comp-pulse/store-features';
+import { patchState, signalStore, withComputed, withFeature, withMethods, withState } from '@ngrx/signals';
+import { removeEntity, setAllEntities, updateEntity, withEntities } from '@ngrx/signals/entities';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { EMPTY, catchError, map, pipe, switchMap, tap } from 'rxjs';
+import { draftFromCompetition, overridesFromDraft, publishIssue, type ReviewDraft } from '../models/review';
 import { BackofficeApiService } from '../services/backoffice-api.service';
-import { apiErrorMessage } from '@comp-pulse/store-features';
 import { filterQueue } from '../signals/queue-view';
-import {
-  draftFromCompetition,
-  overridesFromDraft,
-  publishIssue,
-  type ReviewDraft,
-} from '../models/review';
-import { ReviewStore } from './review-store';
+import { StatsStore } from './stats-store';
 
 /** State for the Published screen: live listings, in-place edits and deletion. */
-@Injectable({ providedIn: 'root' })
-export class PublishedStore {
-  private readonly api = inject(BackofficeApiService);
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly review = inject(ReviewStore);
+export const PublishedStore = signalStore(
+  { providedIn: 'root' },
+  withEntities<Competition>(),
+  withState<{ total: number; search: string; confirmingDelete: boolean; loading: boolean; deleting: boolean }>({
+    total: 0,
+    search: '',
+    confirmingDelete: false,
+    loading: false,
+    deleting: false,
+  }),
+  withComputed(({ entities, search }) => ({
+    items: entities,
+    visible: computed(() => filterQueue(entities(), search())),
+  })),
+  withMessages(),
+  withFeature((store) => {
+    const api = inject(BackofficeApiService);
+    return withDraftEditing<Competition, ReviewDraft>({
+      items: store.items,
+      applySaved: (saved) => patchState(store, updateEntity({ id: saved.id, changes: saved })),
+      toDraft: draftFromCompetition,
+      validate: (_item, draft) => publishIssue(draft),
+      save: (item, draft) =>
+        api
+          .review({ competitionId: item.id, action: 'save', overrides: overridesFromDraft(draft) })
+          .pipe(map((response) => response.competition)),
+    });
+  }),
+  withComputed(({ draft }) => ({
+    issue: computed(() => publishIssue(draft())),
+  })),
+  withMethods((store) => {
+    const api = inject(BackofficeApiService);
+    const statsStore = inject(StatsStore);
 
-  readonly items = signal<readonly Competition[]>([]);
-  readonly total = signal(0);
-  readonly search = signal('');
-  readonly selectedId = signal<string | null>(null);
-  readonly draft = signal<ReviewDraft | null>(null);
-  readonly confirmingDelete = signal(false);
-  readonly loading = signal(false);
-  readonly saving = signal(false);
-  readonly deleting = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly notice = signal<string | null>(null);
+    const clearSelection = (): void => {
+      store.closeDraft();
+      patchState(store, { confirmingDelete: false });
+    };
 
-  readonly visible = computed(() => filterQueue(this.items(), this.search()));
-  readonly selected = computed(() => this.items().find((item) => item.id === this.selectedId()) ?? null);
-  readonly issue = computed(() => publishIssue(this.draft()));
-  readonly dirty = computed(() => {
-    const selected = this.selected();
-    const draft = this.draft();
-    return !!selected && !!draft && JSON.stringify(draftFromCompetition(selected)) !== JSON.stringify(draft);
-  });
+    const fetchLive = rxMethod<void>(
+      pipe(
+        switchMap(() =>
+          api.reviewQueue({ status: 'live', limit: 200 }).pipe(
+            tap((response) => {
+              patchState(store, setAllEntities(response.items), { total: response.total, loading: false });
+              const current = store.selectedId();
+              if (current && !response.items.some((item) => item.id === current)) {
+                clearSelection();
+              }
+            }),
+            catchError((error: unknown) => {
+              patchState(store, { loading: false, error: apiErrorMessage(error) });
+              return EMPTY;
+            }),
+          ),
+        ),
+      ),
+    );
 
-  load(): void {
-    if (this.loading()) {
-      return;
-    }
-    this.loading.set(true);
-    // subscribe kept: the list is local state that saves and deletes rewrite; cleaned up with takeUntilDestroyed.
-    this.error.set(null);
-    this.api.reviewQueue({ status: 'live', limit: 200 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (response) => {
-        this.items.set(response.items);
-        this.total.set(response.total);
-        this.loading.set(false);
-        const current = this.selectedId();
-        if (current && !response.items.some((item) => item.id === current)) {
-          this.clearSelection();
+    const deleteListing = rxMethod<Competition>(
+      pipe(
+        switchMap((competition) =>
+          api.deleteCompetition({ competitionId: competition.id }).pipe(
+            tap((response) => {
+              patchState(store, removeEntity(response.id), {
+                deleting: false,
+                total: Math.max(0, store.total() - 1),
+                notice: `Deleted “${response.title}”.`,
+              });
+              clearSelection();
+              statsStore.refresh();
+            }),
+            catchError((error: unknown) => {
+              patchState(store, { deleting: false, confirmingDelete: false, error: apiErrorMessage(error) });
+              return EMPTY;
+            }),
+          ),
+        ),
+      ),
+    );
+
+    return {
+      load(): void {
+        if (store.loading()) {
+          return;
+        }
+        patchState(store, { loading: true, error: null });
+        fetchLive();
+      },
+      setSearch(value: string): void {
+        patchState(store, { search: value });
+      },
+      select(competitionId: string): void {
+        if (!store.items().some((item) => item.id === competitionId)) {
+          return;
+        }
+        store.openDraft(competitionId);
+        patchState(store, { confirmingDelete: false });
+      },
+      closeEditor: clearSelection,
+      /** Saves the edits and leaves the listing live. */
+      save(): void {
+        store.saveDraft();
+      },
+      requestDelete(): void {
+        if (store.selected()) {
+          patchState(store, { confirmingDelete: true });
         }
       },
-      error: (error: unknown) => {
-        this.loading.set(false);
-        this.error.set(apiErrorMessage(error));
+      cancelDelete(): void {
+        patchState(store, { confirmingDelete: false });
       },
-    });
-  }
-
-  setSearch(value: string): void {
-    this.search.set(value);
-  }
-
-  select(competitionId: string): void {
-    const competition = this.items().find((item) => item.id === competitionId);
-    if (!competition) {
-      return;
-    }
-    this.selectedId.set(competitionId);
-    this.draft.set(draftFromCompetition(competition));
-    this.confirmingDelete.set(false);
-    this.error.set(null);
-  }
-
-  closeEditor(): void {
-    this.clearSelection();
-  }
-
-  updateDraft<K extends keyof ReviewDraft>(field: K, value: ReviewDraft[K]): void {
-    this.draft.update((current) => (current ? { ...current, [field]: value } : current));
-  }
-
-  resetDraft(): void {
-    const competition = this.selected();
-    if (competition) {
-      this.draft.set(draftFromCompetition(competition));
-    }
-  }
-
-  /** Saves the edits and leaves the listing live. */
-  save(): void {
-    const competition = this.selected();
-    const draft = this.draft();
-    if (!competition || !draft || this.saving()) {
-      return;
-    }
-    const issue = publishIssue(draft);
-    if (issue) {
-      this.error.set(issue);
-      return;
-    }
-    this.saving.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    // subscribe kept: a command, not a data read; cleaned up with takeUntilDestroyed.
-    this.api
-      .review({ competitionId: competition.id, action: 'save', overrides: overridesFromDraft(draft) })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: ({ competition: saved }) => {
-          this.saving.set(false);
-          this.items.update((list) => list.map((item) => (item.id === saved.id ? saved : item)));
-          this.draft.set(draftFromCompetition(saved));
-          this.notice.set(`Saved “${saved.title}”.`);
-        },
-        error: (error: unknown) => {
-          this.saving.set(false);
-          this.error.set(apiErrorMessage(error));
-        },
-      });
-  }
-
-  requestDelete(): void {
-    if (this.selected()) {
-      this.confirmingDelete.set(true);
-    }
-  }
-
-  cancelDelete(): void {
-    this.confirmingDelete.set(false);
-  }
-
-  /** Permanently deletes the selected listing. Only runs after requestDelete(). */
-  confirmDelete(): void {
-    const competition = this.selected();
-    if (!competition || !this.confirmingDelete() || this.deleting()) {
-      return;
-    }
-    this.deleting.set(true);
-    this.error.set(null);
-    // subscribe kept: a command, not a data read; cleaned up with takeUntilDestroyed.
-    this.notice.set(null);
-    this.api.deleteCompetition({ competitionId: competition.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (response) => {
-        this.deleting.set(false);
-        this.items.update((list) => list.filter((item) => item.id !== response.id));
-        this.total.update((count) => Math.max(0, count - 1));
-        this.clearSelection();
-        this.notice.set(`Deleted “${response.title}”.`);
-        this.review.refreshStats();
+      /** Permanently deletes the selected listing. Only runs after requestDelete(). */
+      confirmDelete(): void {
+        const competition = store.selected();
+        if (!competition || !store.confirmingDelete() || store.deleting()) {
+          return;
+        }
+        patchState(store, { deleting: true, error: null, notice: null });
+        deleteListing(competition);
       },
-      error: (error: unknown) => {
-        this.deleting.set(false);
-        this.confirmingDelete.set(false);
-        this.error.set(apiErrorMessage(error));
-      },
-    });
-  }
-
-  dismissError(): void {
-    this.error.set(null);
-  }
-
-  dismissNotice(): void {
-    this.notice.set(null);
-  }
-
-  private clearSelection(): void {
-    this.selectedId.set(null);
-    this.draft.set(null);
-    this.confirmingDelete.set(false);
-  }
-}
+    };
+  }),
+);
+export type PublishedStore = InstanceType<typeof PublishedStore>;

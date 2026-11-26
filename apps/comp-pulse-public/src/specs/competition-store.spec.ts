@@ -1,4 +1,6 @@
 import { vi } from 'vitest';
+import { Subject } from 'rxjs';
+import type { ListCompetitionsResponse } from '@comp-pulse/shared-models';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { AuthService } from '@comp-pulse/auth';
@@ -180,6 +182,22 @@ describe('CompetitionStore', () => {
     const calls = api.trackingCalls.length;
     store.setTracking('car', 'ignored');
     expect(api.trackingCalls).toHaveLength(calls);
+  });
+  it('keeps only the latest result when a second sort change overtakes the first request', () => {
+    const first = new Subject<ListCompetitionsResponse>();
+    const second = new Subject<ListCompetitionsResponse>();
+    const pending = [first, second];
+    api.listCompetitions = (request) => {
+      api.listCalls.push(request);
+      return (pending.shift() ?? new Subject<ListCompetitionsResponse>()).asObservable();
+    };
+    store.setSort('prize-value');
+    store.setSort('title');
+    expect(api.listCalls).toHaveLength(2);
+    second.next({ ...api.response, items: [api.response.items[1]] });
+    first.next({ ...api.response, items: [api.response.items[0]] });
+    expect(store.competitions().map((item) => item.id)).toEqual(['car']);
+    expect(store.loading()).toBe(false);
   });
   it('offers chips only for prize types and routes in the catalogue', () => {
     api.response = {

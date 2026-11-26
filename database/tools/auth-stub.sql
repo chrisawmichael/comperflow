@@ -39,3 +39,21 @@ BEGIN
   END IF;
 END
 $stub$;
+-- Account data additions to the stub: auth.identities and last_sign_in_at.
+-- Separate from the block above because that one is skipped once auth.users
+-- exists. A no-op on a real Supabase database, where auth.identities exists.
+DO $stub2$
+BEGIN
+  IF to_regclass('auth.identities') IS NULL THEN
+    ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS last_sign_in_at timestamptz;
+    CREATE TABLE auth.identities (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+      provider text NOT NULL,
+      provider_id text NOT NULL,
+      created_at timestamptz DEFAULT now(),
+      last_sign_in_at timestamptz
+    );
+  END IF;
+END
+$stub2$;

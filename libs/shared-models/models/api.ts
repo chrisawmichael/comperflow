@@ -146,3 +146,53 @@ export interface MeResponse {
   readonly email: string;
   readonly isAdmin: boolean;
 }
+
+/** Personal data export from GET /api/me/export. The password hash is never included. */
+export interface MyDataExport {
+  readonly exportedAt: string;
+  readonly profile: {
+    readonly id: string;
+    readonly email: string;
+    readonly displayName: string;
+    readonly createdAt: string;
+  };
+  readonly signIn: {
+    readonly emailConfirmedAt: string | null;
+    readonly lastSignInAt: string | null;
+    readonly methods: readonly {
+      readonly provider: string;
+      readonly providerId: string;
+      readonly createdAt: string | null;
+      readonly lastSignInAt: string | null;
+    }[];
+  };
+  readonly tracking: readonly {
+    readonly competitionId: string;
+    readonly competitionTitle: string;
+    readonly state: string;
+    readonly updatedAt: string;
+  }[];
+  readonly comments: readonly {
+    readonly id: string;
+    readonly competitionId: string;
+    readonly competitionTitle: string;
+    readonly parentId: string | null;
+    readonly content: string;
+    readonly isPinned: boolean;
+    readonly createdAt: string;
+    readonly updatedAt: string;
+  }[];
+}
+
+/** Body of POST /api/me/delete. `confirmEmail` must match the account's email. */
+export interface DeleteAccountRequest {
+  readonly confirmEmail: string;
+}
+
+/** Result of POST /api/me/delete. `deleted` is false when the account no longer exists. */
+export interface DeleteAccountResponse {
+  readonly deleted: boolean;
+  readonly commentsDeleted: number;
+  readonly repliesDeleted: number;
+  readonly trackingDeleted: number;
+}

@@ -495,6 +495,127 @@ describe('auth profiles and RLS', () => {
     assert.equal(own.rowCount, 1);
   });
 });
+describe('account data', () => {
+  const addComment = async (userId: string, content: string, parentId: string | null = null): Promise<string> => {
+    const row = await db.query<{ id: string }>(
+      'INSERT INTO competition_comments (competition_id, user_id, content, parent_id) VALUES ($1, $2, $3, $4) RETURNING id',
+      [SEEDED_GAMING_ID, userId, content, parentId],
+    );
+    return row.rows[0].id;
+  };
+  const rowCount = async (sql: string, id: string): Promise<number> => (await db.query(sql, [id])).rowCount ?? 0;
+  it('deletes only the caller and leaves another user untouched', async () => {
+    const a = await createAuthUser('dbtest-del-a@example.com');
+    const b = await createAuthUser('dbtest-del-b@example.com');
+    for (const id of [a, b]) {
+      await call('api_set_tracking', { userId: id, competitionId: SEEDED_GAMING_ID, state: 'entered' });
+    }
+    await addComment(a, 'dbtest a comment');
+    await addComment(b, 'dbtest b comment');
+    const result = await call<{ deleted: boolean; commentsDeleted: number; repliesDeleted: number; trackingDeleted: number }>(
+      'api_delete_account',
+      { userId: a, confirmEmail: '  DBTEST-del-a@Example.com ' },
+    );
+    assert.deepEqual(result, { deleted: true, commentsDeleted: 1, repliesDeleted: 0, trackingDeleted: 1 });
+    assert.equal(await rowCount('SELECT 1 FROM auth.users WHERE id = $1', a), 0);
+    assert.equal(await rowCount('SELECT 1 FROM users WHERE id = $1', a), 0);
+    assert.equal(await rowCount('SELECT 1 FROM competition_tracking WHERE user_id = $1', a), 0);
+    assert.equal(await rowCount('SELECT 1 FROM competition_comments WHERE user_id = $1', a), 0);
+    assert.equal(await rowCount('SELECT 1 FROM auth.users WHERE id = $1', b), 1);
+    assert.equal(await rowCount('SELECT 1 FROM users WHERE id = $1', b), 1);
+    assert.equal(await rowCount('SELECT 1 FROM competition_tracking WHERE user_id = $1', b), 1);
+    assert.equal(await rowCount('SELECT 1 FROM competition_comments WHERE user_id = $1', b), 1);
+  });
+  it('removes replies under the user comments and the user replies under others', async () => {
+    const a = await createAuthUser('dbtest-thread-a@example.com');
+    const b = await createAuthUser('dbtest-thread-b@example.com');
+    const aTop = await addComment(a, 'dbtest a top');
+    const bReply = await addComment(b, 'dbtest b reply to a', aTop);
+    await addComment(a, 'dbtest a deep reply', bReply);
+    const bTop = await addComment(b, 'dbtest b top');
+    await addComment(a, 'dbtest a reply to b', bTop);
+    const result = await call<{ commentsDeleted: number; repliesDeleted: number }>('api_delete_account', {
+      userId: a,
+      confirmEmail: 'dbtest-thread-a@example.com',
+    });
+    assert.equal(result.commentsDeleted, 3);
+    assert.equal(result.repliesDeleted, 1);
+    const left = await db.query<{ id: string }>('SELECT id FROM competition_comments WHERE user_id = $1', [b]);
+    assert.deepEqual(left.rows.map((r) => r.id), [bTop]);
+  });
+  it('rejects a wrong confirmation email and deletes nothing', async () => {
+    const id = await createAuthUser('dbtest-wrong@example.com');
+    await assert.rejects(
+      call('api_delete_account', { userId: id, confirmEmail: 'someone-else@example.com' }),
+      (error: { code?: string }) => error.code === '22023',
+    );
+    await assert.rejects(
+      call('api_delete_account', { userId: id }),
+      (error: { code?: string }) => error.code === '22023',
+    );
+    assert.equal(await rowCount('SELECT 1 FROM auth.users WHERE id = $1', id), 1);
+  });
+  it('reports deleted:false for an unknown user and on a second call', async () => {
+    const unknown = await call<{ deleted: boolean }>('api_delete_account', {
+      userId: randomUUID(),
+      confirmEmail: 'x@example.com',
+    });
+    assert.equal(unknown.deleted, false);
+    const id = await createAuthUser('dbtest-twice@example.com');
+    const first = await call<{ deleted: boolean }>('api_delete_account', {
+      userId: id,
+      confirmEmail: 'dbtest-twice@example.com',
+    });
+    const second = await call<{ deleted: boolean }>('api_delete_account', {
+      userId: id,
+      confirmEmail: 'dbtest-twice@example.com',
+    });
+    assert.equal(first.deleted, true);
+    assert.equal(second.deleted, false);
+  });
+  it('exports only the caller data, with sign-in methods and no password hash', async () => {
+    const a = await createAuthUser('dbtest-exp-a@example.com', { metadata: { full_name: 'Exp A' } });
+    const b = await createAuthUser('dbtest-exp-b@example.com');
+    await db.query(
+      "INSERT INTO auth.identities (user_id, provider, provider_id) VALUES ($1, 'google', 'google-sub-a')",
+      [a],
+    );
+    await call('api_set_tracking', { userId: a, competitionId: SEEDED_GAMING_ID, state: 'entered' });
+    await call('api_set_tracking', { userId: b, competitionId: SEEDED_GAMING_ID, state: 'ignored' });
+    const own = await addComment(a, 'dbtest export own comment');
+    await addComment(b, 'dbtest export other comment');
+    const data = await call<{
+      profile: { id: string; email: string; displayName: string };
+      signIn: { methods: { provider: string; providerId: string }[] };
+      tracking: { competitionId: string; state: string }[];
+      comments: { id: string; content: string }[];
+    }>('api_export_my_data', { userId: a });
+    assert.equal(data.profile.id, a);
+    assert.equal(data.profile.email, 'dbtest-exp-a@example.com');
+    assert.equal(data.profile.displayName, 'Exp A');
+    assert.deepEqual(data.signIn.methods.map((m) => [m.provider, m.providerId]), [['google', 'google-sub-a']]);
+    assert.deepEqual(data.tracking.map((t) => t.state), ['entered']);
+    assert.deepEqual(data.comments.map((c) => c.id), [own]);
+    const text = JSON.stringify(data);
+    assert.ok(!text.includes('dbtest-exp-b'));
+    assert.ok(!text.includes('dbtest export other comment'));
+    assert.ok(!text.includes('encrypted_password'));
+  });
+  it('returns null when exporting an unknown user', async () => {
+    assert.equal(await call('api_export_my_data', { userId: randomUUID() }), null);
+  });
+  it('anon and authenticated cannot execute the account functions', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      for (const fn of ['api_export_my_data(jsonb)', 'api_delete_account(jsonb)']) {
+        const result = await db.query<{ allowed: boolean }>(
+          'SELECT has_function_privilege($1, $2, \'EXECUTE\') AS allowed',
+          [role, fn],
+        );
+        assert.equal(result.rows[0].allowed, false, `${role} ${fn}`);
+      }
+    }
+  });
+});
 describe('backoffice review workflow', () => {
   it('blocks publishing without an end date, then approves with overrides', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {

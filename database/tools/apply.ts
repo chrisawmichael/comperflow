@@ -30,6 +30,7 @@ const SQL_FILES = [
   join('migrations', '20250101000800_sort_direction.sql'),
   join('migrations', '20250101000900_sibling_routes.sql'),
   join('migrations', '20250101001000_auth_profiles.sql'),
+  join('migrations', '20250101001100_account_data.sql'),
   'seed.sql',
 ];
 /** Test-only sample data. Loaded into the test database only, never the dev database. */

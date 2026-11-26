@@ -13,7 +13,7 @@ interface Captured {
 let server: Server;
 let baseUrl: string;
 let captured: Captured[] = [];
-let mode: 'ok' | 'db_down' | 'reject' = 'ok';
+let mode: 'ok' | 'db_down' | 'reject' | 'no_export' = 'ok';
 
 async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {
   if (fn !== 'api_auth_identity') {
@@ -24,7 +24,7 @@ async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {
   if (mode === 'db_down' && fn === 'api_dashboard_stats') {
     throw new Error('connection refused');
   }
-  if (mode === 'reject') {
+  if (mode === 'reject' && fn !== 'api_auth_identity') {
     throw Object.assign(new Error('Invalid tracking state: weird'), { code: '22023' });
   }
   if (fn === 'api_auth_identity') {
@@ -32,7 +32,7 @@ async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {
     const email = id === ADMIN_ID ? 'admin@gmail.com' : 'user@example.com';
     return { id, email, emailVerified: true } as T;
   }
-  if (fn === 'api_get_competition') {
+  if (fn === 'api_get_competition' || (fn === 'api_export_my_data' && mode === 'no_export')) {
     return null as T;
   }
   return { fn, payload } as T;
@@ -380,5 +380,92 @@ describe('API authentication', () => {
     } finally {
       await new Promise<void>((resolve, reject) => bare.close((error) => (error ? reject(error) : resolve())));
     }
+  });
+  describe('account export and delete', () => {
+    const post = (token: string | undefined, body: unknown, base = baseUrl) =>
+      fetch(`${base}/api/me/delete`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
+    const ownCalls = () => captured.filter((c) => c.fn === 'api_export_my_data' || c.fn === 'api_delete_account');
+    it('answers 401 without a database call on both routes', async () => {
+      captured = [];
+      for (const token of [undefined, 'bad-token']) {
+        const headers = token ? bearer(token) : {};
+        assert.equal((await fetch(`${baseUrl}/api/me/export`, { headers })).status, 401);
+        assert.equal((await post(token, { confirmEmail: 'user@example.com' })).status, 401);
+      }
+      assert.equal(ownCalls().length, 0);
+    });
+    it('exports using the token user id and ignores a spoofed query id', async () => {
+      captured = [];
+      const response = await fetch(`${baseUrl}/api/me/export?userId=${SPOOF_ID}`, { headers: bearer('user-token') });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-disposition') ?? '', /^attachment; filename="comp-pulse-data-\d{4}-\d{2}-\d{2}\.json"$/);
+      assert.deepEqual(ownCalls(), [{ fn: 'api_export_my_data', payload: { userId: USER_ID } }]);
+    });
+    it('answers 404 when the export function finds no user', async () => {
+      mode = 'no_export';
+      try {
+        const response = await fetch(`${baseUrl}/api/me/export`, { headers: bearer('user-token') });
+        assert.equal(response.status, 404);
+      } finally {
+        mode = 'ok';
+      }
+    });
+    it('deletes using the token user id and ignores a spoofed body id', async () => {
+      captured = [];
+      const response = await post('user-token', { userId: SPOOF_ID, confirmEmail: 'user@example.com' });
+      assert.equal(response.status, 200);
+      assert.deepEqual(ownCalls(), [
+        { fn: 'api_delete_account', payload: { userId: USER_ID, confirmEmail: 'user@example.com' } },
+      ]);
+    });
+    it('requires confirmEmail before touching the database', async () => {
+      captured = [];
+      const response = await post('user-token', {});
+      assert.equal(response.status, 400);
+      assert.equal(ownCalls().length, 0);
+    });
+    it('refuses to delete an administrator without a database call', async () => {
+      captured = [];
+      const response = await post('admin-token', { confirmEmail: 'admin@gmail.com' });
+      assert.equal(response.status, 409);
+      assert.equal(((await response.json()) as { error: { code: string } }).error.code, 'conflict');
+      assert.equal(ownCalls().length, 0);
+    });
+    it('maps a database confirmation mismatch to 400', async () => {
+      mode = 'reject';
+      try {
+        assert.equal((await post('user-token', { confirmEmail: 'wrong@example.com' })).status, 400);
+      } finally {
+        mode = 'ok';
+      }
+    });
+    it('rate limits per user with a retry-after header', async () => {
+      const limited = createApiServer({
+        call: fakeCall,
+        auth: { verifier: fakeVerifier, adminEmails: ['admin@gmail.com'] },
+        accountRateLimit: { limit: 2, windowMs: 60_000 },
+        log: () => undefined,
+      });
+      await new Promise<void>((resolve) => limited.listen(0, '127.0.0.1', resolve));
+      const address = limited.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('API test server did not expose a port');
+      }
+      const url = `http://127.0.0.1:${address.port}`;
+      try {
+        const get = (token: string) => fetch(`${url}/api/me/export`, { headers: bearer(token) });
+        assert.equal((await get('user-token')).status, 200);
+        assert.equal((await get('user-token')).status, 200);
+        const blocked = await get('user-token');
+        assert.equal(blocked.status, 429);
+        assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+        assert.equal(((await blocked.json()) as { error: { code: string } }).error.code, 'rate_limited');
+        assert.equal((await get('admin-token')).status, 200);
+        // The delete bucket is separate from the export bucket.
+        assert.equal((await post('user-token', { confirmEmail: 'user@example.com' }, url)).status, 200);
+      } finally {
+        await new Promise<void>((resolve, reject) => limited.close((error) => (error ? reject(error) : resolve())));
+      }
+    });
   });
 });

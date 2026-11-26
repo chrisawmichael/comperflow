@@ -12,6 +12,7 @@ import type { FunctionCaller, SqlFunction } from './db';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import { JobRegistry } from './jobs';
 import type { LlmProvider } from './llm-types';
+import { createRateLimiter, type RateLimiter } from './rate-limit';
 
 export interface ApiServerOptions {
   readonly call: FunctionCaller['call'];
@@ -27,6 +28,8 @@ export interface ApiServerOptions {
   readonly auth?: { readonly verifier: TokenVerifier; readonly adminEmails: readonly string[] };
   /** Public browser config served at GET /api/config. */
   readonly publicConfig?: { readonly supabaseUrl: string; readonly supabaseAnonKey: string };
+  /** Per-user limit for account export and delete (each has its own bucket). Default 5 per 10 minutes. */
+  readonly accountRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
 }
 
 type AuthMode = 'optional' | 'required' | 'admin';
@@ -73,6 +76,13 @@ export function createApiServer(options: ApiServerOptions): Server {
   const log = options.log ?? (() => undefined);
   const maxBodyBytes = options.maxBodyBytes ?? 1_000_000;
   const jobs = new JobRegistry();
+  const accountLimit = {
+    limit: options.accountRateLimit?.limit ?? 5,
+    windowMs: options.accountRateLimit?.windowMs ?? 10 * 60_000,
+    now: options.accountRateLimit?.now,
+  };
+  const exportLimiter = createRateLimiter(accountLimit);
+  const deleteLimiter = createRateLimiter(accountLimit);
 
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
@@ -121,6 +131,14 @@ export function createApiServer(options: ApiServerOptions): Server {
     return user;
   }
 
+  function enforceRateLimit(limiter: RateLimiter, userId: string): void {
+    const result = limiter.take(userId);
+    if (!result.allowed) {
+      throw new ApiHttpError(429, 'rate_limited', 'Too many requests, try again later', {
+        'retry-after': String(result.retryAfterSeconds),
+      });
+    }
+  }
   async function isAdminUser(user: RequestUser): Promise<boolean> {
     const auth = options.auth;
     if (!auth) {
@@ -167,6 +185,18 @@ export function createApiServer(options: ApiServerOptions): Server {
         const user = await authenticate(req, 'required');
         const isAdmin = user ? await isAdminUser(user) : false;
         sendJson(res, 200, { id: user?.id, email: user?.email ?? null, isAdmin }, corsOrigin);
+        return;
+      }
+      if (method === 'GET' && path === '/api/me/export') {
+        const user = await authenticate(req, 'required');
+        enforceRateLimit(exportLimiter, user?.id ?? '');
+        const result = await options.call('api_export_my_data', { userId: user?.id });
+        if (result === null) {
+          throw new ApiHttpError(404, 'not_found', 'Account not found');
+        }
+        sendJson(res, 200, result, corsOrigin, {
+          'content-disposition': `attachment; filename="comp-pulse-data-${new Date().toISOString().slice(0, 10)}.json"`,
+        });
         return;
       }
       if (method === 'GET' && path === '/api/stats') {
@@ -247,6 +277,26 @@ export function createApiServer(options: ApiServerOptions): Server {
             requireString(body, 'competitionId');
             requireString(body, 'state');
             sendJson(res, 200, await options.call('api_set_tracking', body), corsOrigin);
+            return;
+          }
+          case '/api/me/delete': {
+            const user = await authenticate(req, 'required');
+            enforceRateLimit(deleteLimiter, user?.id ?? '');
+            const body = await readJson(req, 4 * 1024);
+            requireString(body, 'confirmEmail');
+            if (user && (await isAdminUser(user))) {
+              throw new ApiHttpError(
+                409,
+                'conflict',
+                'Administrators cannot delete their own account. Remove your address from ADMIN_EMAILS and restart the API first.',
+              );
+            }
+            sendJson(
+              res,
+              200,
+              await options.call('api_delete_account', { userId: user?.id, confirmEmail: body['confirmEmail'] }),
+              corsOrigin,
+            );
             return;
           }
           case '/api/review/queue': {
@@ -395,6 +445,8 @@ function isKnownPath(path: string): boolean {
       path === '/api/extension/enter' ||
       path === '/api/stats' ||
       path === '/api/me' ||
+      path === '/api/me/export' ||
+      path === '/api/me/delete' ||
       path === '/api/config' ||
       path === '/api/health' ||
       /^\/api\/competitions\/[^/]+$/.test(path) ||

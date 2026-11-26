@@ -13,3 +13,7 @@
 !.env.example
 /supabase/.temp
 /supabase/.branches
+
+# Workflow artifacts and worktrees
+.agents/
+.worktrees/

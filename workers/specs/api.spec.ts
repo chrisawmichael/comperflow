@@ -13,6 +13,7 @@ interface Captured {
 let server: Server;
 let baseUrl: string;
 let captured: Captured[] = [];
+let identityCalls = 0;
 let mode: 'ok' | 'db_down' | 'reject' | 'no_export' = 'ok';
 
 async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {
@@ -28,6 +29,7 @@ async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {
     throw Object.assign(new Error('Invalid tracking state: weird'), { code: '22023' });
   }
   if (fn === 'api_auth_identity') {
+    identityCalls += 1;
     const id = payload['userId'];
     const email = id === ADMIN_ID ? 'admin@gmail.com' : 'user@example.com';
     return { id, email, emailVerified: true } as T;
@@ -467,5 +469,108 @@ describe('API authentication', () => {
         await new Promise<void>((resolve, reject) => limited.close((error) => (error ? reject(error) : resolve())));
       }
     });
+  });
+});
+
+describe('authentication modes', () => {
+  const brokenVerifier = {
+    async verify(): Promise<never> {
+      throw new Error('jwks unreachable');
+    },
+  };
+
+  async function withServer(
+    verifier: typeof fakeVerifier | typeof brokenVerifier,
+    run: (url: string) => Promise<void>,
+    extra: { accountRateLimit?: { limit: number; windowMs: number } } = {},
+  ): Promise<void> {
+    const local = createApiServer({
+      call: fakeCall,
+      auth: { verifier, adminEmails: ['admin@gmail.com'] },
+      log: () => undefined,
+      ...extra,
+    });
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    const address = local.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('API test server did not expose a port');
+    }
+    try {
+      await run(`http://127.0.0.1:${address.port}`);
+    } finally {
+      await new Promise<void>((resolve, reject) => local.close((error) => (error ? reject(error) : resolve())));
+    }
+  }
+
+  const listPost = (url: string, token?: string) =>
+    fetch(`${url}/api/competitions/list`, { method: 'POST', headers: json(token), body: JSON.stringify({ userId: SPOOF_ID }) });
+
+  it('looks the identity up once per request on /api/me and /api/me/delete', async () => {
+    identityCalls = 0;
+    const me = await fetch(`${baseUrl}/api/me`, { headers: bearer('admin-token') });
+    assert.deepEqual(await me.json(), { id: ADMIN_ID, email: 'admin@gmail.com', isAdmin: true });
+    assert.equal(identityCalls, 1);
+
+    identityCalls = 0;
+    const removal = await fetch(`${baseUrl}/api/me/delete`, {
+      method: 'POST',
+      headers: json('admin-token'),
+      body: JSON.stringify({ confirmEmail: 'admin@gmail.com' }),
+    });
+    assert.equal(removal.status, 409);
+    assert.equal(identityCalls, 1);
+  });
+
+  it('answers 503 on a required route when the verifier fails for another reason', async () => {
+    await withServer(brokenVerifier, async (url) => {
+      const response = await fetch(`${url}/api/me`, { headers: bearer('user-token') });
+      assert.equal(response.status, 503);
+      assert.equal(((await response.json()) as { error: { code: string } }).error.code, 'auth_unavailable');
+    });
+  });
+
+  it('treats an invalid token or a failing verifier as anonymous on optional routes', async () => {
+    const userIdOf = (body: unknown): unknown => (body as { payload: Record<string, unknown> }).payload['userId'];
+    const detailId = '00000000-0000-4000-8000-0000000000dd';
+    const check = async (url: string, token: string) => {
+      captured = [];
+      const list = await listPost(url, token);
+      assert.equal(list.status, 200);
+      assert.equal(userIdOf(await list.json()), undefined);
+      const detail = await fetch(`${url}/api/competitions/${detailId}`, { headers: bearer(token) });
+      // The fake answers null for competition detail (404); the call must still have been anonymous.
+      assert.equal(detail.status, 404);
+      const call = captured.find((c) => c.fn === 'api_get_competition');
+      assert.equal(call?.payload['userId'], undefined);
+    };
+    await check(baseUrl, 'bad-token');
+    await withServer(brokenVerifier, (url) => check(url, 'user-token'));
+  });
+
+  it('sends only the verified user id to the list function', async () => {
+    captured = [];
+    const response = await listPost(baseUrl, 'user-token');
+    assert.equal(response.status, 200);
+    assert.equal(captured[0].payload['userId'], USER_ID);
+  });
+
+  it('answers 403 on an admin route for a non-admin token', async () => {
+    const response = await fetch(`${baseUrl}/api/stats`, { headers: bearer('user-token') });
+    assert.equal(response.status, 403);
+  });
+
+  it('never rate-limits under an empty key when the caller is anonymous', async () => {
+    await withServer(
+      fakeVerifier,
+      async (url) => {
+        captured = [];
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          assert.equal((await fetch(`${url}/api/me/export`)).status, 401);
+        }
+        assert.equal(captured.filter((c) => c.fn === 'api_export_my_data').length, 0);
+        assert.equal((await fetch(`${url}/api/me/export`, { headers: bearer('user-token') })).status, 200);
+      },
+      { accountRateLimit: { limit: 1, windowMs: 60_000 } },
+    );
   });
 });

@@ -29,6 +29,7 @@ export const SQL_FUNCTIONS = [
   'api_list_competitions',
   'api_get_competition',
   'api_set_tracking',
+  'api_auth_identity',
   'api_review_queue',
   'api_review_competition',
   'api_delete_competition',

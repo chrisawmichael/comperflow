@@ -34,9 +34,33 @@ async function call<T>(fn: string, payload: Record<string, unknown> = {}): Promi
   return result.rows[0].result;
 }
 
+/** Creates an auth user (the trigger creates the profile) and returns its id. */
+async function createAuthUser(
+  email: string,
+  options: { metadata?: Record<string, unknown>; confirmed?: boolean } = {},
+): Promise<string> {
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO auth.users (id, aud, role, email, raw_user_meta_data, email_confirmed_at)
+     VALUES ($1, 'authenticated', 'authenticated', $2, $3::jsonb, ${options.confirmed === false ? 'NULL' : 'now()'})`,
+    [id, email, JSON.stringify(options.metadata ?? {})],
+  );
+  return id;
+}
+/** Runs queries as the `authenticated` role with the given user's JWT subject, inside a rolled-back transaction. */
+async function asAuthenticated<T>(userId: string, work: () => Promise<T>): Promise<T> {
+  await db.query('BEGIN');
+  try {
+    await db.query('SET LOCAL ROLE authenticated');
+    await db.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId })]);
+    return await work();
+  } finally {
+    await db.query('ROLLBACK');
+  }
+}
 async function cleanup(): Promise<void> {
   await db.query("DELETE FROM competitions WHERE source LIKE 'dbtest%'");
-  await db.query("DELETE FROM users WHERE email LIKE 'dbtest%'");
+  await db.query("DELETE FROM auth.users WHERE email LIKE 'dbtest%'");
 
   // Restore the demo user's tracking so tests are order-independent.
   await db.query(
@@ -337,10 +361,7 @@ describe('api_set_tracking — tri-state lifecycle', () => {
   });
 
   it('scopes tracking per user', async () => {
-    const userId = randomUUID();
-    await db.query("INSERT INTO users (id, email, display_name) VALUES ($1, 'dbtest-user@example.com', 'DBTest User')", [
-      userId,
-    ]);
+    const userId = await createAuthUser('dbtest-user@example.com');
 
     await call('api_set_tracking', {
       userId,
@@ -370,6 +391,110 @@ describe('api_set_tracking — tri-state lifecycle', () => {
   });
 });
 
+describe('auth profiles and RLS', () => {
+  it('creates a profile with the full_name metadata as display name', async () => {
+    const id = await createAuthUser('dbtest-profile@example.com', { metadata: { full_name: 'Pat Tester' } });
+    const row = await db.query<{ email: string; display_name: string }>(
+      'SELECT email, display_name FROM users WHERE id = $1',
+      [id],
+    );
+    assert.equal(row.rows[0].email, 'dbtest-profile@example.com');
+    assert.equal(row.rows[0].display_name, 'Pat Tester');
+  });
+  it('falls back to name metadata, then the email local part', async () => {
+    const named = await createAuthUser('dbtest-named@example.com', { metadata: { name: 'Named Person' } });
+    const bare = await createAuthUser('dbtest-bare@example.com');
+    const rows = await db.query<{ id: string; display_name: string }>(
+      'SELECT id, display_name FROM users WHERE id = ANY($1::uuid[])',
+      [[named, bare]],
+    );
+    const byId = new Map(rows.rows.map((r) => [r.id, r.display_name]));
+    assert.equal(byId.get(named), 'Named Person');
+    assert.equal(byId.get(bare), 'dbtest-bare');
+  });
+  it('syncs the profile email when the auth email changes', async () => {
+    const id = await createAuthUser('dbtest-before@example.com');
+    await db.query("UPDATE auth.users SET email = 'dbtest-after@example.com' WHERE id = $1", [id]);
+    const row = await db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [id]);
+    assert.equal(row.rows[0].email, 'dbtest-after@example.com');
+  });
+  it('deleting an auth user removes the profile, tracking and comments', async () => {
+    const id = await createAuthUser('dbtest-cascade@example.com');
+    await call('api_set_tracking', { userId: id, competitionId: SEEDED_GAMING_ID, state: 'entered' });
+    await db.query('INSERT INTO competition_comments (competition_id, user_id, content) VALUES ($1, $2, $3)', [
+      SEEDED_GAMING_ID,
+      id,
+      'dbtest comment',
+    ]);
+    await db.query('DELETE FROM auth.users WHERE id = $1', [id]);
+    for (const table of ['users WHERE id', 'competition_tracking WHERE user_id', 'competition_comments WHERE user_id']) {
+      const rows = await db.query(`SELECT 1 FROM ${table} = $1`, [id]);
+      assert.equal(rows.rowCount, 0, table);
+    }
+  });
+  it('rejects a profile with no auth user', async () => {
+    await assert.rejects(
+      db.query("INSERT INTO users (id, email, display_name) VALUES ($1, 'dbtest-orphan@example.com', 'Orphan')", [
+        randomUUID(),
+      ]),
+      /users_id_auth_fk/,
+    );
+  });
+  it('api_auth_identity reports verified, unverified and unknown users', async () => {
+    const verified = await createAuthUser('dbtest-verified@example.com');
+    const unverified = await createAuthUser('dbtest-unverified@example.com', { confirmed: false });
+    assert.deepEqual(await call('api_auth_identity', { userId: verified }), {
+      id: verified,
+      email: 'dbtest-verified@example.com',
+      emailVerified: true,
+    });
+    assert.deepEqual(await call('api_auth_identity', { userId: unverified }), {
+      id: unverified,
+      email: 'dbtest-unverified@example.com',
+      emailVerified: false,
+    });
+    assert.equal(await call('api_auth_identity', { userId: randomUUID() }), null);
+  });
+  it('anon and authenticated cannot execute api_* functions', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      const result = await db.query<{ allowed: boolean }>(
+        "SELECT has_function_privilege($1, 'api_set_tracking(jsonb)', 'EXECUTE') AS allowed",
+        [role],
+      );
+      assert.equal(result.rows[0].allowed, false, role);
+    }
+  });
+  it('RLS limits an authenticated user to their own tracking rows', async () => {
+    const other = await createAuthUser('dbtest-rls@example.com');
+    await call('api_set_tracking', { userId: other, competitionId: SEEDED_GAMING_ID, state: 'ignored' });
+    const seen = await asAuthenticated(other, async () => {
+      const rows = await db.query<{ user_id: string }>('SELECT user_id FROM competition_tracking');
+      return rows.rows.map((r) => r.user_id);
+    });
+    assert.deepEqual(seen, [other]);
+  });
+  it('RLS stops an authenticated user commenting as someone else', async () => {
+    const other = await createAuthUser('dbtest-rls-comment@example.com');
+    await assert.rejects(
+      asAuthenticated(other, () =>
+        db.query('INSERT INTO competition_comments (competition_id, user_id, content) VALUES ($1, $2, $3)', [
+          SEEDED_GAMING_ID,
+          DEMO_USER_ID,
+          'impersonation',
+        ]),
+      ),
+      /row-level security/,
+    );
+    const own = await asAuthenticated(other, () =>
+      db.query('INSERT INTO competition_comments (competition_id, user_id, content) VALUES ($1, $2, $3)', [
+        SEEDED_GAMING_ID,
+        other,
+        'own comment',
+      ]),
+    );
+    assert.equal(own.rowCount, 1);
+  });
+});
 describe('backoffice review workflow', () => {
   it('blocks publishing without an end date, then approves with overrides', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {

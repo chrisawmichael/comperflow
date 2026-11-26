@@ -4,6 +4,10 @@
 -- Deterministic IDs let the tests reference rows without querying first.
 -- End dates are relative to the day this file runs.
 
+-- 4b. Fixture user. Created in auth.users; the trigger creates the profile.
+INSERT INTO auth.users (id, aud, role, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'demo@comp-pulse.local', now())
+ON CONFLICT DO NOTHING;
 -- 5. Competitions
 WITH source (id, title, description, url, offset_days, category, comp_type, frequency,
              prize_value, prize_description, question, answer, status) AS (

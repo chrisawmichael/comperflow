@@ -2,14 +2,9 @@
 -- with the extension, or load database/tests/sample-data.sql by hand if wanted.
 -- Run automatically by `supabase db reset` (see [db.seed] in supabase/config.toml)
 -- and by `npm run db:apply` for the test database, after the migrations.
--- Contents: one demo user, the label / competition-type / forum catalogues.
--- The demo user's id is the DEMO_USER_ID the public app uses until real
--- sign-in replaces it.
+-- Contents: the label / competition-type / forum catalogues. Users come from
+-- Supabase Auth (a trigger creates their profile), so none are seeded here.
 
--- 1. Demo User
-INSERT INTO users (id, email, display_name)
-VALUES ('00000000-0000-4000-8000-000000000001', 'demo@comp-pulse.local', 'Demo Comper')
-ON CONFLICT (email) DO NOTHING;
 
 -- 2. Labels
 INSERT INTO labels (id, slug, name, icon, display_order) VALUES

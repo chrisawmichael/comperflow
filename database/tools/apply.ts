@@ -16,8 +16,9 @@ const SUPABASE_DIR = join(HERE, '..', '..', 'supabase');
 const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
 
-/** Applied in order: schema, functions, promoter/Tier 2, listing details, published management, then seed, then the test-only sample data (the dev database gets everything except the sample data). */
+/** Applied in order: the auth stub (no-op on real Supabase), then the migrations oldest first, then the seed. */
 const SQL_FILES = [
+  join('..', 'database', 'tools', 'auth-stub.sql'),
   join('migrations', '20250101000000_schema.sql'),
   join('migrations', '20250101000100_functions.sql'),
   join('migrations', '20250101000200_promoter_tier2.sql'),
@@ -28,9 +29,11 @@ const SQL_FILES = [
   join('migrations', '20250101000700_route_listings.sql'),
   join('migrations', '20250101000800_sort_direction.sql'),
   join('migrations', '20250101000900_sibling_routes.sql'),
+  join('migrations', '20250101001000_auth_profiles.sql'),
   'seed.sql',
-  join('..', 'database', 'tests', 'sample-data.sql'),
 ];
+/** Test-only sample data. Loaded into the test database only, never the dev database. */
+const TEST_ONLY_FILES = [join('..', 'database', 'tests', 'sample-data.sql')];
 
 /** Extracts the database name from a connection string. */
 function databaseName(connectionString: string): string {
@@ -61,12 +64,12 @@ async function ensureDatabase(connectionString: string): Promise<void> {
 }
 
 /** Runs every SQL file against one database. Files are idempotent, so re-running is safe. */
-async function applyTo(connectionString: string): Promise<void> {
+async function applyTo(connectionString: string, files: string[]): Promise<void> {
   const name = databaseName(connectionString);
   const client = new Client({ connectionString });
   await client.connect();
   try {
-    for (const file of SQL_FILES) {
+    for (const file of files) {
       const sql = await readFile(join(SUPABASE_DIR, file), 'utf8');
       await client.query(sql);
       console.log(`  ${name} ← ${file}`);
@@ -81,15 +84,12 @@ async function applyTo(connectionString: string): Promise<void> {
  * (comp_pulse_test). Requires `npm run db:up` to be running first.
  */
 async function main(): Promise<void> {
-  const targets = [
-    process.env['DATABASE_URL'] ?? DEFAULT_DATABASE_URL,
-    process.env['TEST_DATABASE_URL'] ?? DEFAULT_TEST_DATABASE_URL,
-  ];
-
-  for (const target of targets) {
-    await ensureDatabase(target);
-    await applyTo(target);
-  }
+  const devUrl = process.env['DATABASE_URL'] ?? DEFAULT_DATABASE_URL;
+  const testUrl = process.env['TEST_DATABASE_URL'] ?? DEFAULT_TEST_DATABASE_URL;
+  await ensureDatabase(devUrl);
+  await applyTo(devUrl, SQL_FILES);
+  await ensureDatabase(testUrl);
+  await applyTo(testUrl, [...SQL_FILES, ...TEST_ONLY_FILES]);
   console.log('Database ready.');
 }
 

@@ -14,7 +14,7 @@ export function withBulkSelection(config: {
 }) {
   const { visibleQueue, queueFilter } = config;
   return signalStoreFeature(
-    withState<{ checkedIds: ReadonlySet<string>; bulkRunning: boolean }>({ checkedIds: new Set<string>(), bulkRunning: false }),
+    withState<{ checkedIds: ReadonlySet<string> }>({ checkedIds: new Set<string>() }),
     withComputed(({ checkedIds }) => {
       const checkedVisible = computed(() => visibleQueue().filter((item) => checkedIds().has(item.id)));
       return {
@@ -46,8 +46,9 @@ export function withBulkSelection(config: {
       },
       /** Drops ticks for listings that are no longer loaded. */
       retainChecked(loaded: readonly Competition[]): void {
+        const loadedIds = new Set(loaded.map((item) => item.id));
         patchState(store, {
-          checkedIds: new Set([...store.checkedIds()].filter((id) => loaded.some((item) => item.id === id))),
+          checkedIds: new Set([...store.checkedIds()].filter((id) => loadedIds.has(id))),
         });
       },
     })),
@@ -66,10 +67,10 @@ export function withBulkReview(config: { targets: Signal<readonly Competition[]>
         error: string | null;
         notice: string | null;
         saving: boolean;
-        bulkRunning: boolean;
         checkedIds: ReadonlySet<string>;
       }>(),
     },
+    withState({ bulkRunning: false }),
     withMethods((store) => {
       const api = inject(BackofficeApiService);
       type Result = { ok: true; title: string } | { ok: false; title: string; message: string };
@@ -93,12 +94,13 @@ export function withBulkReview(config: { targets: Signal<readonly Competition[]>
                 if (skipped > 0) {
                   parts.push(`${skipped} skipped (no end date)`);
                 }
-                patchState(store, { notice: `${parts.join(', ')}.` });
                 const first = failures[0];
-                if (first && !first.ok) {
-                  patchState(store, { error: `${failures.length} failed. “${first.title}”: ${first.message}` });
-                }
-                patchState(store, { bulkRunning: false, checkedIds: new Set<string>() });
+                patchState(store, {
+                  notice: `${parts.join(', ')}.`,
+                  ...(first && !first.ok ? { error: `${failures.length} failed. “${first.title}”: ${first.message}` } : {}),
+                  bulkRunning: false,
+                  checkedIds: new Set<string>(),
+                });
                 config.finished();
               }),
             ),

@@ -25,7 +25,7 @@ describe('ReviewStore', () => {
   it('loads the queue and stats, then selects the first listing', async () => {
     store.load();
 
-    expect(store.queue().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
+    expect(store.entities().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
     expect(store.stats()?.pending).toBe(2);
     expect(store.stats()?.forumSources).toBe(4);
     expect(store.selectedId()).toBe('pending-1');
@@ -53,7 +53,7 @@ describe('ReviewStore', () => {
       overrides: { title: 'Edited John Lewis giveaway', endDate: '2030-06-01', prizeValue: 1500 },
     });
     expect(store.notice()).toMatch(/now live/i);
-    expect(store.queue().map((item) => item.id)).toEqual(['pending-2']);
+    expect(store.entities().map((item) => item.id)).toEqual(['pending-2']);
     expect(store.stats()?.pending).toBe(1);
   });
 
@@ -74,7 +74,7 @@ describe('ReviewStore', () => {
 
     expect(api.reviewCalls[0]).toMatchObject({ competitionId: 'pending-1', action: 'reject' });
     expect(store.notice()).toMatch(/rejected/i);
-    expect(store.queue().map((item) => item.id)).toEqual(['pending-2']);
+    expect(store.entities().map((item) => item.id)).toEqual(['pending-2']);
   });
 
   it('keeps the selection and surfaces the API message when a review fails', () => {
@@ -86,7 +86,7 @@ describe('ReviewStore', () => {
     expect(store.saving()).toBe(false);
     expect(store.error()).toBe('An end date is required before publishing');
     expect(store.selectedId()).toBe('pending-1');
-    expect(store.queue()).toHaveLength(2);
+    expect(store.entities()).toHaveLength(2);
   });
 
   it('filters the loaded queue locally and reloads when the status tab changes', () => {
@@ -112,9 +112,9 @@ describe('ReviewStore', () => {
       action: 'save',
       overrides: { title: 'Tweaked title' },
     });
-    expect(store.queue().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
-    expect(store.queue()[0].title).toBe('Tweaked title');
-    expect(store.queue()[0].status).toBe('pending');
+    expect(store.entities().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
+    expect(store.entities()[0].title).toBe('Tweaked title');
+    expect(store.entities()[0].status).toBe('pending');
     expect(store.dirty()).toBe(false);
     expect(store.notice()).toMatch(/saved/i);
   });
@@ -130,6 +130,24 @@ describe('ReviewStore', () => {
     expect(store.notice()).toMatch(/1 listing, 1 skipped \(no end date\)/i);
     expect(store.checkedIds().size).toBe(0);
     expect(store.bulkRunning()).toBe(false);
+  });
+
+  it('drops the ticks of listings a reload no longer returns', () => {
+    store.load();
+    store.toggleAllVisible();
+    api.queueResponse = { items: [api.queueResponse.items[1]], total: 1 };
+    store.refresh();
+    expect([...store.checkedIds()]).toEqual(['pending-2']);
+  });
+
+  it('ends a bulk run with one outcome: notice, cleared ticks and bulkRunning off', () => {
+    store.load();
+    store.toggleAllVisible();
+    api.failReview = true;
+    store.submitBulk('reject');
+    expect(store.bulkRunning()).toBe(false);
+    expect(store.checkedIds().size).toBe(0);
+    expect(store.notice()).toMatch(/0 listings/i);
   });
 
   it('refuses to bulk-approve when nothing selected has an end date', () => {

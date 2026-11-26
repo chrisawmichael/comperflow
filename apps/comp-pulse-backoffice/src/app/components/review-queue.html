@@ -65,7 +65,7 @@
     </div>
   }
 
-  @if (store.loading() && store.queue().length === 0) {
+  @if (store.loading() && store.entities().length === 0) {
     <div class="loading" data-testid="queue-loading">
       @for (row of [1, 2, 3, 4]; track row) {
         <div class="loading__row"></div>

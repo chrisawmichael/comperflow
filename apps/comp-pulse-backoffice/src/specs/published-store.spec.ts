@@ -26,7 +26,7 @@ describe('PublishedStore', () => {
   it('loads live listings only', () => {
     store.load();
     expect(api.requestedStatuses).toEqual(['live']);
-    expect(store.items().map((item) => item.id)).toEqual(['live-1', 'live-2']);
+    expect(store.entities().map((item) => item.id)).toEqual(['live-1', 'live-2']);
   });
 
   it('filters the loaded list locally', () => {
@@ -47,8 +47,8 @@ describe('PublishedStore', () => {
       action: 'save',
       overrides: { title: 'Renamed' },
     });
-    expect(store.items().find((item) => item.id === 'live-1')?.title).toBe('Renamed');
-    expect(store.items().find((item) => item.id === 'live-1')?.status).toBe('live');
+    expect(store.entities().find((item) => item.id === 'live-1')?.title).toBe('Renamed');
+    expect(store.entities().find((item) => item.id === 'live-1')?.status).toBe('live');
     expect(store.dirty()).toBe(false);
     expect(store.notice()).toMatch(/saved/i);
   });
@@ -77,7 +77,7 @@ describe('PublishedStore', () => {
     store.requestDelete();
     store.confirmDelete();
     expect(api.deleteCalls).toEqual(['live-1']);
-    expect(store.items().map((item) => item.id)).toEqual(['live-2']);
+    expect(store.entities().map((item) => item.id)).toEqual(['live-2']);
     expect(store.selectedId()).toBeNull();
     expect(store.notice()).toMatch(/deleted/i);
   });

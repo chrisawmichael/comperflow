@@ -35,7 +35,7 @@
       </div>
     }
 
-    @if (store.loading() && store.items().length === 0) {
+    @if (store.loading() && store.entities().length === 0) {
       <p class="empty" data-testid="published-loading">Loading…</p>
     } @else if (store.visible().length === 0) {
       <p class="empty" data-testid="published-empty">No published competitions match.</p>

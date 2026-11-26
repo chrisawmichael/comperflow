@@ -2,11 +2,11 @@ import { inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { computed } from '@angular/core';
 import type { Competition, CompetitionChannel, CompetitionForum, ReviewAction } from '@comp-pulse/shared-models';
-import { apiErrorMessage, withDraftEditing, withMessages } from '@comp-pulse/store-features';
+import { apiErrorMessage, withMessages } from '@comp-pulse/store-features';
 import { patchState, signalStore, withComputed, withFeature, withMethods, withProps, withState } from '@ngrx/signals';
-import { setAllEntities, updateEntity, withEntities } from '@ngrx/signals/entities';
+import { setAllEntities, withEntities } from '@ngrx/signals/entities';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, catchError, forkJoin, map, of, pipe, switchMap, tap } from 'rxjs';
+import { EMPTY, catchError, forkJoin, of, pipe, switchMap, tap } from 'rxjs';
 import {
   actionLabel,
   availableActions,
@@ -19,6 +19,7 @@ import {
 import { BackofficeApiService } from '../services/backoffice-api.service';
 import { filterQueue } from '../signals/queue-view';
 import { withBulkReview, withBulkSelection } from './features/bulk-selection';
+import { withCompetitionDraftEditing } from './features/with-competition-draft-editing';
 import { StatsStore } from './stats-store';
 
 /** State for the Review screen: the queue, the selected listing's draft, and bulk actions. */
@@ -32,25 +33,11 @@ export const ReviewStore = signalStore(
   }),
   withProps(() => ({ stats: inject(StatsStore).stats })),
   withComputed(({ entities, search }) => ({
-    queue: entities,
-    items: entities,
     visibleQueue: computed(() => filterQueue(entities(), search())),
   })),
   withMessages(),
-  withFeature((store) => {
-    const api = inject(BackofficeApiService);
-    return withDraftEditing<Competition, ReviewDraft>({
-      items: store.items,
-      applySaved: (saved) => patchState(store, updateEntity({ id: saved.id, changes: saved })),
-      toDraft: draftFromCompetition,
-      // Only a live listing must stay publishable; a pending one may be saved incomplete.
-      validate: (item, draft) => (item.status === 'live' ? validatePublish(draft) : null),
-      save: (item, draft) =>
-        api
-          .review({ competitionId: item.id, action: 'save', overrides: overridesFromDraft(draft) })
-          .pipe(map((response) => response.competition)),
-    });
-  }),
+  // Only a live listing must stay publishable; a pending one may be saved incomplete.
+  withCompetitionDraftEditing({ validate: (item, draft) => (item.status === 'live' ? validatePublish(draft) : null) }),
   /** Detail for the selected listing. Loads when selectedId changes and is idle when nothing is selected. */
   withProps(({ selectedId }) => {
     const api = inject(BackofficeApiService);

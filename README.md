@@ -643,6 +643,17 @@ Both apps sign in with email and password or Google. Passwords are hashed by Sup
 PostgREST caveat: `supabase start` also exposes the database over REST on :54321 with the anon key. Row-level security protects `users`, tracking and comments, and the `api_*` functions are not callable by `anon` or `authenticated`. Other public tables (competitions, labels and so on) are not covered by row-level security and remain writable with the anon key. That is acceptable while the stack runs only on your machine; enable row-level security on them before exposing it.
 
 A real Google OAuth round trip needs your Google credentials and a browser, so it is not covered by the automated checks.
+
+### Verify yourself
+These checks were not run by the automated work and need your machine:
+1. **Restart the Supabase stack** so `supabase/config.toml` (confirmations, password length, Google) takes effect.
+2. **Set `ADMIN_EMAILS` in the real `.env`.** Only `.env.example` was edited. Without it nobody is admin and the backoffice is unreachable. Restart the API afterwards.
+3. **Google sign-in round trip** with your own OAuth credentials, in both apps.
+4. **Email links.** Sign up and reset a password, then follow the links in the inbox at http://127.0.0.1:54324.
+5. **Token issuer and signing key.** The API accepts only tokens whose issuer is `${SUPABASE_URL}/auth/v1` and that are signed with an asymmetric key published at `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`. Only a locally injected key set was tested, never a live GoTrue token. If the local stack signs with the legacy HS256 secret, or `SUPABASE_URL` differs from the issuer GoTrue stamps, every API call returns 401 after a successful sign-in. Check `SUPABASE_URL` first, then that the JWKS URL returns a key.
+6. **Browser journeys.** The `npm run e2e:*` scripts were not run. The journeys were run through `npx glassbox` against servers on ports 4201 and 4301. Run `npm run e2e` with both apps serving on 4200 and 4300.
+
+Known behaviour: on `/api/competitions/list` and `/api/competitions/:id`, authentication is optional. If the auth service is unavailable the API returns the anonymous view without `trackingState` and does not report an error, so a signed-in user may briefly see no tracking states during an outage.
 ## npm Scripts
 
 | Script | What it does |

@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { AuthStore } from '@comp-pulse/auth';
 import { DirectoryPage } from '../app/pages/directory-page';
 import { CompetitionApiService } from '../app/services/competition-api.service';
@@ -92,6 +92,16 @@ describe('Public app shell', () => {
     fixture.detectChanges();
     expect(element('[data-testid="tracking-toggle-car"]').getAttribute('data-state')).toBe('neutral');
     expect(api.trackingCalls.map((call) => call.state)).toEqual(['entered', 'ignored', 'neutral']);
+  });
+
+  it('sends an anonymous visitor to the login page instead of tracking', () => {
+    auth.signedOut();
+    fixture.detectChanges();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    element<HTMLButtonElement>('[data-testid="tracking-toggle-car"]').click();
+    fixture.detectChanges();
+    expect(navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/' } });
+    expect(api.trackingCalls).toHaveLength(0);
   });
 
   it('filters instantly from the search box and clears back to the full list', () => {

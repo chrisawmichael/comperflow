@@ -79,7 +79,7 @@
             [sortDirection]="store.sortDirection()"
             (sortRequested)="store.sortBy($event)"
             (trackingRequested)="track($event)"
-            (trackingSet)="store.setTracking($event.competitionId, $event.state)"
+            (trackingSet)="setTracking($event.competitionId, $event.state)"
           />
         }
         @case ('tiles') {

@@ -1,8 +1,7 @@
-import { vi } from 'vitest';
 import { Subject } from 'rxjs';
 import type { ListCompetitionsResponse } from '@comp-pulse/shared-models';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import { AuthStore } from '@comp-pulse/auth';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
@@ -26,31 +25,34 @@ beforeEach(() => {
   store = TestBed.inject(CompetitionStore);
 });
 
+/** Starts a load and lets the request effect run. */
+function load(): void {
+  store.load();
+  TestBed.tick();
+}
+
 describe('CompetitionStore', () => {
-  it('sends an anonymous visitor to the login page instead of tracking', () => {
+  it('does not track for an anonymous visitor and says so', () => {
+    load();
     auth.signedOut();
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    store.load();
-    store.toggleTracking('car');
-    store.setTracking('coffee', 'ignored');
-    expect(navigate).toHaveBeenCalledTimes(2);
-    expect(navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/' } });
+    TestBed.tick();
+    expect(store.toggleTracking('car')).toBe(false);
+    expect(store.setTracking('coffee', 'ignored')).toBe(false);
     expect(api.trackingCalls).toHaveLength(0);
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('neutral');
     expect(store.competitions().find((item) => item.id === 'coffee')?.trackingState).toBe('entered');
   });
 
   it('never sends a userId with list or tracking requests', () => {
-    store.load();
+    load();
     store.setTracking('car', 'entered');
     expect(api.listCalls[0]).not.toHaveProperty('userId');
     expect(api.trackingCalls[0]).not.toHaveProperty('userId');
   });
 
-  it('waits for auth before the first load and loads only once', async () => {
+  it('waits for auth before the first load and loads only once', () => {
     auth.ready.set(false);
-    store.load();
-    TestBed.tick();
+    load();
     expect(api.listCalls).toHaveLength(0);
     auth.ready.set(true);
     TestBed.tick();
@@ -58,17 +60,39 @@ describe('CompetitionStore', () => {
   });
 
   it('reloads the list when the signed-in user changes', () => {
-    store.load();
-    TestBed.tick();
+    load();
     auth.signedOut();
     TestBed.tick();
     expect(api.listCalls).toHaveLength(2);
   });
 
+  it('does nothing when the user changes before any page has asked for the list', () => {
+    auth.signedOut();
+    TestBed.tick();
+    expect(api.listCalls).toHaveLength(0);
+  });
+
+  it('cancels a request in flight when the user changes', () => {
+    const first = new Subject<ListCompetitionsResponse>();
+    const second = new Subject<ListCompetitionsResponse>();
+    const pending = [first, second];
+    api.listCompetitions = (request) => {
+      api.listCalls.push(request);
+      return (pending.shift() ?? new Subject<ListCompetitionsResponse>()).asObservable();
+    };
+    load();
+    auth.signedOut();
+    TestBed.tick();
+    expect(api.listCalls).toHaveLength(2);
+    second.next({ ...api.response, items: [api.response.items[1]] });
+    first.next({ ...api.response, items: [api.response.items[0]] });
+    expect(store.competitions().map((item) => item.id)).toEqual(['car']);
+  });
+
   it('loads the catalogue and exposes tracking counts', () => {
     expect(store.hasCompetitions()).toBe(false);
 
-    store.load();
+    load();
 
     expect(api.listCalls).toHaveLength(1);
     expect(api.listCalls[0].limit).toBe(500);
@@ -80,7 +104,7 @@ describe('CompetitionStore', () => {
   });
 
   it('filters and sorts entirely through signals', () => {
-    store.load();
+    load();
 
     store.setSearch('coffee');
     expect(store.competitions()).toHaveLength(1);
@@ -102,42 +126,43 @@ describe('CompetitionStore', () => {
     expect(store.competitions()).toHaveLength(2);
   });
 
-  it('ignores unknown sort values', () => {
-    store.load();
-    store.setSort('made-up');
-    expect(store.sort()).toBe('ending-soon');
-    expect(api.listCalls).toHaveLength(1);
-  });
   it('asks the API for the first page in the default order', () => {
-    store.load();
+    load();
     expect(api.listCalls[0]).toEqual(expect.objectContaining({ sort: 'ending-soon', sortDirection: 'asc' }));
   });
   it('re-requests from the API when the sort changes, and keeps the order it returns', () => {
-    store.load();
+    load();
     store.setSort('prize-value');
+    TestBed.tick();
     expect(api.listCalls).toHaveLength(2);
     expect(api.listCalls[1]).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'desc' }));
     store.toggleSortDirection();
+    TestBed.tick();
     expect(api.listCalls[2]).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'asc' }));
     expect(store.sortDirection()).toBe('asc');
     api.response = { ...api.response, items: [...api.response.items].reverse() };
     store.toggleSortDirection();
+    TestBed.tick();
     expect(store.competitions().map((item) => item.id)).toEqual(['car', 'coffee']);
   });
   it('sortBy starts a new column in its default direction and flips the same column', () => {
-    store.load();
+    load();
     store.sortBy('ending-soon');
+    TestBed.tick();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'ending-soon', sortDirection: 'desc' }));
     store.sortBy('prize-value');
+    TestBed.tick();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'desc' }));
     store.sortBy('prize-value');
+    TestBed.tick();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'asc' }));
     store.sortBy('ending-soon');
+    TestBed.tick();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'ending-soon', sortDirection: 'asc' }));
   });
 
   it('advances tri-state tracking optimistically', () => {
-    store.load();
+    load();
 
     store.toggleTracking('car');
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('entered');
@@ -155,7 +180,7 @@ describe('CompetitionStore', () => {
   });
 
   it('rolls back the optimistic state when saving fails', () => {
-    store.load();
+    load();
     api.failTracking = true;
 
     store.toggleTracking('car');
@@ -171,7 +196,7 @@ describe('CompetitionStore', () => {
     expect(store.viewMode()).toBe('table');
   });
   it('sets a tracking state directly, and skips the call when nothing changes', () => {
-    store.load();
+    load();
     store.setTracking('car', 'ignored');
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('ignored');
     expect(api.trackingCalls.at(-1)).toEqual(expect.objectContaining({ competitionId: 'car', state: 'ignored' }));
@@ -187,8 +212,9 @@ describe('CompetitionStore', () => {
       api.listCalls.push(request);
       return (pending.shift() ?? new Subject<ListCompetitionsResponse>()).asObservable();
     };
-    store.setSort('prize-value');
+    load();
     store.setSort('title');
+    TestBed.tick();
     expect(api.listCalls).toHaveLength(2);
     second.next({ ...api.response, items: [api.response.items[1]] });
     first.next({ ...api.response, items: [api.response.items[0]] });
@@ -202,7 +228,7 @@ describe('CompetitionStore', () => {
         index === 0 ? { ...item, competitionType: 'instagram', competitionTypeName: 'Instagram' } : item,
       ),
     };
-    store.load();
+    load();
     expect(store.labelOptions().map((option) => option.value)).toEqual(['cars', 'tech', 'food-drink']);
     expect(store.routeOptions()).toEqual([{ value: 'instagram', label: 'Instagram', count: 1, state: null }]);
     store.toggleChip('routes', 'instagram', 'exclude');

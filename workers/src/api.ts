@@ -6,6 +6,7 @@ import {
   type CapturedPage,
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
+import { AuthError, resolveAdmin, type TokenVerifier } from './auth';
 import { capturePage } from './capture';
 import type { FunctionCaller, SqlFunction } from './db';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
@@ -22,6 +23,17 @@ export interface ApiServerOptions {
   /** Stronger provider for the entry agent; falls back to `llm`. */
   readonly agentLlm?: LlmProvider;
   readonly entry?: Partial<EntryAgentOptions>;
+  /** Token verifier and admin allowlist. Without it, protected routes answer 503. */
+  readonly auth?: { readonly verifier: TokenVerifier; readonly adminEmails: readonly string[] };
+  /** Public browser config served at GET /api/config. */
+  readonly publicConfig?: { readonly supabaseUrl: string; readonly supabaseAnonKey: string };
+}
+
+type AuthMode = 'optional' | 'required' | 'admin';
+
+interface RequestUser {
+  readonly id: string;
+  readonly email: string | null;
 }
 
 /** Body ceiling for a captured page: readable text plus capped markup. */
@@ -49,6 +61,7 @@ class ApiHttpError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly headers: Record<string, string> = {},
   ) {
     super(message);
     this.name = 'ApiHttpError';
@@ -71,6 +84,50 @@ export function createApiServer(options: ApiServerOptions): Server {
       }
     });
   });
+
+  async function authenticate(req: IncomingMessage, mode: AuthMode): Promise<RequestUser | null> {
+    const auth = options.auth;
+    if (!auth) {
+      if (mode === 'optional') {
+        return null;
+      }
+      throw new ApiHttpError(503, 'auth_unavailable', 'Authentication is not configured on this server');
+    }
+    const header = req.headers.authorization;
+    const match = typeof header === 'string' ? /^Bearer\s+(\S+)$/i.exec(header) : null;
+    if (!match) {
+      if (mode === 'optional') {
+        return null;
+      }
+      throw new ApiHttpError(401, 'unauthorized', 'Sign in to continue', { 'www-authenticate': 'Bearer' });
+    }
+    let verified;
+    try {
+      verified = await auth.verifier.verify(match[1]);
+    } catch (error) {
+      if (mode === 'optional') {
+        return null;
+      }
+      if (error instanceof AuthError && error.code === 'unauthorized') {
+        throw new ApiHttpError(401, 'unauthorized', 'Invalid or expired token', { 'www-authenticate': 'Bearer' });
+      }
+      log(`Auth unavailable: ${describe(error)}`);
+      throw new ApiHttpError(503, 'auth_unavailable', 'Authentication service unavailable');
+    }
+    const user: RequestUser = { id: verified.userId, email: verified.email };
+    if (mode === 'admin' && !(await isAdminUser(user))) {
+      throw new ApiHttpError(403, 'forbidden', 'Administrator access is required');
+    }
+    return user;
+  }
+
+  async function isAdminUser(user: RequestUser): Promise<boolean> {
+    const auth = options.auth;
+    if (!auth) {
+      return false;
+    }
+    return resolveAdmin({ userId: user.id, email: user.email }, options.call, auth.adminEmails);
+  }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
@@ -99,7 +156,21 @@ export function createApiServer(options: ApiServerOptions): Server {
         return;
       }
 
+      if (method === 'GET' && path === '/api/config') {
+        if (!options.publicConfig) {
+          throw new ApiHttpError(503, 'auth_unavailable', 'Sign-in is not configured on this server');
+        }
+        sendJson(res, 200, options.publicConfig, corsOrigin);
+        return;
+      }
+      if (method === 'GET' && path === '/api/me') {
+        const user = await authenticate(req, 'required');
+        const isAdmin = user ? await isAdminUser(user) : false;
+        sendJson(res, 200, { id: user?.id, email: user?.email ?? null, isAdmin }, corsOrigin);
+        return;
+      }
       if (method === 'GET' && path === '/api/stats') {
+        await authenticate(req, 'admin');
         sendJson(res, 200, await options.call('api_dashboard_stats', {}), corsOrigin);
         return;
       }
@@ -130,7 +201,9 @@ export function createApiServer(options: ApiServerOptions): Server {
       }
 
       if (method === 'POST' && path === '/api/comments') {
+        const user = await authenticate(req, 'required');
         const body = await readJson(req, 64 * 1024);
+        body['userId'] = user?.id;
         sendJson(res, 201, await options.call('api_add_comment', body), corsOrigin);
         return;
       }
@@ -139,9 +212,10 @@ export function createApiServer(options: ApiServerOptions): Server {
       if (method === 'GET' && detailMatch) {
         const competitionId = decodeURIComponent(detailMatch[1]);
         requireUuid(competitionId, 'competitionId');
+        const user = await authenticate(req, 'optional');
         const result = await options.call('api_get_competition', {
           competitionId,
-          userId: url.searchParams.get('userId') ?? undefined,
+          userId: user?.id,
         });
         if (result === null) {
           throw new ApiHttpError(404, 'not_found', 'Competition not found');
@@ -153,7 +227,13 @@ export function createApiServer(options: ApiServerOptions): Server {
       if (method === 'POST') {
         switch (path) {
           case '/api/competitions/list': {
+            const user = await authenticate(req, 'optional');
             const body = await readJson(req, maxBodyBytes);
+            if (user) {
+              body['userId'] = user.id;
+            } else {
+              delete body['userId'];
+            }
             if (body['limit'] === undefined) {
               body['limit'] = DEFAULT_LIST_LIMIT;
             }
@@ -161,19 +241,22 @@ export function createApiServer(options: ApiServerOptions): Server {
             return;
           }
           case '/api/tracking': {
+            const user = await authenticate(req, 'required');
             const body = await readJson(req, maxBodyBytes);
-            requireString(body, 'userId');
+            body['userId'] = user?.id;
             requireString(body, 'competitionId');
             requireString(body, 'state');
             sendJson(res, 200, await options.call('api_set_tracking', body), corsOrigin);
             return;
           }
           case '/api/review/queue': {
+            await authenticate(req, 'admin');
             const body = await readJson(req, maxBodyBytes);
             sendJson(res, 200, await options.call('api_review_queue', body), corsOrigin);
             return;
           }
           case '/api/review/action': {
+            await authenticate(req, 'admin');
             const body = await readJson(req, maxBodyBytes);
             requireString(body, 'competitionId');
             requireString(body, 'action');
@@ -181,6 +264,7 @@ export function createApiServer(options: ApiServerOptions): Server {
             return;
           }
           case '/api/review/delete': {
+            await authenticate(req, 'admin');
             const body = await readJson(req, maxBodyBytes);
             requireString(body, 'competitionId');
             requireUuid(body['competitionId'] as string, 'competitionId');
@@ -293,7 +377,8 @@ export function createApiServer(options: ApiServerOptions): Server {
       throw new ApiHttpError(404, 'not_found', `No route for ${req.method ?? 'GET'} ${path}`);
     } catch (error) {
       const { status, code, message } = toHttpError(error, log);
-      sendJson(res, status, { error: { code, message } }, corsOrigin);
+      const headers = error instanceof ApiHttpError ? error.headers : {};
+      sendJson(res, status, { error: { code, message } }, corsOrigin, headers);
     }
   }
 }
@@ -309,6 +394,8 @@ function isKnownPath(path: string): boolean {
       path === '/api/extension/capture' ||
       path === '/api/extension/enter' ||
       path === '/api/stats' ||
+      path === '/api/me' ||
+      path === '/api/config' ||
       path === '/api/health' ||
       /^\/api\/competitions\/[^/]+$/.test(path) ||
       /^\/api\/extension\/jobs\/[^/]+$/.test(path))
@@ -326,7 +413,7 @@ function isAllowedOrigin(origin: string, allowedOrigins: readonly string[]): boo
 function corsHeaders(origin: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     'access-control-allow-methods': 'GET, POST, OPTIONS',
-    'access-control-allow-headers': 'content-type',
+    'access-control-allow-headers': 'content-type, authorization',
     'access-control-max-age': '600',
   };
   if (origin) {
@@ -336,13 +423,20 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return headers;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown, origin: string | null): void {
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  origin: string | null,
+  extraHeaders: Record<string, string> = {},
+): void {
   const payload = JSON.stringify(body ?? null);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
     'cache-control': 'no-store',
     ...corsHeaders(origin),
+    ...extraHeaders,
   });
   res.end(payload);
 }

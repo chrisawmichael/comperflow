@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createApiServer } from '../src/api';
+import { AuthError } from '../src/auth';
 import type { SqlFunction } from '../src/db';
 
 interface Captured {
@@ -15,7 +16,10 @@ let captured: Captured[] = [];
 let mode: 'ok' | 'db_down' | 'reject' = 'ok';
 
 async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {
-  captured.push({ fn, payload });
+  if (fn !== 'api_auth_identity') {
+    // Identity lookups are the auth layer's own call, not the route's.
+    captured.push({ fn, payload });
+  }
 
   if (mode === 'db_down' && fn === 'api_dashboard_stats') {
     throw new Error('connection refused');
@@ -23,15 +27,46 @@ async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {
   if (mode === 'reject') {
     throw Object.assign(new Error('Invalid tracking state: weird'), { code: '22023' });
   }
+  if (fn === 'api_auth_identity') {
+    const id = payload['userId'];
+    const email = id === ADMIN_ID ? 'admin@gmail.com' : 'user@example.com';
+    return { id, email, emailVerified: true } as T;
+  }
   if (fn === 'api_get_competition') {
     return null as T;
   }
   return { fn, payload } as T;
 }
 
+const USER_ID = '00000000-0000-4000-8000-0000000000aa';
+const ADMIN_ID = '00000000-0000-4000-8000-0000000000bb';
+const SPOOF_ID = '00000000-0000-4000-8000-0000000000cc';
+const TOKENS: Record<string, { userId: string; email: string }> = {
+  'user-token': { userId: USER_ID, email: 'user@example.com' },
+  'admin-token': { userId: ADMIN_ID, email: 'admin@gmail.com' },
+};
+
+const fakeVerifier = {
+  async verify(token: string) {
+    const user = TOKENS[token];
+    if (!user) {
+      throw new AuthError('unauthorized', 'invalid token');
+    }
+    return user;
+  },
+};
+
+const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
+const json = (token?: string): Record<string, string> => ({
+  'content-type': 'application/json',
+  ...(token ? bearer(token) : {}),
+});
+
 before(async () => {
   server = createApiServer({
     call: fakeCall,
+    auth: { verifier: fakeVerifier, adminEmails: ['admin@gmail.com'] },
+    publicConfig: { supabaseUrl: 'http://127.0.0.1:54321', supabaseAnonKey: 'anon-key' },
     allowedOrigins: ['http://localhost:4200'],
     log: () => undefined,
   });
@@ -62,7 +97,7 @@ describe('API server', () => {
     const response = await fetch(`${baseUrl}/api/competitions/list`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ userId: '00000000-0000-4000-8000-000000000001', category: 'gaming' }),
+      body: JSON.stringify({ category: 'gaming' }),
     });
 
     assert.equal(response.status, 200);
@@ -75,8 +110,8 @@ describe('API server', () => {
     captured = [];
     const response = await fetch(`${baseUrl}/api/tracking`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ userId: 'u', competitionId: 'c' }),
+      headers: json('user-token'),
+      body: JSON.stringify({ competitionId: 'c' }),
     });
 
     assert.equal(response.status, 400);
@@ -89,7 +124,7 @@ describe('API server', () => {
     captured = [];
     const bad = await fetch(`${baseUrl}/api/review/delete`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: json('admin-token'),
       body: JSON.stringify({ competitionId: 'nope' }),
     });
     assert.equal(bad.status, 400);
@@ -97,7 +132,7 @@ describe('API server', () => {
     const id = '00000000-0000-4000-8000-000000000099';
     const ok = await fetch(`${baseUrl}/api/review/delete`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: json('admin-token'),
       body: JSON.stringify({ competitionId: id }),
     });
     assert.equal(ok.status, 200);
@@ -107,7 +142,7 @@ describe('API server', () => {
   it('rejects malformed JSON', async () => {
     const response = await fetch(`${baseUrl}/api/review/queue`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: json('admin-token'),
       body: '{not-json',
     });
     assert.equal(response.status, 400);
@@ -127,7 +162,7 @@ describe('API server', () => {
     const unknown = await fetch(`${baseUrl}/api/nothing`);
     assert.equal(unknown.status, 404);
 
-    const wrongMethod = await fetch(`${baseUrl}/api/stats`, { method: 'POST' });
+    const wrongMethod = await fetch(`${baseUrl}/api/stats`, { method: 'POST', headers: bearer('admin-token') });
     assert.equal(wrongMethod.status, 405);
   });
 
@@ -136,8 +171,8 @@ describe('API server', () => {
     try {
       const response = await fetch(`${baseUrl}/api/tracking`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: 'u', competitionId: 'c', state: 'strange' }),
+        headers: json('user-token'),
+        body: JSON.stringify({ competitionId: 'c', state: 'strange' }),
       });
       assert.equal(response.status, 400);
       const body = (await response.json()) as { error: { code: string; message: string } };
@@ -159,17 +194,191 @@ describe('API server', () => {
   });
 
   it('only reflects allowed origins in CORS headers', async () => {
-    const allowed = await fetch(`${baseUrl}/api/stats`, { headers: { origin: 'http://localhost:4200' } });
+    const allowed = await fetch(`${baseUrl}/api/labels`, { headers: { origin: 'http://localhost:4200' } });
     assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:4200');
 
-    const denied = await fetch(`${baseUrl}/api/stats`, { headers: { origin: 'https://evil.example' } });
+    const denied = await fetch(`${baseUrl}/api/labels`, { headers: { origin: 'https://evil.example' } });
     assert.equal(denied.headers.get('access-control-allow-origin'), null);
 
-    const preflight = await fetch(`${baseUrl}/api/stats`, {
+    const preflight = await fetch(`${baseUrl}/api/tracking`, {
       method: 'OPTIONS',
       headers: { origin: 'http://localhost:4200' },
     });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:4200');
+    assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /authorization/);
+  });
+});
+
+const COMPETITION_ID = '00000000-0000-4000-8000-000000000099';
+
+describe('API authentication', () => {
+  it('rejects tracking and comments without a token and never calls the database', async () => {
+    for (const path of ['/api/tracking', '/api/comments']) {
+      captured = [];
+      const response = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: json(),
+        body: JSON.stringify({ competitionId: COMPETITION_ID, state: 'interested', body: 'hi' }),
+      });
+      assert.equal(response.status, 401);
+      assert.equal(response.headers.get('www-authenticate'), 'Bearer');
+      const body = (await response.json()) as { error: { code: string } };
+      assert.equal(body.error.code, 'unauthorized');
+      assert.equal(captured.length, 0);
+    }
+  });
+
+  it('rejects an invalid token on a required route', async () => {
+    const response = await fetch(`${baseUrl}/api/tracking`, {
+      method: 'POST',
+      headers: json('bogus'),
+      body: JSON.stringify({ competitionId: COMPETITION_ID, state: 'interested' }),
+    });
+    assert.equal(response.status, 401);
+  });
+
+  it('overwrites a spoofed body userId with the token user', async () => {
+    for (const [path, fn] of [
+      ['/api/tracking', 'api_set_tracking'],
+      ['/api/comments', 'api_add_comment'],
+    ] as const) {
+      captured = [];
+      const response = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: json('user-token'),
+        body: JSON.stringify({ userId: SPOOF_ID, competitionId: COMPETITION_ID, state: 'interested', body: 'hi' }),
+      });
+      assert.ok(response.status === 200 || response.status === 201);
+      assert.equal(captured[0].fn, fn);
+      assert.equal(captured[0].payload['userId'], USER_ID);
+    }
+  });
+
+  it('sends no userId on list without a token, even if one is supplied', async () => {
+    captured = [];
+    const response = await fetch(`${baseUrl}/api/competitions/list`, {
+      method: 'POST',
+      headers: json(),
+      body: JSON.stringify({ userId: SPOOF_ID }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal('userId' in captured[0].payload, false);
+  });
+
+  it('sends the token user id on list and ignores a spoofed one', async () => {
+    captured = [];
+    const response = await fetch(`${baseUrl}/api/competitions/list`, {
+      method: 'POST',
+      headers: json('user-token'),
+      body: JSON.stringify({ userId: SPOOF_ID }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(captured[0].payload['userId'], USER_ID);
+  });
+
+  it('treats an invalid token on list as anonymous', async () => {
+    captured = [];
+    const response = await fetch(`${baseUrl}/api/competitions/list`, {
+      method: 'POST',
+      headers: json('bogus'),
+      body: JSON.stringify({ userId: SPOOF_ID }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal('userId' in captured[0].payload, false);
+  });
+
+  it('takes the detail userId from the token and ignores the query string', async () => {
+    captured = [];
+    await fetch(`${baseUrl}/api/competitions/${COMPETITION_ID}?userId=${SPOOF_ID}`, {
+      headers: bearer('user-token'),
+    });
+    assert.equal(captured[0].payload['userId'], USER_ID);
+    captured = [];
+    await fetch(`${baseUrl}/api/competitions/${COMPETITION_ID}?userId=${SPOOF_ID}`);
+    assert.equal(captured[0].payload['userId'], undefined);
+  });
+
+  it('protects review routes and stats: 401 without token, 403 for non-admin, 200 for admin', async () => {
+    const routes: Array<[string, string, string]> = [
+      ['POST', '/api/review/queue', '{}'],
+      ['POST', '/api/review/action', JSON.stringify({ competitionId: COMPETITION_ID, action: 'approve' })],
+      ['POST', '/api/review/delete', JSON.stringify({ competitionId: COMPETITION_ID })],
+      ['GET', '/api/stats', ''],
+    ];
+    for (const [method, path, body] of routes) {
+      const init = (token?: string): RequestInit => ({
+        method,
+        headers: json(token),
+        ...(method === 'POST' ? { body } : {}),
+      });
+      captured = [];
+      assert.equal((await fetch(`${baseUrl}${path}`, init())).status, 401, `${path} anonymous`);
+      assert.equal(captured.length, 0);
+      assert.equal((await fetch(`${baseUrl}${path}`, init('user-token'))).status, 403, `${path} non-admin`);
+      assert.equal((await fetch(`${baseUrl}${path}`, init('admin-token'))).status, 200, `${path} admin`);
+    }
+  });
+
+  it('returns the signed-in user and admin flag from /api/me', async () => {
+    assert.equal((await fetch(`${baseUrl}/api/me`)).status, 401);
+    const user = await (await fetch(`${baseUrl}/api/me`, { headers: bearer('user-token') })).json();
+    assert.deepEqual(user, { id: USER_ID, email: 'user@example.com', isAdmin: false });
+    const admin = await (await fetch(`${baseUrl}/api/me`, { headers: bearer('admin-token') })).json();
+    assert.deepEqual(admin, { id: ADMIN_ID, email: 'admin@gmail.com', isAdmin: true });
+  });
+
+  it('serves public config without a token', async () => {
+    const response = await fetch(`${baseUrl}/api/config`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { supabaseUrl: 'http://127.0.0.1:54321', supabaseAnonKey: 'anon-key' });
+  });
+
+  it('keeps extension routes, jobs and open lookups reachable without a token', async () => {
+    const capture = await fetch(`${baseUrl}/api/extension/capture`, {
+      method: 'POST',
+      headers: json(),
+      body: JSON.stringify({ url: 'https://example.com', title: 't', text: 'x' }),
+    });
+    assert.equal(capture.status, 503);
+    assert.equal(((await capture.json()) as { error: { code: string } }).error.code, 'llm_unavailable');
+    const enter = await fetch(`${baseUrl}/api/extension/enter`, {
+      method: 'POST',
+      headers: json(),
+      body: JSON.stringify({ url: 'https://example.com' }),
+    });
+    assert.equal(enter.status, 503);
+    assert.equal(((await enter.json()) as { error: { code: string } }).error.code, 'llm_unavailable');
+    assert.equal((await fetch(`${baseUrl}/api/extension/jobs/missing`)).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/labels`)).status, 200);
+  });
+
+  it('answers 503 on required routes and stays anonymous on optional ones without an auth option', async () => {
+    const bare = createApiServer({ call: fakeCall, log: () => undefined });
+    await new Promise<void>((resolve) => bare.listen(0, '127.0.0.1', resolve));
+    const address = bare.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('API test server did not expose a port');
+    }
+    const url = `http://127.0.0.1:${address.port}`;
+    try {
+      const tracking = await fetch(`${url}/api/tracking`, {
+        method: 'POST',
+        headers: json('user-token'),
+        body: JSON.stringify({ competitionId: COMPETITION_ID, state: 'interested' }),
+      });
+      assert.equal(tracking.status, 503);
+      assert.equal(((await tracking.json()) as { error: { code: string } }).error.code, 'auth_unavailable');
+      assert.equal((await fetch(`${url}/api/stats`, { headers: bearer('admin-token') })).status, 503);
+      assert.equal((await fetch(`${url}/api/config`)).status, 503);
+      const list = await fetch(`${url}/api/competitions/list`, {
+        method: 'POST',
+        headers: json('user-token'),
+        body: '{}',
+      });
+      assert.equal(list.status, 200);
+    } finally {
+      await new Promise<void>((resolve, reject) => bare.close((error) => (error ? reject(error) : resolve())));
+    }
   });
 });

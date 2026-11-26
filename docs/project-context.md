@@ -34,13 +34,13 @@ comp-pulse/
 │   │   ├── src/
 │   │   │   ├── app/...          # Components, Services, Signals
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Local Logic)
-│   │   └── e2e/                 # ◄── End-to-End Automated Tests (Full Workflows)
+│   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous browse, email sign-up)
 │   │
 │   ├── comp-pulse-backoffice/    # Private Admin Review & Control Panel
 │   │   ├── src/
 │   │   │   ├── app/...          # Curation views & review workflow
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
-│   │   └── e2e/                 # ◄── End-to-End Automated Tests (Pipeline Flows)
+│   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous redirect to /login)
 │   │
 │   └── comp-pulse-extension/     # Chrome MV3 capture & entry panel
 │       ├── manifest.json
@@ -53,12 +53,13 @@ comp-pulse/
 │
 ├── libs/                        # Shared Workspace Modules
 │   ├── shared-models/           # Single source of truth TypeScript types
+│   ├── auth/                    # Sign-in client, session, interceptor, guards, login pages
 │   ├── ingest-core/             # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                   # ThemeService + toggle shared by both apps
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions (10 files, newest definition wins)
+│   ├── migrations/              # Schema + api_* Postgres functions (11 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
@@ -101,6 +102,13 @@ comp-pulse/
 ### Human-In-The-Loop Data Lifecycle
 
 To keep data pristine, the automated ingestion script inserts raw AI extractions into a staging status (`PENDING`). The developer manually validates, adjusts, and updates records inside the `comp-pulse-backoffice` client application before altering statuses to `LIVE` for public visibility.
+
+### Authentication & Authorisation
+- **Sign-in:** Supabase Auth (GoTrue) handles email and password (hashed by GoTrue, email confirmation required) and Google. Both Angular apps use `libs/auth`, which gets its configuration from `GET /api/config` and sends the session token as `Authorization: Bearer` on every `/api/` call.
+- **Profiles:** a database trigger creates the `users` row for each `auth.users` row; `users.id` is a foreign key to `auth.users`. Row-level security covers `users`, tracking and comments, and the `api_*` functions are not executable by `anon` or `authenticated`.
+- **Identity:** the workers API verifies the JWT against the GoTrue JWKS and takes `userId` from the token. Clients never send it.
+- **Admin:** the backoffice routes need an email that is verified and listed in `ADMIN_EMAILS` (`googlemail.com` and `gmail.com` count as one mailbox).
+- **Open by design:** the extension routes (`capture`, `enter`, `jobs`) take no token, because the API listens on `127.0.0.1` and the extension is loaded locally.
 
 ### Capture & Entry Pipeline (Chrome Extension)
 

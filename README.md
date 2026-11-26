@@ -26,13 +26,13 @@ comp-pulse/
 │   │   ├── src/
 │   │   │   ├── app/                # components, services, signals, models, store
 │   │   │   └── specs/              # Unit & component specs
-│   │   ├── e2e/                    # glassbox journeys + page objects (no journeys written yet)
+│   │   ├── e2e/                    # glassbox journeys + page objects (anonymous browse, email sign-up)
 │   │   ├── vercel.json             # SPA rewrite: every path serves index.html
 │   │   └── package.json
 │   ├── comp-pulse-backoffice/      # Private admin curation & review panel
 │   │   ├── src/app/                # review queue, published screen, editor, signal stores
 │   │   ├── src/specs/
-│   │   └── e2e/                    # glassbox journeys + page objects (no journeys written yet)
+│   │   └── e2e/                    # glassbox journeys + page objects (anonymous redirect to /login)
 │   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
 │       ├── manifest.json
 │       ├── scripts/
@@ -53,6 +53,7 @@ comp-pulse/
 │   │       ├── api.ts
 │   │       ├── constants.ts
 │   │       └── tracking.ts
+│   ├── auth/                       # Sign-in: Supabase client, session, interceptor, guards, login pages, account menu
 │   ├── ingest-core/                # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                      # ThemeService + toggle shared by both Angular apps
 ├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)
@@ -67,12 +68,14 @@ comp-pulse/
 │   │   ├── 20250101000600_fill_gaps_answer_only.sql # answer-only drafts fill a missing answer
 │   │   ├── 20250101000700_route_listings.sql # one listing per entry route
 │   │   ├── 20250101000800_sort_direction.sql # sortDirection for the public directory
-│   │   └── 20250101000900_sibling_routes.sql # siblings: other routes of the same prize
-│   └── seed.sql                    # Reference data only: demo user, labels, types, forums
+│   │   ├── 20250101000900_sibling_routes.sql # siblings: other routes of the same prize
+│   │   └── 20250101001000_auth_profiles.sql  # profiles tied to auth.users, RLS, api_auth_identity, function revokes
+│   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
 │   └── tools/
-│       └── apply.ts                # Applies migrations, seed and test sample data to the test database
+│       ├── apply.ts                # Applies migrations, seed and test sample data to the test database
+│       └── auth-stub.sql           # Minimal auth schema and roles for the test database
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
 │   │   ├── api.ts                  # HTTP routes, validation, job endpoints
@@ -114,7 +117,7 @@ comp-pulse/
    ```sh
    brew install supabase/tap/supabase
    ```
-4. Copy the env template and fill in the Google OAuth credentials (see [Local Supabase and Google sign-in](#local-supabase-and-google-sign-in)):
+4. Copy the env template and fill in the Google OAuth credentials (see [Local Supabase and Google sign-in](#local-supabase-and-google-sign-in)). `.env` also needs `SUPABASE_ANON_KEY` (from `supabase status`) and `ADMIN_EMAILS` (the addresses allowed into the backoffice). The API reads `../.env` on start:
    ```sh
    cp .env.example .env
    ```
@@ -205,8 +208,9 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` | Local Supabase Postgres for the API and CLI |
-| `SUPABASE_URL` | `http://127.0.0.1:54321` | Local Supabase API gateway |
-| `SUPABASE_ANON_KEY` | none | Printed by `supabase status` |
+| `SUPABASE_URL` | `http://127.0.0.1:54321` | Local Supabase API gateway. The API verifies tokens against `${SUPABASE_URL}/auth/v1` and serves it from `GET /api/config` |
+| `SUPABASE_ANON_KEY` | none | Printed by `supabase status`. The API serves it from `GET /api/config` so the apps can start sign-in; without it that route answers `503` |
+| `ADMIN_EMAILS` | none | Comma, semicolon or space separated addresses allowed into the backoffice, case-insensitive. `googlemail.com` and `gmail.com` count as the same mailbox. Unset means nobody is admin. Restart the API after changing it |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google OAuth credentials read by `supabase/config.toml` |
 | `HOST` | `127.0.0.1` | API bind address |
 | `COMP_PULSE_API_PORT` / `PORT` | `3000` | API port |
@@ -355,17 +359,33 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 
 - Request bodies must be JSON objects. Malformed JSON is `400 invalid_json`.
 - Errors always have the shape `{ "error": { "code": "…", "message": "…" } }`.
-- Error codes: `invalid_request`, `invalid_json`, `payload_too_large`, `not_found`, `method_not_allowed`, `conflict`, `llm_unavailable`, `internal_error`.
+- Error codes: `invalid_request`, `invalid_json`, `payload_too_large`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `llm_unavailable`, `auth_unavailable`, `internal_error`.
+- Authentication: send `Authorization: Bearer <access token>` (the Supabase session token the apps attach to every `/api/` call). The API checks the signature against the GoTrue JWKS, the issuer, the `authenticated` audience and expiry. `401 unauthorized` (with `www-authenticate: Bearer`) means a missing or invalid token, `403 forbidden` means a signed-in user who is not an admin, and `503 auth_unavailable` means sign-in is not configured or GoTrue could not be reached.
+- The user id always comes from the token. Request bodies and queries no longer carry `userId`; a supplied one is ignored.
+- An admin is a user whose email is verified, matches the address in the database and is listed in `ADMIN_EMAILS`.
 - Postgres validation errors (`22023`, `22P02`, `23514`) surface as `400`; unique violations (`23505`) as `409`.
-- CORS is reflected only for `http://localhost:4200`, `http://localhost:4300` and `chrome-extension://` origins.
+- CORS is reflected only for `http://localhost:4200`, `http://localhost:4300` and `chrome-extension://` origins, and allows the `content-type` and `authorization` headers.
 - Responses are `cache-control: no-store`.
+
+### Route access
+
+| Access | Routes |
+| --- | --- |
+| Open | `GET /api/health`, `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`, `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id` |
+| Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
+| Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me` |
+| Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `GET /api/stats` |
+
+The extension routes stay open on purpose. The API binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If the API is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/health` | `api_dashboard_stats` | Liveness plus counts; `503` when the database is down |
-| GET | `/api/stats` | `api_dashboard_stats` | Backoffice dashboard counts |
+| GET | `/api/stats` | `api_dashboard_stats` | Backoffice dashboard counts (admin) |
+| GET | `/api/me` | `api_auth_identity` (admin check only) | `{ id, email, isAdmin }` for the signed-in user |
+| GET | `/api/config` | none | `{ supabaseUrl, supabaseAnonKey }` the apps use to start sign-in |
 | GET | `/api/labels` | `api_list_labels` | Label catalogue |
 | GET | `/api/competition-types` | `api_list_competition_types` | Competition type catalogue |
 | GET | `/api/forums` | `api_list_forums` | Forum catalogue |
@@ -469,7 +489,6 @@ Entry result:
 
 ```json
 {
-  "userId": "00000000-0000-4000-8000-000000000001",
   "search": "car",
   "label": "cars",
   "trackingState": "all",
@@ -489,12 +508,12 @@ Each item carries `siblings`: the other live listings for the same prize entered
 
 ### GET /api/competitions/:id
 
-Optional `?userId=` adds that user's `trackingState`. Returns `{ competition, channels, forums, comments }`, `404` when unknown, `400` when the id is not a UUID.
+With a valid token the response includes that user's `trackingState`. Returns `{ competition, channels, forums, comments }`, `404` when unknown, `400` when the id is not a UUID.
 
 ### POST /api/tracking
 
 ```json
-{ "userId": "…", "competitionId": "…", "state": "entered" }
+{ "competitionId": "…", "state": "entered" }
 ```
 
 `state` is `neutral`, `entered` or `ignored`. `neutral` deletes the row, so the listing returns to a genuinely unselected state.
@@ -502,7 +521,7 @@ Optional `?userId=` adds that user's `trackingState`. Returns `{ competition, ch
 ### POST /api/comments
 
 ```json
-{ "competitionId": "…", "userId": "…", "content": "Closing date moved", "parentId": null }
+{ "competitionId": "…", "content": "Closing date moved", "parentId": null }
 ```
 
 Returns `201` with the created comment.
@@ -526,6 +545,10 @@ Returns `201` with the created comment.
 ```
 
 `action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion`, `entryAnswer`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. Approving requires an end date.
+
+### GET /api/me and GET /api/config
+
+`GET /api/me` needs a token and returns `{ "id": "…", "email": "…", "isAdmin": false }`. `GET /api/config` is open and returns `{ "supabaseUrl": "…", "supabaseAnonKey": "…" }`, or `503 auth_unavailable` when `SUPABASE_ANON_KEY` is not set. The anon key is public by design.
 
 ### Example session
 
@@ -566,10 +589,12 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Redefines `api_list_competitions` with an optional `sortDirection` (`asc` or `desc`).
 10. **`supabase/migrations/20250101000900_sibling_routes.sql`**
    * **Purpose:** Adds `competition_siblings` and redefines `api_list_competitions` so each item carries `siblings`: the other live listings with the same promoter and end date.
-11. **`supabase/seed.sql`**
-   * **Purpose:** Reference data only: the demo user and the label, competition-type and forum catalogues. It contains no competitions. The sample listings the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads.
+11. **`supabase/migrations/20250101001000_auth_profiles.sql`**
+   * **Purpose:** Ties `users` to `auth.users` (foreign key, trigger-created profile on sign-up, email sync), enables row-level security on `users`, `competition_tracking` and `competition_comments`, adds `api_auth_identity`, and revokes `EXECUTE` on every `api_*` function from `anon` and `authenticated` so only the API's database role can call them.
+12. **`supabase/seed.sql`**
+   * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `competition_json` (file 4), `api_review_competition` (file 5), `api_fill_competition_gaps` (file 7) and `api_ingest_competition` (file 8) and `api_list_competitions` (file 10).
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `competition_json` (file 4), `api_review_competition` (file 5), `api_fill_competition_gaps` (file 7) and `api_ingest_competition` (file 8) and `api_list_competitions` (file 10). File 11 adds `api_auth_identity`, making fifteen `api_*` functions.
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
@@ -605,7 +630,19 @@ In Google Cloud Console, create an OAuth client of type Web application and add:
 | Authorized JavaScript origins | `http://localhost:4200`, `http://localhost:4300` |
 | Authorized redirect URI | `http://127.0.0.1:54321/auth/v1/callback` |
 
-Restart the stack (`npm run db:down && npm run db:up`) after changing `.env`. Studio is at http://127.0.0.1:54323 and the local mail inbox at http://127.0.0.1:54324. The app does not yet call Supabase Auth; sign-in wiring is a separate step.
+Restart the stack (`npm run db:down && npm run db:up`) after changing `.env` or `supabase/config.toml`; the config is read only on start. Studio is at http://127.0.0.1:54323.
+
+Both apps sign in with email and password or Google. Passwords are hashed by Supabase Auth (bcrypt); the app never stores or sees them.
+
+- **Email confirmation is required.** After sign-up the app shows "check your email". Open the message in the local inbox at http://127.0.0.1:54324 and follow the link. The confirmation, resend and reset emails all land there. `config.toml` sets `enable_confirmations = true`, a minimum password length of 8 and `email_sent = 10` per hour so testing is not rate limited. A stack started before that change still has confirmations off until it is restarted.
+- **Forgot password.** The login page sends a reset link to the same inbox. The link opens `/auth/callback` and then the reset-password page.
+- **Profiles.** A database trigger creates the `users` row when an `auth.users` row appears and keeps the email in step. Deleting the auth user deletes the profile, its tracking and its comments.
+- **Admin access.** The backoffice is open only to users whose address is in `ADMIN_EMAILS` and whose email is verified. `googlemail.com` and `gmail.com` addresses are treated as one mailbox. To add an admin, add the address to `ADMIN_EMAILS` in `.env` and restart the API. Anyone else who signs in to the backoffice sees a "forbidden" page.
+- **Adding Facebook.** Add `{ id: 'facebook', label: 'Continue with Facebook' }` to `AUTH_PROVIDERS` in `libs/auth/auth-client.ts`, add an `[auth.external.facebook]` block to `supabase/config.toml` with its client id and secret read from `.env`, and restart the stack. Facebook can omit the email address; the profile trigger then falls back to `<id>@no-email.invalid`.
+
+PostgREST caveat: `supabase start` also exposes the database over REST on :54321 with the anon key. Row-level security protects `users`, tracking and comments, and the `api_*` functions are not callable by `anon` or `authenticated`. Other public tables (competitions, labels and so on) are not covered by row-level security and remain writable with the anon key. That is acceptable while the stack runs only on your machine; enable row-level security on them before exposing it.
+
+A real Google OAuth round trip needs your Google credentials and a browser, so it is not covered by the automated checks.
 ## npm Scripts
 
 | Script | What it does |
@@ -626,7 +663,7 @@ Restart the stack (`npm run db:down && npm run db:up`) after changing `.env`. St
 | `npm run llm:down` | Unload all LM Studio models |
 | `npm run db:up` / `db:down` | Start / stop the local Supabase stack |
 | `npm run db:reset` | Rebuild the dev database from migrations and reference seed (no sample competitions) |
-| `npm run db:apply` | Apply migrations, seed and `database/tests/sample-data.sql` to the test database |
+| `npm run db:apply` | Apply the auth stub, migrations, seed and `database/tests/sample-data.sql` to the test database |
 
 ## Contributing
 

@@ -1,24 +1,32 @@
 import { vi } from 'vitest';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
-import { App } from '../app/app';
+import { provideRouter } from '@angular/router';
+import { AuthService } from '@comp-pulse/auth';
+import { DirectoryPage } from '../app/pages/directory-page';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeCompetitionApi } from './fixtures';
+import { FakeAuthService, FakeCompetitionApi } from './fixtures';
 
 let api: FakeCompetitionApi;
-let fixture: ComponentFixture<App>;
+let auth: FakeAuthService;
+let fixture: ComponentFixture<DirectoryPage>;
 
 beforeEach(async () => {
   localStorage.clear();
   api = new FakeCompetitionApi();
+  auth = new FakeAuthService();
 
   await TestBed.configureTestingModule({
-    imports: [App],
-    providers: [{ provide: CompetitionApiService, useValue: api }],
+    imports: [DirectoryPage],
+    providers: [
+      provideRouter([]),
+      { provide: CompetitionApiService, useValue: api },
+      { provide: AuthService, useValue: auth },
+    ],
   }).compileComponents();
 
-  fixture = TestBed.createComponent(App);
+  fixture = TestBed.createComponent(DirectoryPage);
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
@@ -37,6 +45,15 @@ function count(selector: string): number {
 }
 
 describe('Public app shell', () => {
+  it('shows the signed-in email and signs out from the masthead', async () => {
+    expect(element('[data-testid="account-email"]').textContent).toContain('user@example.com');
+    element<HTMLButtonElement>('[data-testid="sign-out"]').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(auth.signOut).toHaveBeenCalled();
+    expect(count('[data-testid="sign-in"]')).toBe(1);
+  });
+
   it('renders the catalogue and tracking totals', () => {
     expect(api.listCalls).toHaveLength(1);
     expect(element('[data-testid="competition-table"]')).toBeTruthy();

@@ -25,7 +25,6 @@ export const COMPETITION_SORTS: readonly { value: CompetitionSort; label: string
 ] as const;
 
 export interface ListCompetitionsRequest {
-  readonly userId: string;
   readonly search?: string;
   readonly label?: CompetitionCategory | 'all';
   readonly trackingState?: TrackingState | 'all';
@@ -49,7 +48,6 @@ export interface ListCompetitionsResponse {
 }
 
 export interface SetTrackingRequest {
-  readonly userId: string;
   readonly competitionId: string;
   readonly state: TrackingState;
 }
@@ -134,4 +132,17 @@ export interface ApiErrorBody {
 
 export interface CompetitionStatusFilter {
   readonly status: CompetitionStatus;
+}
+
+/** Public Supabase settings served by GET /api/config. */
+export interface AuthConfigResponse {
+  readonly supabaseUrl: string;
+  readonly supabaseAnonKey: string;
+}
+
+/** The signed-in user, from GET /api/me. `isAdmin` is decided by the API. */
+export interface MeResponse {
+  readonly id: string;
+  readonly email: string;
+  readonly isAdmin: boolean;
 }

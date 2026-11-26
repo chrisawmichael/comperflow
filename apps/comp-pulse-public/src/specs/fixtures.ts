@@ -1,9 +1,20 @@
+import { computed, signal } from '@angular/core';
+import { vi } from 'vitest';
 import { of, throwError } from 'rxjs';
+import type {
+  AuthClient,
+  AuthClientResult,
+  AuthEvent,
+  AuthOutcome,
+  AuthSessionInfo,
+  SignUpClientResult,
+} from '@comp-pulse/auth';
 import type {
   Competition,
   CompetitionLabel,
   ListCompetitionsRequest,
   ListCompetitionsResponse,
+  MeResponse,
   SetTrackingRequest,
   SetTrackingResponse,
 } from '@comp-pulse/shared-models';
@@ -86,5 +97,101 @@ export class FakeCompetitionApi {
       return throwError(() => new Error('API unavailable'));
     }
     return of<SetTrackingResponse>({ competitionId: request.competitionId, state: request.state });
+  }
+}
+
+/** Stands in for AuthService in component and store specs. Signed in by default. */
+export class FakeAuthService {
+  readonly ready = signal(true);
+  readonly unavailable = signal(false);
+  readonly recovery = signal(false);
+  readonly userId = signal<string | null>('user-1');
+  readonly profile = signal<MeResponse | null>({ id: 'user-1', email: 'user@example.com', isAdmin: false });
+  readonly isAuthenticated = computed(() => this.userId() !== null);
+  readonly isAdmin = computed(() => this.profile()?.isAdmin === true);
+  readonly email = computed(() => this.profile()?.email ?? null);
+  readonly ok: AuthOutcome = { ok: true };
+  readonly signIn = vi.fn(async (_email: string, _password: string): Promise<AuthOutcome> => this.ok);
+  readonly signUp = vi.fn(
+    async (_email: string, _password: string): Promise<AuthOutcome> => ({ ok: true, checkEmail: true }),
+  );
+  readonly signInWithProvider = vi.fn(async (_id: string): Promise<AuthOutcome> => this.ok);
+  readonly resendConfirmation = vi.fn(
+    async (_email: string): Promise<AuthOutcome> => ({ ok: true, checkEmail: true }),
+  );
+  readonly requestPasswordReset = vi.fn(
+    async (_email: string): Promise<AuthOutcome> => ({ ok: true, checkEmail: true }),
+  );
+  readonly updatePassword = vi.fn(async (_password: string): Promise<AuthOutcome> => this.ok);
+  readonly rememberReturnUrl = vi.fn();
+  readonly takeReturnUrl = vi.fn(() => '/');
+  readonly signOut = vi.fn(async () => this.signedOut());
+
+  whenReady(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  signedOut(): void {
+    this.userId.set(null);
+    this.profile.set(null);
+  }
+
+  signedIn(isAdmin = false): void {
+    this.userId.set('user-1');
+    this.profile.set({ id: 'user-1', email: 'user@example.com', isAdmin });
+  }
+}
+
+/** In-memory AuthClient that records calls and lets a spec fire auth events. */
+export class FakeAuthClient implements AuthClient {
+  session: AuthSessionInfo | null = null;
+  signInResult: AuthClientResult = { error: null };
+  signUpResult: SignUpClientResult = { error: null, hasSession: false };
+  readonly calls: string[] = [];
+  private listeners: ((event: AuthEvent, session: AuthSessionInfo | null) => void)[] = [];
+
+  async signUp(email: string): Promise<SignUpClientResult> {
+    this.calls.push(`signUp:${email}`);
+    return this.signUpResult;
+  }
+  async signInWithPassword(email: string): Promise<AuthClientResult> {
+    this.calls.push(`signIn:${email}`);
+    if (!this.signInResult.error) {
+      this.session = { accessToken: 'token-1', userId: 'user-1' };
+    }
+    return this.signInResult;
+  }
+  async signInWithOAuth(provider: string): Promise<AuthClientResult> {
+    this.calls.push(`oauth:${provider}`);
+    return { error: null };
+  }
+  async resendConfirmation(email: string): Promise<AuthClientResult> {
+    this.calls.push(`resend:${email}`);
+    return { error: null };
+  }
+  async resetPasswordForEmail(email: string): Promise<AuthClientResult> {
+    this.calls.push(`reset:${email}`);
+    return { error: null };
+  }
+  async updatePassword(): Promise<AuthClientResult> {
+    this.calls.push('updatePassword');
+    return { error: null };
+  }
+  async signOut(): Promise<AuthClientResult> {
+    this.calls.push('signOut');
+    this.session = null;
+    return { error: null };
+  }
+  async getSession(): Promise<AuthSessionInfo | null> {
+    return this.session;
+  }
+  onAuthStateChange(listener: (event: AuthEvent, session: AuthSessionInfo | null) => void): () => void {
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter((entry) => entry !== listener);
+    };
+  }
+  emit(event: AuthEvent, session: AuthSessionInfo | null): void {
+    this.listeners.forEach((listener) => listener(event, session));
   }
 }

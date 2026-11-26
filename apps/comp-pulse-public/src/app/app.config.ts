@@ -1,6 +1,8 @@
-import { provideHttpClient, withFetch } from '@angular/common/http';
 import { type ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { provideRouter } from '@angular/router';
+import { provideAuth } from '@comp-pulse/auth';
+import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideBrowserGlobalErrorListeners(), provideHttpClient(withFetch())],
+  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideAuth()],
 };

@@ -27,9 +27,6 @@ export type CompetitionTypeSlug = (typeof COMPETITION_TYPE_SLUGS)[number];
 /** Cosine similarity at or above this value is treated as the same competition. */
 export const SEMANTIC_DUPLICATE_THRESHOLD = 0.85;
 
-/** Deterministic local user used until authenticated accounts land. */
-export const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
-export const DEMO_USER_EMAIL = 'demo@comp-pulse.local';
 
 export const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434';
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:72b-64k';

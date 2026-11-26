@@ -1,9 +1,10 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { AuthService } from '@comp-pulse/auth';
 import type { Subscription } from 'rxjs';
 import {
   DEFAULT_SORT_DIRECTION,
   COMPETITION_LABELS,
-  DEMO_USER_ID,
   MAX_LIST_LIMIT,
   nextTrackingState,
   summarizeTracking,
@@ -48,9 +49,14 @@ function readStoredViewMode(): ViewMode {
 @Injectable({ providedIn: 'root' })
 export class CompetitionStore {
   private readonly api = inject(CompetitionApiService);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
 
   private readonly catalogue = signal<readonly Competition[]>([]);
   private request: Subscription | null = null;
+  private loadSequence = 0;
+  /** The user the current list was loaded for. Undefined until the first load starts. */
+  private loadedFor: string | null | undefined;
 
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -136,17 +142,38 @@ export class CompetitionStore {
         // Private browsing or a quarantined storage partition — preference is optional.
       }
     });
+    // Tracking states belong to the signed-in user, so sign-in and sign-out reload the list.
+    effect(() => {
+      const userId = this.auth.userId();
+      if (this.auth.ready() && this.loadedFor !== undefined && this.loadedFor !== userId) {
+        this.load();
+      }
+    });
   }
 
   load(): void {
     // A newer request supersedes one still in flight, so a quick second sort change wins.
     this.request?.unsubscribe();
+    const sequence = ++this.loadSequence;
+    if (this.auth.ready()) {
+      this.fetch();
+      return;
+    }
+    // Wait for the session so the first request already carries the token.
+    this.loading.set(true);
+    void this.auth.whenReady().then(() => {
+      if (sequence === this.loadSequence) {
+        this.fetch();
+      }
+    });
+  }
+
+  private fetch(): void {
+    this.loadedFor = this.auth.userId();
     this.loading.set(true);
     this.error.set(null);
-
     this.request = this.api
       .listCompetitions({
-        userId: DEMO_USER_ID,
         sort: this.sort(),
         sortDirection: this.sortDirection(),
         limit: MAX_LIST_LIMIT,
@@ -244,10 +271,15 @@ export class CompetitionStore {
     if (!current || current.trackingState === next) {
       return;
     }
+    if (!this.auth.isAuthenticated()) {
+      // Tracking needs an account. Nothing changes and no request is made.
+      void this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
+      return;
+    }
     const previous: TrackingState = current.trackingState;
     this.catalogue.update((items) => withTrackingState(items, competitionId, next));
 
-    this.api.setTracking({ userId: DEMO_USER_ID, competitionId, state: next }).subscribe({
+    this.api.setTracking({ competitionId, state: next }).subscribe({
       next: (response) => {
         this.catalogue.update((items) => withTrackingState(items, response.competitionId, response.state));
       },

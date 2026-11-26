@@ -2,12 +2,14 @@ import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { Meta, Title } from '@angular/platform-browser';
 import { vi } from 'vitest';
-import { App } from '../app/app';
+import { provideRouter } from '@angular/router';
+import { AuthService } from '@comp-pulse/auth';
+import { DirectoryPage } from '../app/pages/directory-page';
 import { isTypingTarget, tableKeyAction } from '../app/keyboard/table-keys';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { DEFAULT_META, directoryMeta } from '../app/services/page-meta.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeCompetitionApi } from './fixtures';
+import { FakeAuthService, FakeCompetitionApi } from './fixtures';
 
 function key(key: string, init: KeyboardEventInit = {}, target?: HTMLElement): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
@@ -44,15 +46,19 @@ describe('tableKeyAction', () => {
 
 describe('Table keyboard navigation', () => {
   let api: FakeCompetitionApi;
-  let fixture: ComponentFixture<App>;
+  let fixture: ComponentFixture<DirectoryPage>;
   beforeEach(async () => {
     localStorage.clear();
     api = new FakeCompetitionApi();
     await TestBed.configureTestingModule({
-      imports: [App],
-      providers: [{ provide: CompetitionApiService, useValue: api }],
+      imports: [DirectoryPage],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: new FakeAuthService() },
+        { provide: CompetitionApiService, useValue: api },
+      ],
     }).compileComponents();
-    fixture = TestBed.createComponent(App);
+    fixture = TestBed.createComponent(DirectoryPage);
     document.body.append(fixture.nativeElement);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -104,10 +110,14 @@ describe('Page meta', () => {
   it('sets the default title and description, and narrows them to included prize types', async () => {
     localStorage.clear();
     await TestBed.configureTestingModule({
-      imports: [App],
-      providers: [{ provide: CompetitionApiService, useValue: new FakeCompetitionApi() }],
+      imports: [DirectoryPage],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: new FakeAuthService() },
+        { provide: CompetitionApiService, useValue: new FakeCompetitionApi() },
+      ],
     }).compileComponents();
-    const fixture = TestBed.createComponent(App);
+    const fixture = TestBed.createComponent(DirectoryPage);
     fixture.detectChanges();
     await fixture.whenStable();
     const title = TestBed.inject(Title);

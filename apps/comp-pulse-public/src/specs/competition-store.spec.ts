@@ -1,21 +1,72 @@
+import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { AuthService } from '@comp-pulse/auth';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeCompetitionApi } from './fixtures';
+import { FakeAuthService, FakeCompetitionApi } from './fixtures';
 
 let api: FakeCompetitionApi;
+let auth: FakeAuthService;
 let store: CompetitionStore;
 
 beforeEach(() => {
   localStorage.clear();
   api = new FakeCompetitionApi();
+  auth = new FakeAuthService();
   TestBed.configureTestingModule({
-    providers: [{ provide: CompetitionApiService, useValue: api }],
+    providers: [
+      provideRouter([]),
+      { provide: CompetitionApiService, useValue: api },
+      { provide: AuthService, useValue: auth },
+    ],
   });
   store = TestBed.inject(CompetitionStore);
 });
 
 describe('CompetitionStore', () => {
+  it('sends an anonymous visitor to the login page instead of tracking', () => {
+    auth.signedOut();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    store.load();
+    store.toggleTracking('car');
+    store.setTracking('coffee', 'ignored');
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/' } });
+    expect(api.trackingCalls).toHaveLength(0);
+    expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('neutral');
+    expect(store.competitions().find((item) => item.id === 'coffee')?.trackingState).toBe('entered');
+  });
+
+  it('never sends a userId with list or tracking requests', () => {
+    store.load();
+    store.setTracking('car', 'entered');
+    expect(api.listCalls[0]).not.toHaveProperty('userId');
+    expect(api.trackingCalls[0]).not.toHaveProperty('userId');
+  });
+
+  it('waits for auth before the first load and loads only once', async () => {
+    auth.ready.set(false);
+    let release!: () => void;
+    auth.whenReady = () => new Promise<void>((resolve) => (release = resolve));
+    store.load();
+    expect(api.listCalls).toHaveLength(0);
+    auth.ready.set(true);
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    TestBed.tick();
+    expect(api.listCalls).toHaveLength(1);
+  });
+
+  it('reloads the list when the signed-in user changes', () => {
+    store.load();
+    TestBed.tick();
+    auth.signedOut();
+    TestBed.tick();
+    expect(api.listCalls).toHaveLength(2);
+  });
+
   it('loads the catalogue and exposes tracking counts', () => {
     expect(store.hasCompetitions()).toBe(false);
 
@@ -93,7 +144,6 @@ describe('CompetitionStore', () => {
     store.toggleTracking('car');
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('entered');
     expect(api.trackingCalls[0]).toEqual({
-      userId: '00000000-0000-4000-8000-000000000001',
       competitionId: 'car',
       state: 'entered',
     });

@@ -1,3 +1,4 @@
+// Spec for libs/theme. Lives here because the libs have no test target; the backoffice copy was removed.
 import { TestBed } from '@angular/core/testing';
 import { THEME_STORAGE_KEY, ThemeService } from '@comp-pulse/theme';
 

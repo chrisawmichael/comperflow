@@ -5,7 +5,7 @@
 - Backoffice: `ReviewStore` and `PublishedStore` are now `signalStore`s (`withEntities` for the lists). New `StatsStore` holds dashboard stats; `PublishedStore` no longer injects `ReviewStore` and calls `StatsStore.refresh()` after a delete.
 - Public: `CompetitionStore` is a `signalStore`; `fetch` is an `rxMethod` with `switchMap`, so a newer request cancels the older one. The two effects moved to `withHooks({ onInit })`.
 - `libs/auth`: `AuthSessionStore` is a `signalStore` holding accessToken, userId, profile, ready, unavailable and recovery. `AuthService` keeps its public surface and delegates.
-- Theme spec kept as a single copy under `libs/theme`, run by the public app.
+- Theme spec kept as a single copy at `apps/comp-pulse-public/src/specs/theme.spec.ts` (the backoffice copy was deleted).
 - Docs: `README.md` (state-management note, structure, libs list) and `docs/project-context.md` (layout, rule 2: `signalStore` is the standard for shared state).
 - No bare `.subscribe(` in store code or libs (`grep` shows none outside specs).
 
@@ -17,7 +17,7 @@
 5. `CompetitionStore.fetch` is an `rxMethod` with `switchMap`, not `withResource`; `load()` stays imperative.
 6. `catchError` sits inside the inner observable so an rxMethod survives a failure. No `@ngrx/operators`.
 7. Shared draft/messages logic lives in `libs/store-features`, with no imports from apps.
-8. Lib specs run under the public app's `test` target (Angular libs have no test target).
+8. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` and run under the public app's `test` target. Angular libs have no test target and lib spec globs were not picked up, so this is a fallback.
 
 ## Final results (FEAT-003)
 - `npm test`: public 112 passed (12 files), backoffice 39 passed (5 files). Baseline was 91 and 42; lib specs now run under public, and the new specs add to the total.

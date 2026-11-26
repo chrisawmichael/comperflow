@@ -133,6 +133,7 @@ Endpoints, request/response shapes, error codes and the model-role table are doc
 All frontend functionality must be accompanied by robust automated tests using the proprietary **`@mechris3/glassbox`** framework, strictly divided by testing scope:
 
 - **Unit & Component Specs (`src/specs/`):** Isolated tests focusing heavily on local business logic, component initialization state stability, and data-transformation algorithms (e.g., verifying multi-state tracking signals compute correctly).
+- **Lib specs:** specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` and run under the public app test target, because lib spec globs were not picked up.
 - **End-to-End Automated Tests (`e2e/`):** High-level functional tests that replicate true user event paths and core system workflows (e.g., swapping layout visibility switches from Table to Tile view, or simulating the full backoffice pipeline submission flow).
 
 ---

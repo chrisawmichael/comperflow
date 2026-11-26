@@ -712,7 +712,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run dev` | Start the API, public app and backoffice together, after warning about a missing Supabase or LM Studio |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comp-pulse-extension/dist` |
-| `npm test` | Angular unit tests for both apps |
+| `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` because libs have no test target and lib spec globs were not picked up |
 | `npm run test:core` | `node --test` specs for `libs/ingest-core` and `workers` |
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |

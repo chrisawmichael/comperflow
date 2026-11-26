@@ -1,4 +1,5 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, concatMap, forkJoin, from, map, of, toArray } from 'rxjs';
 import type {
   Competition,
@@ -23,6 +24,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class ReviewStore {
   private readonly api = inject(BackofficeApiService);
+  private readonly destroyRef = inject(DestroyRef);
   /** After a review action, the listing to open next once the queue reloads. */
   private advanceTo: string | null = null;
 
@@ -31,13 +33,18 @@ export class ReviewStore {
   readonly search = signal('');
   readonly selectedId = signal<string | null>(null);
   readonly draft = signal<ReviewDraft | null>(null);
-  readonly channels = signal<readonly CompetitionChannel[]>([]);
+  /** Detail for the selected listing. Loads when selectedId changes and is idle when nothing is selected. */
+  private readonly detail = rxResource({
+    params: () => this.selectedId() ?? undefined,
+    stream: ({ params }) => this.api.competitionDetail(params).pipe(catchError(() => of(null))),
+  });
+  readonly channels = computed<readonly CompetitionChannel[]>(() => this.detail.value()?.channels ?? []);
   /** Forum threads the selected listing was captured from. */
-  readonly forums = signal<readonly CompetitionForum[]>([]);
+  readonly forums = computed<readonly CompetitionForum[]>(() => this.detail.value()?.forums ?? []);
   readonly stats = signal<DashboardStats | null>(null);
 
   readonly loading = signal(false);
-  readonly loadingChannels = signal(false);
+  readonly loadingChannels = computed(() => this.detail.isLoading());
   readonly saving = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
@@ -76,10 +83,11 @@ export class ReviewStore {
     this.loading.set(true);
     this.error.set(null);
 
+    // subscribe kept: the queue is local state that actions rewrite and the result drives selection; cleaned up with takeUntilDestroyed.
     forkJoin({
       queue: this.api.reviewQueue({ status: this.queueFilter(), limit: 100 }),
       stats: this.api.stats(),
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: ({ queue, stats }) => {
         this.queue.set(queue.items);
         this.stats.set(stats);
@@ -92,8 +100,6 @@ export class ReviewStore {
         if (!current || !queue.items.some((item) => item.id === current)) {
           this.selectedId.set(null);
           this.draft.set(null);
-          this.channels.set([]);
-    this.forums.set([]);
           const next = queue.items.find((item) => item.id === advanceTo) ?? queue.items[0];
           if (next) {
             this.select(next.id);
@@ -120,8 +126,6 @@ export class ReviewStore {
     this.search.set('');
     this.selectedId.set(null);
     this.draft.set(null);
-    this.channels.set([]);
-    this.forums.set([]);
     this.load();
   }
 
@@ -137,21 +141,7 @@ export class ReviewStore {
 
     this.selectedId.set(competitionId);
     this.draft.set(draftFromCompetition(competition));
-    this.channels.set([]);
-    this.forums.set([]);
     this.error.set(null);
-    this.loadingChannels.set(true);
-
-    this.api.competitionDetail(competitionId).subscribe({
-      next: (detail) => {
-        this.channels.set(detail.channels);
-        this.forums.set(detail.forums ?? []);
-        this.loadingChannels.set(false);
-      },
-      error: () => {
-        this.loadingChannels.set(false);
-      },
-    });
   }
 
   updateDraft<K extends keyof ReviewDraft>(field: K, value: ReviewDraft[K]): void {
@@ -204,8 +194,10 @@ export class ReviewStore {
     this.error.set(null);
     this.notice.set(null);
     const advanceTo = this.neighbourOf(competition.id);
+    // subscribe kept: a command, not a data read; cleaned up with takeUntilDestroyed.
     this.api
       .review({ competitionId: competition.id, action, overrides: overridesFromDraft(draft) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
           this.saving.set(false);
@@ -213,8 +205,6 @@ export class ReviewStore {
           this.advanceTo = advanceTo;
           this.selectedId.set(null);
           this.draft.set(null);
-          this.channels.set([]);
-    this.forums.set([]);
           this.load();
         },
         error: (error: unknown) => {
@@ -226,7 +216,8 @@ export class ReviewStore {
 
   /** Re-reads the header counts; used by other screens after they change listings. */
   refreshStats(): void {
-    this.api.stats().subscribe({ next: (stats) => this.stats.set(stats) });
+    // subscribe kept: fire-and-forget count refresh; cleaned up with takeUntilDestroyed.
+    this.api.stats().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (stats) => this.stats.set(stats) });
   }
 
   toggleChecked(competitionId: string): void {
@@ -274,6 +265,7 @@ export class ReviewStore {
     this.bulkRunning.set(true);
     this.error.set(null);
     this.notice.set(null);
+    // subscribe kept: one bulk command whose combined result builds the notice; cleaned up with takeUntilDestroyed.
     from(runnable)
       .pipe(
         concatMap((item) =>
@@ -284,6 +276,7 @@ export class ReviewStore {
         ),
         toArray(),
       )
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((results) => {
         const done = results.filter((result) => result.ok).length;
         const failures = results.filter((result) => !result.ok);
@@ -300,8 +293,6 @@ export class ReviewStore {
         this.checkedIds.set(new Set());
         this.selectedId.set(null);
         this.draft.set(null);
-        this.channels.set([]);
-    this.forums.set([]);
         this.load();
       });
   }
@@ -323,8 +314,10 @@ export class ReviewStore {
     this.saving.set(true);
     this.error.set(null);
     this.notice.set(null);
+    // subscribe kept: a command, not a data read; cleaned up with takeUntilDestroyed.
     this.api
       .review({ competitionId: competition.id, action: 'save', overrides: overridesFromDraft(draft) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ competition: saved }) => {
           this.saving.set(false);

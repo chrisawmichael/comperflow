@@ -1,4 +1,5 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Competition } from '@comp-pulse/shared-models';
 import { BackofficeApiService } from '../services/backoffice-api.service';
 import { filterQueue } from '../signals/queue-view';
@@ -15,6 +16,7 @@ import { ReviewStore } from './review-store';
 @Injectable({ providedIn: 'root' })
 export class PublishedStore {
   private readonly api = inject(BackofficeApiService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly review = inject(ReviewStore);
 
   readonly items = signal<readonly Competition[]>([]);
@@ -43,8 +45,9 @@ export class PublishedStore {
       return;
     }
     this.loading.set(true);
+    // subscribe kept: the list is local state that saves and deletes rewrite; cleaned up with takeUntilDestroyed.
     this.error.set(null);
-    this.api.reviewQueue({ status: 'live', limit: 200 }).subscribe({
+    this.api.reviewQueue({ status: 'live', limit: 200 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (response) => {
         this.items.set(response.items);
         this.total.set(response.total);
@@ -106,8 +109,10 @@ export class PublishedStore {
     this.saving.set(true);
     this.error.set(null);
     this.notice.set(null);
+    // subscribe kept: a command, not a data read; cleaned up with takeUntilDestroyed.
     this.api
       .review({ competitionId: competition.id, action: 'save', overrides: overridesFromDraft(draft) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ competition: saved }) => {
           this.saving.set(false);
@@ -140,8 +145,9 @@ export class PublishedStore {
     }
     this.deleting.set(true);
     this.error.set(null);
+    // subscribe kept: a command, not a data read; cleaned up with takeUntilDestroyed.
     this.notice.set(null);
-    this.api.deleteCompetition({ competitionId: competition.id }).subscribe({
+    this.api.deleteCompetition({ competitionId: competition.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (response) => {
         this.deleting.set(false);
         this.items.update((list) => list.filter((item) => item.id !== response.id));

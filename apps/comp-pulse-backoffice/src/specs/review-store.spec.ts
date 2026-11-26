@@ -14,8 +14,15 @@ beforeEach(() => {
   store = TestBed.inject(ReviewStore);
 });
 
+/** Lets the detail resource run its effect and resolve. */
+async function settle(): Promise<void> {
+  TestBed.tick();
+  await Promise.resolve();
+  await Promise.resolve();
+  TestBed.tick();
+}
 describe('ReviewStore', () => {
-  it('loads the queue and stats, then selects the first listing', () => {
+  it('loads the queue and stats, then selects the first listing', async () => {
     store.load();
 
     expect(store.queue().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
@@ -23,6 +30,9 @@ describe('ReviewStore', () => {
     expect(store.stats()?.forumSources).toBe(4);
     expect(store.selectedId()).toBe('pending-1');
     expect(store.draft()?.title).toContain('John Lewis');
+    expect(store.loadingChannels()).toBe(true);
+    await settle();
+    expect(store.loadingChannels()).toBe(false);
     expect(api.detailCalls).toEqual(['pending-1']);
     expect(store.channels()).toHaveLength(1);
     expect(store.actions()).toEqual(['approve', 'reject']);
@@ -141,7 +151,7 @@ describe('ReviewStore', () => {
     expect(store.checkedIds().size).toBe(0);
   });
 
-  it('loads the forum threads a listing was captured from', () => {
+  it('loads the forum threads a listing was captured from', async () => {
     api.forums = [
       {
         id: 'cf-1',
@@ -154,8 +164,10 @@ describe('ReviewStore', () => {
       },
     ];
     store.load();
+    await settle();
     expect(store.forums().map((forum) => forum.forumName)).toEqual(['MoneySavingExpert']);
     store.select('pending-2');
+    await settle();
     expect(store.forums()).toHaveLength(1);
   });
 

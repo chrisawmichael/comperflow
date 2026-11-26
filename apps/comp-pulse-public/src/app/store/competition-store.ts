@@ -1,4 +1,5 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { AuthService } from '@comp-pulse/auth';
 import type { Subscription } from 'rxjs';
@@ -51,6 +52,7 @@ export class CompetitionStore {
   private readonly api = inject(CompetitionApiService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly catalogue = signal<readonly Competition[]>([]);
   private request: Subscription | null = null;
@@ -172,12 +174,15 @@ export class CompetitionStore {
     this.loadedFor = this.auth.userId();
     this.loading.set(true);
     this.error.set(null);
+    // subscribe kept: load() is called imperatively (refresh, sort, sign-in change) and a newer
+    // request must cancel the one in flight, which `request` does; cleaned up with takeUntilDestroyed.
     this.request = this.api
       .listCompetitions({
         sort: this.sort(),
         sortDirection: this.sortDirection(),
         limit: MAX_LIST_LIMIT,
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
           this.catalogue.set(response.items);
@@ -279,14 +284,18 @@ export class CompetitionStore {
     const previous: TrackingState = current.trackingState;
     this.catalogue.update((items) => withTrackingState(items, competitionId, next));
 
-    this.api.setTracking({ competitionId, state: next }).subscribe({
-      next: (response) => {
-        this.catalogue.update((items) => withTrackingState(items, response.competitionId, response.state));
-      },
-      error: () => {
-        this.catalogue.update((items) => withTrackingState(items, competitionId, previous));
-        this.error.set('That tracking change could not be saved. Your previous state has been restored.');
-      },
-    });
+    // subscribe kept: optimistic command with a revert on error, not a data read; cleaned up with takeUntilDestroyed.
+    this.api
+      .setTracking({ competitionId, state: next })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.catalogue.update((items) => withTrackingState(items, response.competitionId, response.state));
+        },
+        error: () => {
+          this.catalogue.update((items) => withTrackingState(items, competitionId, previous));
+          this.error.set('That tracking change could not be saved. Your previous state has been restored.');
+        },
+      });
   }
 }

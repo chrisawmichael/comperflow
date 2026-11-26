@@ -1,8 +1,12 @@
 import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import type { Observable } from 'rxjs';
 import { AUTH_PROVIDERS, type AuthProviderId } from './auth-client';
 import { AUTH_PAGE_STYLES } from './auth-page-styles';
-import { AuthService, MIN_PASSWORD_LENGTH, safeReturnUrl, type AuthOutcome } from './auth.service';
+import { AuthFormStore } from './auth-form-store';
+import { MIN_PASSWORD_LENGTH, type AuthOutcome } from './auth-outcome';
+import { AuthStore } from './auth-store';
+import { rememberReturnUrl, safeReturnUrl, takeReturnUrl } from './return-url';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -10,15 +14,22 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 @Component({
   selector: 'cp-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [AuthFormStore],
   template: `
     <section class="card" aria-labelledby="login-title">
-      @if (checkEmail()) {
+      @if (form.checkEmail(); as checkEmailText) {
         <h1 id="login-title">Check your email</h1>
-        <p class="notice" data-testid="check-email">{{ checkEmailText() }}</p>
-        <button type="button" class="link" data-testid="resend-confirmation" [disabled]="busy()" (click)="resend()">
+        <p class="notice" data-testid="check-email">{{ checkEmailText }}</p>
+        <button
+          type="button"
+          class="link"
+          data-testid="resend-confirmation"
+          [disabled]="form.busy()"
+          (click)="resend()"
+        >
           Send it again
         </button>
-        <button type="button" class="link" data-testid="back-to-login" (click)="checkEmail.set(false)">Back</button>
+        <button type="button" class="link" data-testid="back-to-login" (click)="form.dismissCheckEmail()">Back</button>
       } @else {
         <h1 id="login-title">{{ mode() === 'sign-in' ? 'Sign in' : 'Create your account' }}</h1>
         @if (auth.unavailable()) {
@@ -31,7 +42,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             type="button"
             class="secondary"
             [attr.data-testid]="'provider-' + provider.id"
-            [disabled]="busy()"
+            [disabled]="form.busy()"
             (click)="useProvider(provider.id)"
           >
             {{ provider.label }}
@@ -59,20 +70,32 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
               (input)="password.set(value($event))"
             />
           </label>
-          @if (error()) {
-            <p class="error" role="alert" data-testid="error">{{ error() }}</p>
+          @if (form.error(); as message) {
+            <p class="error" role="alert" data-testid="error">{{ message }}</p>
           }
-          <button type="submit" class="primary" data-testid="submit" [disabled]="busy()">
+          <button type="submit" class="primary" data-testid="submit" [disabled]="form.busy()">
             {{ mode() === 'sign-in' ? 'Sign in' : 'Create account' }}
           </button>
         </form>
-        @if (canResend()) {
-          <button type="button" class="link" data-testid="resend-confirmation" [disabled]="busy()" (click)="resend()">
+        @if (form.canResend()) {
+          <button
+            type="button"
+            class="link"
+            data-testid="resend-confirmation"
+            [disabled]="form.busy()"
+            (click)="resend()"
+          >
             Send the confirmation email again
           </button>
         }
         @if (mode() === 'sign-in') {
-          <button type="button" class="link" data-testid="forgot-password" [disabled]="busy()" (click)="forgotPassword()">
+          <button
+            type="button"
+            class="link"
+            data-testid="forgot-password"
+            [disabled]="form.busy()"
+            (click)="forgotPassword()"
+          >
             Forgot your password?
           </button>
         }
@@ -85,25 +108,21 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   styles: AUTH_PAGE_STYLES,
 })
 export class LoginPage {
-  protected readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthStore);
+  protected readonly form = inject(AuthFormStore);
   private readonly router = inject(Router);
   private readonly returnUrl = safeReturnUrl(inject(ActivatedRoute).snapshot.queryParamMap.get('returnUrl'));
   protected readonly providers = AUTH_PROVIDERS;
   protected readonly mode = signal<'sign-in' | 'sign-up'>('sign-in');
   protected readonly email = signal('');
   protected readonly password = signal('');
-  protected readonly error = signal<string | null>(null);
-  protected readonly busy = signal(false);
-  protected readonly canResend = signal(false);
-  protected readonly checkEmail = signal(false);
-  protected readonly checkEmailText = signal('');
 
   constructor() {
     // Kept in sessionStorage so it survives the OAuth redirect to the provider and back.
-    this.auth.rememberReturnUrl(this.returnUrl);
+    rememberReturnUrl(this.returnUrl);
     effect(() => {
-      if (this.auth.ready() && this.auth.isAuthenticated() && !this.auth.recovery()) {
-        void this.router.navigateByUrl(this.auth.takeReturnUrl());
+      if (this.auth.settled() && this.auth.isAuthenticated() && !this.auth.recovery()) {
+        void this.router.navigateByUrl(takeReturnUrl());
       }
     });
   }
@@ -114,81 +133,59 @@ export class LoginPage {
 
   protected toggleMode(): void {
     this.mode.update((mode) => (mode === 'sign-in' ? 'sign-up' : 'sign-in'));
-    this.error.set(null);
-    this.canResend.set(false);
+    this.form.reset();
   }
 
-  private validEmail(): string | null {
-    const email = this.email().trim();
-    if (!EMAIL_PATTERN.test(email)) {
-      this.error.set('Enter a valid email address.');
-      return null;
-    }
-    return email;
+  private emailProblem(email: string): string | null {
+    return EMAIL_PATTERN.test(email) ? null : 'Enter a valid email address.';
   }
 
-  protected async submit(event: Event): Promise<void> {
-    event.preventDefault();
-    this.error.set(null);
-    this.canResend.set(false);
-    const email = this.validEmail();
-    if (!email) {
-      return;
+  private validate(email: string, password: string, signingUp: boolean): string | null {
+    const emailProblem = this.emailProblem(email);
+    if (emailProblem) {
+      return emailProblem;
     }
-    const password = this.password();
-    const signingUp = this.mode() === 'sign-up';
     // Only new passwords must meet the minimum, so an older, shorter password can still sign in.
     if (signingUp && password.length < MIN_PASSWORD_LENGTH) {
-      this.error.set(`Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`);
+      return `Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`;
+    }
+    return password ? null : 'Enter your password.';
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    const email = this.email().trim();
+    const password = this.password();
+    const signingUp = this.mode() === 'sign-up';
+    const problem = this.validate(email, password, signingUp);
+    if (problem) {
+      this.form.reject(problem);
       return;
     }
-    if (!password) {
-      this.error.set('Enter your password.');
-      return;
-    }
-    await this.run(
-      () => (signingUp ? this.auth.signUp(email, password) : this.auth.signIn(email, password)),
-      'We sent a link to confirm your email address. Open it to finish creating your account.',
-    );
+    this.form.run({
+      outcome: signingUp ? this.auth.signUp(email, password) : this.auth.signIn(email, password),
+    });
   }
 
-  protected useProvider(id: AuthProviderId): Promise<void> {
-    this.error.set(null);
-    return this.run(() => this.auth.signInWithProvider(id), '');
+  protected useProvider(id: AuthProviderId): void {
+    this.form.run({ outcome: this.auth.signInWithProvider(id) });
   }
 
-  protected resend(): Promise<void> {
-    this.error.set(null);
-    const email = this.validEmail();
-    return email
-      ? this.run(() => this.auth.resendConfirmation(email), 'We sent the confirmation link again.')
-      : Promise.resolve();
+  protected resend(): void {
+    this.sendEmail((email) => this.auth.resendConfirmation(email));
   }
 
-  protected forgotPassword(): Promise<void> {
-    this.error.set(null);
-    const email = this.validEmail();
-    return email
-      ? this.run(
-          () => this.auth.requestPasswordReset(email),
-          'If that address has an account, we sent a link to choose a new password.',
-        )
-      : Promise.resolve();
+  protected forgotPassword(): void {
+    this.sendEmail((email) => this.auth.requestPasswordReset(email));
   }
 
-  private async run(action: () => Promise<AuthOutcome>, checkEmailText: string): Promise<void> {
-    this.busy.set(true);
-    try {
-      const outcome = await action();
-      if (!outcome.ok) {
-        this.error.set(outcome.message ?? 'Something went wrong. Try again.');
-        this.canResend.set(outcome.canResend === true);
-      } else if (outcome.checkEmail) {
-        this.checkEmailText.set(checkEmailText);
-        this.checkEmail.set(true);
-      }
-    } finally {
-      this.busy.set(false);
+  private sendEmail(action: (email: string) => Observable<AuthOutcome>): void {
+    const email = this.email().trim();
+    const problem = this.emailProblem(email);
+    if (problem) {
+      this.form.reject(problem);
+    } else {
+      this.form.run({ outcome: action(email) });
     }
   }
 }

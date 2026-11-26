@@ -3,13 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { Meta, Title } from '@angular/platform-browser';
 import { vi } from 'vitest';
 import { provideRouter } from '@angular/router';
-import { AuthService } from '@comp-pulse/auth';
+import { AuthStore } from '@comp-pulse/auth';
 import { DirectoryPage } from '../app/pages/directory-page';
 import { isTypingTarget, tableKeyAction } from '../app/keyboard/table-keys';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { DEFAULT_META, directoryMeta } from '../app/services/page-meta.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeAuthService, FakeCompetitionApi } from './fixtures';
+import { FakeAuthStore, FakeCompetitionApi } from './fixtures';
 
 function key(key: string, init: KeyboardEventInit = {}, target?: HTMLElement): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
@@ -54,7 +54,7 @@ describe('Table keyboard navigation', () => {
       imports: [DirectoryPage],
       providers: [
         provideRouter([]),
-        { provide: AuthService, useValue: new FakeAuthService() },
+        { provide: AuthStore, useValue: new FakeAuthStore() },
         { provide: CompetitionApiService, useValue: api },
       ],
     }).compileComponents();
@@ -113,7 +113,7 @@ describe('Page meta', () => {
       imports: [DirectoryPage],
       providers: [
         provideRouter([]),
-        { provide: AuthService, useValue: new FakeAuthService() },
+        { provide: AuthStore, useValue: new FakeAuthStore() },
         { provide: CompetitionApiService, useValue: new FakeCompetitionApi() },
       ],
     }).compileComponents();

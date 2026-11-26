@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { AuthService } from './auth.service';
+import { AuthStore } from './auth-store';
 
 /** Shows the signed-in email with a sign-out button, or a sign-in link for anonymous visitors. */
 @Component({
@@ -8,7 +8,7 @@ import { AuthService } from './auth.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
-    @if (auth.ready()) {
+    @if (auth.settled()) {
       @if (auth.isAuthenticated()) {
         <span class="account">
           <span class="email" data-testid="account-email">{{ auth.email() }}</span>
@@ -52,18 +52,18 @@ import { AuthService } from './auth.service';
   `,
 })
 export class AccountMenu {
-  protected readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthStore);
   private readonly router = inject(Router);
   /** Where to go after signing out. Stays on the current page when unset. */
   readonly signOutTo = input<string | null>(null);
   /** Adds an Account link to this route when set. */
   readonly accountLink = input<string | null>(null);
 
-  protected async signOut(): Promise<void> {
-    await this.auth.signOut();
+  protected signOut(): void {
+    this.auth.signOut();
     const target = this.signOutTo();
     if (target) {
-      await this.router.navigateByUrl(target);
+      void this.router.navigateByUrl(target);
     }
   }
 }

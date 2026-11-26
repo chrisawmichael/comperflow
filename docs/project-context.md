@@ -53,8 +53,8 @@ comp-pulse/
 │
 ├── libs/                        # Shared Workspace Modules
 │   ├── shared-models/           # Single source of truth TypeScript types
-│   ├── auth/                    # Sign-in client, session store, interceptor, guards, login pages
-│   ├── store-features/          # Shared signalStore features (withMessages, withDraftEditing, apiErrorMessage)
+│   ├── auth/                    # Sign-in client, AuthStore, interceptor, guards, login pages
+│   ├── store-features/          # Shared signalStore features (withMessages, withDraftEditing, withRequestState, apiErrorMessage)
 │   ├── ingest-core/             # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                   # ThemeService + toggle shared by both apps
 │
@@ -105,7 +105,7 @@ comp-pulse/
 To keep data pristine, the automated ingestion script inserts raw AI extractions into a staging status (`PENDING`). The developer manually validates, adjusts, and updates records inside the `comp-pulse-backoffice` client application before altering statuses to `LIVE` for public visibility.
 
 ### Authentication & Authorisation
-- **Sign-in:** Supabase Auth (GoTrue) handles email and password (hashed by GoTrue, email confirmation required) and Google. Both Angular apps use `libs/auth`, which gets its configuration from `GET /api/config` and sends the session token as `Authorization: Bearer` on every `/api/` call.
+- **Sign-in:** Supabase Auth (GoTrue) handles email and password (hashed by GoTrue, email confirmation required) and Google. Both Angular apps use `libs/auth`, which gets its configuration from `GET /api/config` and sends the session token as `Authorization: Bearer` on every `/api/` call. Session state, the profile and the sign-in actions live in one NgRx Signals `AuthStore`.
 - **Profiles:** a database trigger creates the `users` row for each `auth.users` row; `users.id` is a foreign key to `auth.users`. Row-level security covers `users`, tracking and comments, and the `api_*` functions are not executable by `anon` or `authenticated`.
 - **Identity:** the workers API verifies the JWT against the GoTrue JWKS and takes `userId` from the token. Clients never send it.
 - **Account data:** signed-in users can download their data (`GET /api/me/export`) and delete their account (`POST /api/me/delete`, email typed to confirm). Deletion removes the `auth.users` row through the API's database connection (no service-role key), cascading to profile, tracking and comments, including other users' replies under them. Admins in `ADMIN_EMAILS` cannot delete themselves. Both routes are rate limited per user.

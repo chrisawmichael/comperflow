@@ -1,19 +1,17 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { AuthService } from '@comp-pulse/auth';
+import { AuthStore } from '@comp-pulse/auth';
 import type { MeResponse } from '@comp-pulse/shared-models';
 import { routes } from '../app/app.routes';
 
-/** Minimal stand-in for AuthService: just what the guard reads. */
+/** Minimal stand-in for AuthStore: just what the guard reads. */
 class FakeAuth {
   readonly userId = signal<string | null>(null);
   readonly profile = signal<MeResponse | null>(null);
   readonly isAuthenticated = computed(() => this.userId() !== null);
   readonly isAdmin = computed(() => this.profile()?.isAdmin === true);
-  whenReady(): Promise<void> {
-    return Promise.resolve();
-  }
+  readonly settled = signal(true);
 }
 
 let auth: FakeAuth;
@@ -22,7 +20,7 @@ let router: Router;
 beforeEach(() => {
   auth = new FakeAuth();
   TestBed.configureTestingModule({
-    providers: [provideRouter(routes), { provide: AuthService, useValue: auth }],
+    providers: [provideRouter(routes), { provide: AuthStore, useValue: auth }],
   });
   router = TestBed.inject(Router);
 });

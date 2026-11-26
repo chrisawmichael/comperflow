@@ -1,17 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AUTH_PAGE_STYLES } from './auth-page-styles';
-import { AuthService } from './auth.service';
-import { downloadJson } from './download';
+import { AccountStore } from './account-store';
+import { AuthStore } from './auth-store';
 
 /** Lets a signed-in user download their data or delete their account. */
 @Component({
   selector: 'cp-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
+  providers: [AccountStore],
   template: `
     <section class="card" data-testid="account-page">
-      @if (deleted()) {
+      @if (store.deleted()) {
         <h1>Account deleted</h1>
         <p data-testid="account-deleted">Your account and its data have been deleted.</p>
         <a class="link" routerLink="/">Back to the directory</a>
@@ -21,11 +22,11 @@ import { downloadJson } from './download';
 
         <h2>Your data</h2>
         <p>Download a JSON file with your profile, sign-in details, tracking choices and comments.</p>
-        <button type="button" class="secondary" data-testid="export-data" [disabled]="busy()" (click)="exportData()">
+        <button type="button" class="secondary" data-testid="export-data" [disabled]="store.busy()" (click)="store.exportData()">
           Download my data
         </button>
-        @if (exportError()) {
-          <p class="error" role="alert" data-testid="export-error">{{ exportError() }}</p>
+        @if (store.exportError(); as message) {
+          <p class="error" role="alert" data-testid="export-error">{{ message }}</p>
         }
 
         <h2>Delete account</h2>
@@ -42,18 +43,19 @@ import { downloadJson } from './download';
         <label>
           Type your email address to confirm
           <input
+            #confirm
             type="email"
             autocomplete="off"
             data-testid="delete-confirm-email"
             [value]="typedEmail()"
-            (input)="typedEmail.set($any($event.target).value)"
+            (input)="typedEmail.set(confirm.value)"
           />
         </label>
         <button type="button" class="primary" data-testid="delete-account" [disabled]="!canDelete()" (click)="deleteAccount()">
           Delete my account
         </button>
-        @if (deleteError()) {
-          <p class="error" role="alert" data-testid="delete-error">{{ deleteError() }}</p>
+        @if (store.deleteError(); as message) {
+          <p class="error" role="alert" data-testid="delete-error">{{ message }}</p>
         }
       }
     </section>
@@ -61,46 +63,22 @@ import { downloadJson } from './download';
   styles: AUTH_PAGE_STYLES,
 })
 export class AccountPage {
-  protected readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthStore);
+  protected readonly store = inject(AccountStore);
   protected readonly typedEmail = signal('');
-  protected readonly busy = signal(false);
-  protected readonly deleted = signal(false);
-  protected readonly exportError = signal<string | null>(null);
-  protected readonly deleteError = signal<string | null>(null);
   protected readonly canDelete = computed(() => {
     const email = this.auth.email();
     return (
-      !this.busy() &&
+      !this.store.busy() &&
       !this.auth.isAdmin() &&
       email !== null &&
       this.typedEmail().trim().toLowerCase() === email.trim().toLowerCase()
     );
   });
 
-  protected async exportData(): Promise<void> {
-    this.busy.set(true);
-    this.exportError.set(null);
-    const result = await this.auth.exportData();
-    this.busy.set(false);
-    if (result.ok) {
-      downloadJson(result.filename, result.data);
-    } else {
-      this.exportError.set(result.message);
-    }
-  }
-
-  protected async deleteAccount(): Promise<void> {
-    if (!this.canDelete()) {
-      return;
-    }
-    this.busy.set(true);
-    this.deleteError.set(null);
-    const result = await this.auth.deleteAccount(this.typedEmail().trim());
-    this.busy.set(false);
-    if (result.ok) {
-      this.deleted.set(true);
-    } else {
-      this.deleteError.set(result.message ?? 'Could not delete your account.');
+  protected deleteAccount(): void {
+    if (this.canDelete()) {
+      this.store.deleteAccount(this.typedEmail().trim());
     }
   }
 }

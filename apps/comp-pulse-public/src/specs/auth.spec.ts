@@ -4,160 +4,45 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, UrlTree, provideRouter, type ActivatedRouteSnapshot, type RouterStateSnapshot } from '@angular/router';
-import {
-  AUTH_CLIENT,
-  AUTH_PROVIDERS,
-  AuthService,
-  AuthSessionStore,
-  adminGuard,
-  authGuard,
-  authInterceptor,
-  safeReturnUrl,
-} from '@comp-pulse/auth';
+import { AUTH_CLIENT, AUTH_PROVIDERS, AuthStore, adminGuard, authGuard, authInterceptor } from '@comp-pulse/auth';
 import { LoginPage } from '../../../../libs/auth/login-page';
-import { FakeAuthClient, FakeAuthService } from './fixtures';
+import { Observable, firstValueFrom, of } from 'rxjs';
+import { FakeAuthClient, FakeAuthStore } from './fixtures';
 
 const CONFIG = { supabaseUrl: 'http://127.0.0.1:54321', supabaseAnonKey: 'anon-key' };
 const SESSION = { accessToken: 'token-1', userId: 'user-1' };
 
-describe('AuthService', () => {
+describe('authInterceptor', () => {
+  let http: HttpClient;
+  let controller: HttpTestingController;
   let client: FakeAuthClient;
-  let http: HttpTestingController;
-  let service: AuthService;
 
   beforeEach(() => {
     client = new FakeAuthClient();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
+        provideRouter([]),
         { provide: AUTH_CLIENT, useValue: async () => client },
       ],
-    });
-    http = TestBed.inject(HttpTestingController);
-    service = TestBed.inject(AuthService);
-  });
-
-  async function start(): Promise<void> {
-    const started = service.init();
-    http.expectOne('/api/config').flush(CONFIG);
-    await started;
-  }
-
-  async function answerProfile(isAdmin: boolean): Promise<void> {
-    await vi.waitFor(() =>
-      http.expectOne('/api/me').flush({ id: 'user-1', email: 'user@example.com', isAdmin }),
-    );
-  }
-
-  it('starts anonymous when there is no stored session', async () => {
-    await start();
-    expect(service.ready()).toBe(true);
-    expect(service.isAuthenticated()).toBe(false);
-    expect(service.isAdmin()).toBe(false);
-    expect(service.unavailable()).toBe(false);
-  });
-
-  it('restores a stored session and loads the profile with the bearer token', async () => {
-    client.session = SESSION;
-    const started = service.init();
-    http.expectOne('/api/config').flush(CONFIG);
-    await vi.waitFor(() => {
-      const request = http.expectOne('/api/me');
-      expect(request.request.headers.get('Authorization')).toBe('Bearer token-1');
-      request.flush({ id: 'user-1', email: 'user@example.com', isAdmin: true });
-    });
-    await started;
-    expect(service.isAuthenticated()).toBe(true);
-    expect(service.isAdmin()).toBe(true);
-    expect(service.email()).toBe('user@example.com');
-  });
-
-  it('signs in with a password and exposes the profile', async () => {
-    await start();
-    const result = service.signIn('user@example.com', 'password-1');
-    await answerProfile(false);
-    expect(await result).toEqual({ ok: true });
-    expect(client.calls).toEqual(['signIn:user@example.com']);
-    expect(service.userId()).toBe('user-1');
-    expect(service.isAdmin()).toBe(false);
-  });
-
-  it('maps a wrong password and an unconfirmed email to readable messages', async () => {
-    await start();
-    client.signInResult = { error: { message: 'Invalid login credentials', code: 'invalid_credentials' } };
-    expect(await service.signIn('a@b.co', 'password-1')).toEqual({ ok: false, message: 'Incorrect email or password.' });
-    client.signInResult = { error: { message: 'Email not confirmed', code: 'email_not_confirmed' } };
-    const unconfirmed = await service.signIn('a@b.co', 'password-1');
-    expect(unconfirmed.ok).toBe(false);
-    expect(unconfirmed.canResend).toBe(true);
-    expect(service.isAuthenticated()).toBe(false);
-  });
-
-  it('gives the same check-your-email result for new and already-registered addresses', async () => {
-    await start();
-    client.signUpResult = { error: null, hasSession: false };
-    expect(await service.signUp('new@example.com', 'password-1')).toEqual({ ok: true, checkEmail: true });
-    expect(await service.signUp('taken@example.com', 'password-1')).toEqual({ ok: true, checkEmail: true });
-    expect(service.isAuthenticated()).toBe(false);
-  });
-
-  it('clears the session and profile on sign-out', async () => {
-    client.session = SESSION;
-    const started = service.init();
-    http.expectOne('/api/config').flush(CONFIG);
-    await answerProfile(true);
-    await started;
-    await service.signOut();
-    expect(client.calls).toContain('signOut');
-    expect(service.isAuthenticated()).toBe(false);
-    expect(service.profile()).toBeNull();
-    expect(TestBed.inject(AuthSessionStore).accessToken()).toBeNull();
-  });
-
-  it('stays usable when /api/config fails, and whenReady still resolves', async () => {
-    const started = service.init();
-    http.expectOne('/api/config').flush('nope', { status: 503, statusText: 'Service Unavailable' });
-    await started;
-    await service.whenReady();
-    expect(service.ready()).toBe(true);
-    expect(service.unavailable()).toBe(true);
-    expect(service.isAuthenticated()).toBe(false);
-    expect((await service.signIn('a@b.co', 'password-1')).ok).toBe(false);
-  });
-
-  it('routes to the reset page when a recovery link is opened', async () => {
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-    await start();
-    client.emit('PASSWORD_RECOVERY', SESSION);
-    expect(navigate).toHaveBeenCalledWith('/auth/reset-password');
-    expect(service.recovery()).toBe(true);
-    await answerProfile(false);
-  });
-
-  it('only accepts same-site return URLs', () => {
-    expect(safeReturnUrl('/competitions?x=1')).toBe('/competitions?x=1');
-    expect(safeReturnUrl('https://evil.example')).toBe('/');
-    expect(safeReturnUrl('//evil.example')).toBe('/');
-    expect(safeReturnUrl(null)).toBe('/');
-  });
-});
-
-describe('authInterceptor', () => {
-  let http: HttpClient;
-  let controller: HttpTestingController;
-
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([authInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpClient);
     controller = TestBed.inject(HttpTestingController);
   });
 
-  it('adds the bearer token to /api/ requests only', () => {
-    TestBed.inject(AuthSessionStore).setSession('token-1', 'user-1');
+  async function startSignedIn(): Promise<void> {
+    client.session = SESSION;
+    const store = TestBed.inject(AuthStore);
+    store.start();
+    controller.expectOne('/api/config').flush(CONFIG);
+    await vi.waitFor(() =>
+      controller.expectOne('/api/me').flush({ id: 'user-1', email: 'user@example.com', isAdmin: false }),
+    );
+  }
+
+  it('adds the bearer token to /api/ requests only', async () => {
+    await startSignedIn();
     http.get('/api/me').subscribe();
     expect(controller.expectOne('/api/me').request.headers.get('Authorization')).toBe('Bearer token-1');
     http.get('https://other.example/api/me').subscribe();
@@ -173,12 +58,12 @@ describe('authInterceptor', () => {
 });
 
 describe('route guards', () => {
-  let auth: FakeAuthService;
+  let auth: FakeAuthStore;
 
   beforeEach(() => {
-    auth = new FakeAuthService();
+    auth = new FakeAuthStore();
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: AuthService, useValue: auth }],
+      providers: [provideRouter([]), { provide: AuthStore, useValue: auth }],
     });
   });
 
@@ -186,13 +71,34 @@ describe('route guards', () => {
   const state = { url: '/secret?tab=1' } as RouterStateSnapshot;
 
   async function run(guard: typeof authGuard): Promise<boolean | string> {
-    const result = await TestBed.runInInjectionContext(() => guard(route, state));
-    return result instanceof UrlTree ? TestBed.inject(Router).serializeUrl(result) : (result as boolean);
+    const pending = firstValueFrom(
+      TestBed.runInInjectionContext(() => guard(route, state)) as Observable<boolean | UrlTree>,
+    );
+    TestBed.tick();
+    const result = await pending;
+    return result instanceof UrlTree ? TestBed.inject(Router).serializeUrl(result) : result;
   }
 
   it('authGuard sends an anonymous visitor to login with a return URL', async () => {
     auth.signedOut();
     expect(await run(authGuard)).toBe('/login?returnUrl=%2Fsecret%3Ftab%3D1');
+  });
+
+  it('waits until the session and profile are settled before deciding', async () => {
+    auth.settled.set(false);
+    let decided = false;
+    const pending = firstValueFrom(
+      TestBed.runInInjectionContext(() => authGuard(route, state)) as Observable<boolean | UrlTree>,
+    ).then((result) => {
+      decided = true;
+      return result;
+    });
+    TestBed.tick();
+    await Promise.resolve();
+    expect(decided).toBe(false);
+    auth.settled.set(true);
+    TestBed.tick();
+    expect(await pending).toBe(true);
   });
 
   it('authGuard lets a signed-in user through', async () => {
@@ -221,15 +127,15 @@ describe('route guards', () => {
 });
 
 describe('LoginPage', () => {
-  let auth: FakeAuthService;
+  let auth: FakeAuthStore;
   let fixture: ComponentFixture<LoginPage>;
 
   beforeEach(async () => {
-    auth = new FakeAuthService();
+    auth = new FakeAuthStore();
     auth.signedOut();
     await TestBed.configureTestingModule({
       imports: [LoginPage],
-      providers: [provideRouter([]), { provide: AuthService, useValue: auth }],
+      providers: [provideRouter([]), { provide: AuthStore, useValue: auth }],
     }).compileComponents();
     fixture = TestBed.createComponent(LoginPage);
     fixture.detectChanges();
@@ -299,7 +205,9 @@ describe('LoginPage', () => {
   });
 
   it('shows the resend option when the email is not confirmed', async () => {
-    auth.signIn.mockResolvedValueOnce({ ok: false, message: 'Confirm your email address first.', canResend: true });
+    auth.signIn.mockReturnValueOnce(
+      of({ status: 'error' as const, message: 'Confirm your email address first.', canResend: true }),
+    );
     type('email', 'user@example.com');
     type('password', 'password-1');
     await submit();

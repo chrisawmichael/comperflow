@@ -2,27 +2,27 @@ import { vi } from 'vitest';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AuthService } from '@comp-pulse/auth';
+import { AuthStore } from '@comp-pulse/auth';
 import { DirectoryPage } from '../app/pages/directory-page';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeAuthService, FakeCompetitionApi } from './fixtures';
+import { FakeAuthStore, FakeCompetitionApi } from './fixtures';
 
 let api: FakeCompetitionApi;
-let auth: FakeAuthService;
+let auth: FakeAuthStore;
 let fixture: ComponentFixture<DirectoryPage>;
 
 beforeEach(async () => {
   localStorage.clear();
   api = new FakeCompetitionApi();
-  auth = new FakeAuthService();
+  auth = new FakeAuthStore();
 
   await TestBed.configureTestingModule({
     imports: [DirectoryPage],
     providers: [
       provideRouter([]),
       { provide: CompetitionApiService, useValue: api },
-      { provide: AuthService, useValue: auth },
+      { provide: AuthStore, useValue: auth },
     ],
   }).compileComponents();
 

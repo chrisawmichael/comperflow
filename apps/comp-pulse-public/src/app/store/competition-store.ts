@@ -1,6 +1,7 @@
 import { computed, effect, inject, untracked } from "@angular/core";
+import { toObservable } from "@angular/core/rxjs-interop";
 import { Router } from "@angular/router";
-import { AuthService } from "@comp-pulse/auth";
+import { AuthStore } from "@comp-pulse/auth";
 import {
   patchState,
   signalStore,
@@ -10,7 +11,7 @@ import {
   withState,
 } from "@ngrx/signals";
 import { rxMethod } from "@ngrx/signals/rxjs-interop";
-import { catchError, from, mergeMap, of, pipe, switchMap, tap } from "rxjs";
+import { catchError, filter, mergeMap, of, pipe, switchMap, take, tap } from "rxjs";
 import {
   DEFAULT_SORT_DIRECTION,
   COMPETITION_LABELS,
@@ -167,7 +168,9 @@ export const CompetitionStore = signalStore(
   })),
   withMethods((store) => {
     const api = inject(CompetitionApiService);
-    const auth = inject(AuthService);
+    const auth = inject(AuthStore);
+    // Waits for the stored session so the first request already carries the token. Item 4 reworks this.
+    const ready$ = toObservable(auth.ready);
     const router = inject(Router);
 
     // switchMap: a newer request supersedes one still in flight, so a quick second sort change wins.
@@ -176,7 +179,7 @@ export const CompetitionStore = signalStore(
         tap(() => patchState(store, { loading: true })),
         // Wait for the session so the first request already carries the token.
         switchMap(() =>
-          auth.ready() ? of(undefined) : from(auth.whenReady()),
+          auth.ready() ? of(undefined) : ready$.pipe(filter(Boolean), take(1)),
         ),
         tap(() =>
           patchState(store, {
@@ -351,7 +354,7 @@ export const CompetitionStore = signalStore(
   }),
   withHooks({
     onInit(store) {
-      const auth = inject(AuthService);
+      const auth = inject(AuthStore);
       effect(() => {
         try {
           globalThis.localStorage?.setItem(VIEW_MODE_KEY, store.viewMode());

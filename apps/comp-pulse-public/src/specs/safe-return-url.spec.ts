@@ -1,4 +1,4 @@
-// Spec for safeReturnUrl in libs/auth/auth.service.ts. Lives here because the libs have no test target.
+// Spec for safeReturnUrl in libs/auth/return-url.ts. Lives here because the libs have no test target.
 import { safeReturnUrl } from '@comp-pulse/auth';
 
 describe('safeReturnUrl', () => {

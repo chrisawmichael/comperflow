@@ -20,7 +20,7 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 
 ## State management
 
-Shared state lives in NgRx Signals `signalStore`s (`@ngrx/signals`): `CompetitionStore` (public), `ReviewStore`, `PublishedStore` and `StatsStore` (backoffice) and `AuthSessionStore` (`libs/auth`). Reusable store features live in `libs/store-features`. Async work uses `rxMethod`, not `.subscribe()`. State local to one component stays in plain signals.
+Shared state lives in NgRx Signals `signalStore`s (`@ngrx/signals`): `CompetitionStore` (public), `ReviewStore`, `PublishedStore` and `StatsStore` (backoffice) and `AuthStore` (`libs/auth`, session, profile and sign-in actions; the interceptor reads its token). Reusable store features live in `libs/store-features`. Async work uses `rxMethod`, not `.subscribe()`. State local to one component stays in plain signals.
 
 ## Project Structure
 
@@ -58,8 +58,8 @@ comp-pulse/
 │   │       ├── api.ts
 │   │       ├── constants.ts
 │   │       └── tracking.ts
-│   ├── auth/                       # Sign-in: Supabase client, session store, interceptor, guards, login pages, account menu
-│   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, apiErrorMessage
+│   ├── auth/                       # Sign-in: Supabase client, AuthStore, interceptor, guards, login pages, account menu
+│   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, withRequestState, apiErrorMessage
 │   ├── ingest-core/                # URL canonicalization & Tier-1 dedup engine
 │   └── theme/                      # ThemeService + toggle shared by both Angular apps
 ├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)

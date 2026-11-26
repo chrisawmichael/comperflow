@@ -100,9 +100,10 @@ export class FakeCompetitionApi {
   }
 }
 
-/** Stands in for AuthService in component and store specs. Signed in by default. */
-export class FakeAuthService {
+/** Stands in for AuthStore in component and store specs. Signed in by default. */
+export class FakeAuthStore {
   readonly ready = signal(true);
+  readonly settled = signal(true);
   readonly unavailable = signal(false);
   readonly recovery = signal(false);
   readonly userId = signal<string | null>('user-1');
@@ -110,26 +111,19 @@ export class FakeAuthService {
   readonly isAuthenticated = computed(() => this.userId() !== null);
   readonly isAdmin = computed(() => this.profile()?.isAdmin === true);
   readonly email = computed(() => this.profile()?.email ?? null);
-  readonly ok: AuthOutcome = { ok: true };
-  readonly signIn = vi.fn(async (_email: string, _password: string): Promise<AuthOutcome> => this.ok);
-  readonly signUp = vi.fn(
-    async (_email: string, _password: string): Promise<AuthOutcome> => ({ ok: true, checkEmail: true }),
+  readonly ok: AuthOutcome = { status: 'ok' };
+  readonly checkEmail = (message: string): AuthOutcome => ({ status: 'check-email', message });
+  readonly signIn = vi.fn((_email: string, _password: string) => of(this.ok));
+  readonly signUp = vi.fn((_email: string, _password: string) =>
+    of(this.checkEmail('We sent a link to confirm your email address. Open it to finish creating your account.')),
   );
-  readonly signInWithProvider = vi.fn(async (_id: string): Promise<AuthOutcome> => this.ok);
-  readonly resendConfirmation = vi.fn(
-    async (_email: string): Promise<AuthOutcome> => ({ ok: true, checkEmail: true }),
+  readonly signInWithProvider = vi.fn((_id: string) => of(this.ok));
+  readonly resendConfirmation = vi.fn((_email: string) => of(this.checkEmail('We sent the confirmation link again.')));
+  readonly requestPasswordReset = vi.fn((_email: string) =>
+    of(this.checkEmail('If that address has an account, we sent a link to choose a new password.')),
   );
-  readonly requestPasswordReset = vi.fn(
-    async (_email: string): Promise<AuthOutcome> => ({ ok: true, checkEmail: true }),
-  );
-  readonly updatePassword = vi.fn(async (_password: string): Promise<AuthOutcome> => this.ok);
-  readonly rememberReturnUrl = vi.fn();
-  readonly takeReturnUrl = vi.fn(() => '/');
-  readonly signOut = vi.fn(async () => this.signedOut());
-
-  whenReady(): Promise<void> {
-    return Promise.resolve();
-  }
+  readonly updatePassword = vi.fn((_password: string) => of(this.ok));
+  readonly signOut = vi.fn(() => this.signedOut());
 
   signedOut(): void {
     this.userId.set(null);

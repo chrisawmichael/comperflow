@@ -3,9 +3,10 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AUTH_CLIENT, AuthService, AuthSessionStore, authInterceptor } from '@comp-pulse/auth';
+import { AUTH_CLIENT, AuthStore, authInterceptor } from '@comp-pulse/auth';
 import type { MyDataExport } from '@comp-pulse/shared-models';
 import { AccountPage } from '../../../../libs/auth/account-page';
+import { AccountStore } from '../../../../libs/auth/account-store';
 import { FakeAuthClient } from './fixtures';
 
 const CONFIG = { supabaseUrl: 'http://127.0.0.1:54321', supabaseAnonKey: 'anon-key' };
@@ -21,7 +22,7 @@ const EXPORT: MyDataExport = {
 describe('account data', () => {
   let client: FakeAuthClient;
   let http: HttpTestingController;
-  let service: AuthService;
+  let store: AuthStore;
 
   beforeEach(() => {
     client = new FakeAuthClient();
@@ -32,54 +33,67 @@ describe('account data', () => {
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
         { provide: AUTH_CLIENT, useValue: async () => client },
+        AccountStore,
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    service = TestBed.inject(AuthService);
+    store = TestBed.inject(AuthStore);
   });
 
   async function signedIn(isAdmin = false): Promise<void> {
-    const started = service.init();
+    store.start();
     http.expectOne('/api/config').flush(CONFIG);
-    await vi.waitFor(() =>
-      http.expectOne('/api/me').flush({ id: 'user-1', email: 'user@example.com', isAdmin }),
-    );
-    await started;
+    await vi.waitFor(() => http.expectOne('/api/me').flush({ id: 'user-1', email: 'user@example.com', isAdmin }));
   }
 
-  describe('AuthService', () => {
+  describe('AccountStore', () => {
+    let account: InstanceType<typeof AccountStore>;
+
+    beforeEach(() => {
+      account = TestBed.inject(AccountStore);
+    });
+
     it('exportData sends the bearer token and names the file after the export date', async () => {
+      const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+      const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
       await signedIn();
-      const result = service.exportData();
+      account.exportData();
+      expect(account.busy()).toBe(true);
       const request = http.expectOne('/api/me/export');
       expect(request.request.method).toBe('GET');
       expect(request.request.headers.get('Authorization')).toBe('Bearer token-1');
       request.flush(EXPORT);
-      expect(await result).toEqual({ ok: true, data: EXPORT, filename: 'comp-pulse-data-2026-03-04.json' });
+      expect(click).toHaveBeenCalledTimes(1);
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('comp-pulse-data-2026-03-04.json');
+      expect(account.busy()).toBe(false);
+      expect(account.exportError()).toBeNull();
+      create.mockRestore();
+      revoke.mockRestore();
+      click.mockRestore();
     });
 
     it('exportData reports rate limiting', async () => {
       await signedIn();
-      const result = service.exportData();
+      account.exportData();
       http.expectOne('/api/me/export').flush({}, { status: 429, statusText: 'Too Many Requests' });
-      const outcome = await result;
-      expect(outcome.ok).toBe(false);
-      expect(outcome.ok === false && outcome.message).toMatch(/too many requests/i);
+      expect(account.exportError()).toMatch(/too many requests/i);
+      expect(account.deleteError()).toBeNull();
     });
 
     it('deleteAccount posts the email, signs out and clears local state', async () => {
       await signedIn();
-      const result = service.deleteAccount('user@example.com');
+      account.deleteAccount('user@example.com');
       const request = http.expectOne('/api/me/delete');
       expect(request.request.method).toBe('POST');
       expect(request.request.body).toEqual({ confirmEmail: 'user@example.com' });
       request.flush({ deleted: true, commentsDeleted: 0, repliesDeleted: 0, trackingDeleted: 0 });
-      expect(await result).toEqual({ ok: true });
-      expect(client.calls).toContain('signOut');
-      expect(service.isAuthenticated()).toBe(false);
-      expect(service.userId()).toBeNull();
-      expect(service.profile()).toBeNull();
-      expect(TestBed.inject(AuthSessionStore).accessToken()).toBeNull();
+      expect(account.deleted()).toBe(true);
+      await vi.waitFor(() => expect(client.calls).toContain('signOut'));
+      expect(store.isAuthenticated()).toBe(false);
+      expect(store.userId()).toBeNull();
+      expect(store.profile()).toBeNull();
+      expect(store.accessToken()).toBeNull();
     });
 
     it('deleteAccount still clears local state when the client sign-out throws', async () => {
@@ -87,29 +101,33 @@ describe('account data', () => {
       client.signOut = async () => {
         throw new Error('user not found');
       };
-      const result = service.deleteAccount('user@example.com');
+      account.deleteAccount('user@example.com');
       http.expectOne('/api/me/delete').flush({ deleted: true });
-      expect(await result).toEqual({ ok: true });
-      expect(service.isAuthenticated()).toBe(false);
+      expect(account.deleted()).toBe(true);
+      expect(store.isAuthenticated()).toBe(false);
     });
 
     it('deleteAccount keeps the session when the server fails', async () => {
       await signedIn();
-      const result = service.deleteAccount('user@example.com');
+      account.deleteAccount('user@example.com');
       http.expectOne('/api/me/delete').flush({}, { status: 500, statusText: 'Server Error' });
-      expect((await result).ok).toBe(false);
+      expect(account.deleteError()).not.toBeNull();
+      expect(account.deleted()).toBe(false);
       expect(client.calls).not.toContain('signOut');
-      expect(service.isAuthenticated()).toBe(true);
+      expect(store.isAuthenticated()).toBe(true);
     });
 
     it('deleteAccount shows the API message for an admin refusal and keeps the session', async () => {
       await signedIn(true);
-      const result = service.deleteAccount('user@example.com');
+      account.deleteAccount('user@example.com');
       http
         .expectOne('/api/me/delete')
-        .flush({ code: 'conflict', message: 'Administrators cannot delete their own account.' }, { status: 409, statusText: 'Conflict' });
-      expect(await result).toEqual({ ok: false, message: 'Administrators cannot delete their own account.' });
-      expect(service.isAuthenticated()).toBe(true);
+        .flush(
+          { code: 'conflict', message: 'Administrators cannot delete their own account.' },
+          { status: 409, statusText: 'Conflict' },
+        );
+      expect(account.deleteError()).toBe('Administrators cannot delete their own account.');
+      expect(store.isAuthenticated()).toBe(true);
     });
   });
 
@@ -150,11 +168,13 @@ describe('account data', () => {
       const fixture = await render();
       await type(fixture, 'user@example.com');
       query<HTMLButtonElement>(fixture.nativeElement, 'delete-account').click();
-      http.expectOne('/api/me/delete').flush({ deleted: true, commentsDeleted: 0, repliesDeleted: 0, trackingDeleted: 0 });
+      http
+        .expectOne('/api/me/delete')
+        .flush({ deleted: true, commentsDeleted: 0, repliesDeleted: 0, trackingDeleted: 0 });
       await fixture.whenStable();
       fixture.detectChanges();
       expect(query(fixture.nativeElement, 'account-deleted')).not.toBeNull();
-      expect(service.isAuthenticated()).toBe(false);
+      expect(store.isAuthenticated()).toBe(false);
     });
 
     it('shows an error and stays on the page when deletion fails', async () => {

@@ -3,24 +3,24 @@ import { Subject } from 'rxjs';
 import type { ListCompetitionsResponse } from '@comp-pulse/shared-models';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { AuthService } from '@comp-pulse/auth';
+import { AuthStore } from '@comp-pulse/auth';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeAuthService, FakeCompetitionApi } from './fixtures';
+import { FakeAuthStore, FakeCompetitionApi } from './fixtures';
 
 let api: FakeCompetitionApi;
-let auth: FakeAuthService;
+let auth: FakeAuthStore;
 let store: CompetitionStore;
 
 beforeEach(() => {
   localStorage.clear();
   api = new FakeCompetitionApi();
-  auth = new FakeAuthService();
+  auth = new FakeAuthStore();
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: CompetitionApiService, useValue: api },
-      { provide: AuthService, useValue: auth },
+      { provide: AuthStore, useValue: auth },
     ],
   });
   store = TestBed.inject(CompetitionStore);
@@ -49,14 +49,10 @@ describe('CompetitionStore', () => {
 
   it('waits for auth before the first load and loads only once', async () => {
     auth.ready.set(false);
-    let release!: () => void;
-    auth.whenReady = () => new Promise<void>((resolve) => (release = resolve));
     store.load();
+    TestBed.tick();
     expect(api.listCalls).toHaveLength(0);
     auth.ready.set(true);
-    release();
-    await Promise.resolve();
-    await Promise.resolve();
     TestBed.tick();
     expect(api.listCalls).toHaveLength(1);
   });

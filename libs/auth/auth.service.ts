@@ -1,7 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import type { AuthConfigResponse, MeResponse } from '@comp-pulse/shared-models';
+import type { AuthConfigResponse, DeleteAccountResponse, MeResponse, MyDataExport } from '@comp-pulse/shared-models';
 import { firstValueFrom } from 'rxjs';
 import { AUTH_CLIENT, type AuthClient, type AuthEvent, type AuthProviderId, type AuthSessionInfo } from './auth-client';
 import { AuthSessionStore } from './auth-session';
@@ -222,4 +222,48 @@ export class AuthService {
       this.applySession(null);
     }
   }
+
+  /** Fetches the signed-in user's personal data. The caller decides how to save it. */
+  async exportData(): Promise<
+    { readonly ok: true; readonly data: MyDataExport; readonly filename: string } | { readonly ok: false; readonly message: string }
+  > {
+    try {
+      const data = await firstValueFrom(this.http.get<MyDataExport>('/api/me/export'));
+      return { ok: true, data, filename: `comp-pulse-data-${data.exportedAt.slice(0, 10)}.json` };
+    } catch (error) {
+      return { ok: false, message: accountErrorMessage(error, 'Could not download your data. Try again later.') };
+    }
+  }
+
+  /** Deletes the account on the server, then clears the local session. Keeps the session when the server refuses. */
+  async deleteAccount(confirmEmail: string): Promise<AuthOutcome> {
+    try {
+      await firstValueFrom(this.http.post<DeleteAccountResponse>('/api/me/delete', { confirmEmail }));
+    } catch (error) {
+      return { ok: false, message: accountErrorMessage(error, 'Could not delete your account. Try again later.') };
+    }
+    try {
+      // The login no longer exists, so GoTrue may refuse. supabase-js still removes the local session.
+      await this.client?.signOut();
+    } catch {
+      // Ignored on purpose. The local state is cleared below.
+    }
+    this.applySession(null);
+    return { ok: true };
+  }
+}
+
+function accountErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 429) {
+      return 'Too many requests, try again later.';
+    }
+    if (error.status === 409 && typeof error.error?.message === 'string') {
+      return error.error.message;
+    }
+    if (error.status === 400) {
+      return 'The email address does not match your account.';
+    }
+  }
+  return fallback;
 }

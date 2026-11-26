@@ -12,6 +12,7 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 - [Chrome Extension](#chrome-extension)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [HTTP API](#http-api)
+- [Privacy and data](#privacy-and-data)
 - [Database Management & SQL Execution](#database-management--sql-execution)
 - [npm Scripts](#npm-scripts)
 - [Contributing](#contributing)
@@ -69,7 +70,8 @@ comp-pulse/
 │   │   ├── 20250101000700_route_listings.sql # one listing per entry route
 │   │   ├── 20250101000800_sort_direction.sql # sortDirection for the public directory
 │   │   ├── 20250101000900_sibling_routes.sql # siblings: other routes of the same prize
-│   │   └── 20250101001000_auth_profiles.sql  # profiles tied to auth.users, RLS, api_auth_identity, function revokes
+│   │   ├── 20250101001000_auth_profiles.sql  # profiles tied to auth.users, RLS, api_auth_identity, function revokes
+│   │   └── 20250101001100_account_data.sql   # api_export_my_data, api_delete_account
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -211,6 +213,7 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `SUPABASE_URL` | `http://127.0.0.1:54321` | Local Supabase API gateway. The API verifies tokens against `${SUPABASE_URL}/auth/v1` and serves it from `GET /api/config` |
 | `SUPABASE_ANON_KEY` | none | Printed by `supabase status`. The API serves it from `GET /api/config` so the apps can start sign-in; without it that route answers `503` |
 | `ADMIN_EMAILS` | none | Comma, semicolon or space separated addresses allowed into the backoffice, case-insensitive. `googlemail.com` and `gmail.com` count as the same mailbox. Unset means nobody is admin. Restart the API after changing it |
+| (no service-role key) | n/a | Account deletion needs no `service_role` key. The API deletes through its `DATABASE_URL` connection. Never put a service-role key in a browser app |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google OAuth credentials read by `supabase/config.toml` |
 | `HOST` | `127.0.0.1` | API bind address |
 | `COMP_PULSE_API_PORT` / `PORT` | `3000` | API port |
@@ -359,7 +362,7 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 
 - Request bodies must be JSON objects. Malformed JSON is `400 invalid_json`.
 - Errors always have the shape `{ "error": { "code": "…", "message": "…" } }`.
-- Error codes: `invalid_request`, `invalid_json`, `payload_too_large`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `llm_unavailable`, `auth_unavailable`, `internal_error`.
+- Error codes: `invalid_request`, `invalid_json`, `payload_too_large`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `llm_unavailable`, `auth_unavailable`, `internal_error`.
 - Authentication: send `Authorization: Bearer <access token>` (the Supabase session token the apps attach to every `/api/` call). The API checks the signature against the GoTrue JWKS, the issuer, the `authenticated` audience and expiry. `401 unauthorized` (with `www-authenticate: Bearer`) means a missing or invalid token, `403 forbidden` means a signed-in user who is not an admin, and `503 auth_unavailable` means sign-in is not configured or GoTrue could not be reached.
 - The user id always comes from the token. Request bodies and queries no longer carry `userId`; a supplied one is ignored.
 - An admin is a user whose email is verified, matches the address in the database and is listed in `ADMIN_EMAILS`.
@@ -373,7 +376,7 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 | --- | --- |
 | Open | `GET /api/health`, `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`, `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
-| Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me` |
+| Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
 | Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `GET /api/stats` |
 
 The extension routes stay open on purpose. The API binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If the API is ever exposed beyond your machine, put these routes behind a token first.
@@ -385,6 +388,8 @@ The extension routes stay open on purpose. The API binds to `127.0.0.1` and the 
 | GET | `/api/health` | `api_dashboard_stats` | Liveness plus counts; `503` when the database is down |
 | GET | `/api/stats` | `api_dashboard_stats` | Backoffice dashboard counts (admin) |
 | GET | `/api/me` | `api_auth_identity` (admin check only) | `{ id, email, isAdmin }` for the signed-in user |
+| GET | `/api/me/export` | `api_export_my_data` | Download your personal data as JSON (signed in, rate limited) |
+| POST | `/api/me/delete` | `api_delete_account` | Delete your own account and data (signed in, rate limited, not for admins) |
 | GET | `/api/config` | none | `{ supabaseUrl, supabaseAnonKey }` the apps use to start sign-in |
 | GET | `/api/labels` | `api_list_labels` | Label catalogue |
 | GET | `/api/competition-types` | `api_list_competition_types` | Competition type catalogue |
@@ -550,6 +555,23 @@ Returns `201` with the created comment.
 
 `GET /api/me` needs a token and returns `{ "id": "…", "email": "…", "isAdmin": false }`. `GET /api/config` is open and returns `{ "supabaseUrl": "…", "supabaseAnonKey": "…" }`, or `503 auth_unavailable` when `SUPABASE_ANON_KEY` is not set. The anon key is public by design.
 
+### GET /api/me/export
+Needs a token. Returns the caller's data as JSON with `content-disposition: attachment; filename="comp-pulse-data-YYYY-MM-DD.json"`:
+```json
+{ "exportedAt": "…", "profile": { "id": "…", "email": "…", "displayName": "…", "createdAt": "…" },
+  "signIn": { "emailConfirmedAt": "…", "lastSignInAt": "…", "methods": [{ "provider": "google", "providerId": "…", "createdAt": "…", "lastSignInAt": "…" }] },
+  "tracking": [{ "competitionId": "…", "competitionTitle": "…", "state": "entered", "updatedAt": "…" }],
+  "comments": [{ "id": "…", "competitionId": "…", "competitionTitle": "…", "parentId": null, "content": "…", "isPinned": false, "createdAt": "…", "updatedAt": "…" }] }
+```
+The password hash is never exported, and replies other people wrote under your comments are not included. Errors: `401 unauthorized`, `404 not_found` when the account no longer exists, `429 rate_limited`. Any `userId` in the query is ignored; the id comes from the token.
+### POST /api/me/delete
+Needs a token. Body: `{ "confirmEmail": "you@example.com" }`, which must match the account's email (case-insensitive). Response: `{ "deleted": true, "commentsDeleted": 2, "repliesDeleted": 1, "trackingDeleted": 5 }`. A second call, once the account is gone, returns `deleted: false`.
+- Removes the `auth.users` row inside one database transaction. The profile, tracking, comments and GoTrue's identities, sessions and refresh tokens cascade from it. No service-role key is used.
+- **Replies cascade.** Replies other people wrote beneath your comments, at any depth, are deleted with them. Their own top-level comments stay.
+- **Admins cannot delete themselves.** A verified address in `ADMIN_EMAILS` gets `409 conflict`. Remove the address, restart the API, then delete. This stops the only admin locking everyone out by accident. Admins can still export.
+- **Rate limit.** Export and delete each allow 5 requests per 10 minutes per user (in memory, one API process), then `429 rate_limited` with a `retry-after` header. A rejected request still counts.
+- Other errors: `400 invalid_request` (missing or wrong `confirmEmail`), `401 unauthorized`.
+- The browser's access token stays valid until it expires (up to an hour) but finds no user. The app drops it immediately.
 ### Example session
 
 ```sh
@@ -591,10 +613,12 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `competition_siblings` and redefines `api_list_competitions` so each item carries `siblings`: the other live listings with the same promoter and end date.
 11. **`supabase/migrations/20250101001000_auth_profiles.sql`**
    * **Purpose:** Ties `users` to `auth.users` (foreign key, trigger-created profile on sign-up, email sync), enables row-level security on `users`, `competition_tracking` and `competition_comments`, adds `api_auth_identity`, and revokes `EXECUTE` on every `api_*` function from `anon` and `authenticated` so only the API's database role can call them.
-12. **`supabase/seed.sql`**
+12. **`supabase/migrations/20250101001100_account_data.sql`**
+   * **Purpose:** Adds `api_export_my_data` (the caller's profile, sign-in methods, tracking and comments as JSON, never the password hash) and `api_delete_account` (checks the typed email, counts, then deletes the `auth.users` row so everything cascades). Both are revoked from `anon`, `authenticated` and `PUBLIC`.
+13. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `competition_json` (file 4), `api_review_competition` (file 5), `api_fill_competition_gaps` (file 7) and `api_ingest_competition` (file 8) and `api_list_competitions` (file 10). File 11 adds `api_auth_identity`, making fifteen `api_*` functions.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `competition_json` (file 4), `api_review_competition` (file 5), `api_fill_competition_gaps` (file 7) and `api_ingest_competition` (file 8) and `api_list_competitions` (file 10). File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions.
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
@@ -652,8 +676,28 @@ These checks were not run by the automated work and need your machine:
 4. **Email links.** Sign up and reset a password, then follow the links in the inbox at http://127.0.0.1:54324.
 5. **Token issuer and signing key.** The API accepts only tokens whose issuer is `${SUPABASE_URL}/auth/v1` and that are signed with an asymmetric key published at `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`. Only a locally injected key set was tested, never a live GoTrue token. If the local stack signs with the legacy HS256 secret, or `SUPABASE_URL` differs from the issuer GoTrue stamps, every API call returns 401 after a successful sign-in. Check `SUPABASE_URL` first, then that the JWKS URL returns a key.
 6. **Browser journeys.** The `npm run e2e:*` scripts were not run. The journeys were run through `npx glassbox` against servers on ports 4201 and 4301. Run `npm run e2e` with both apps serving on 4200 and 4300.
+7. **Account export.** Sign in with email and with Google, open Account, download the file and check it matches your data and has no password hash.
+8. **Account deletion.** Create a second user with a reply under your comment, delete the first account, and check the reply is gone, the second user's own data remains, and the first user is signed out and cannot sign in again.
+9. **Admin rule.** As an `ADMIN_EMAILS` user check deletion is blocked with the message. Remove the address, restart the API, and check deletion works.
+10. **Hosted Supabase.** Confirm the `DATABASE_URL` role may delete from `auth.users`. It can on local Supabase.
+11. **Signed-in browser journey.** The e2e journey only covers an anonymous visit to `/account`. The signed-in flow is manual.
 
 Known behaviour: on `/api/competitions/list` and `/api/competitions/:id`, authentication is optional. If the auth service is unavailable the API returns the anonymous view without `trackingState` and does not report an error, so a signed-in user may briefly see no tracking states during an outage.
+## Privacy and data
+What the app stores about a signed-in user:
+- email address, and for email sign-ups a hashed password (Supabase `auth.users`);
+- for Google sign-ins, the Google account id (Supabase `auth.identities`);
+- display name, tracking choices and comments;
+- sign-in timestamps and session tokens kept by Supabase Auth.
+
+The data is not sold and is not used for anything other than running the app (sign-in, tracking, comments, and the emails Supabase sends for confirmation and password reset).
+
+- **Export.** Signed-in users open Account and choose "Download my data" (`GET /api/me/export`).
+- **Deletion.** Account, then type your email and choose "Delete my account" (`POST /api/me/delete`). Your login, profile, tracking and comments are removed, and so are other people's replies beneath your comments. An address in `ADMIN_EMAILS` must be removed from the list first. The browser's old token works until it expires but finds no user.
+- **To confirm for the hosted project:** backup retention (deleted rows can remain in Supabase backups until they expire), logs kept by the host, and the email provider's records.
+
+This section describes the code. It is not a legal privacy policy; write one before going public.
+
 ## npm Scripts
 
 | Script | What it does |

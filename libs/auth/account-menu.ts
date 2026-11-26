@@ -12,6 +12,9 @@ import { AuthService } from './auth.service';
       @if (auth.isAuthenticated()) {
         <span class="account">
           <span class="email" data-testid="account-email">{{ auth.email() }}</span>
+          @if (accountLink(); as link) {
+            <a class="action" [routerLink]="link" data-testid="account-link">Account</a>
+          }
           <button type="button" class="action" data-testid="sign-out" (click)="signOut()">Sign out</button>
         </span>
       } @else {
@@ -53,6 +56,8 @@ export class AccountMenu {
   private readonly router = inject(Router);
   /** Where to go after signing out. Stays on the current page when unset. */
   readonly signOutTo = input<string | null>(null);
+  /** Adds an Account link to this route when set. */
+  readonly accountLink = input<string | null>(null);
 
   protected async signOut(): Promise<void> {
     await this.auth.signOut();

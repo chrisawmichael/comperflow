@@ -10,7 +10,7 @@
 
     <div class="sync">
       <cp-theme-toggle />
-      <cp-account-menu />
+      <cp-account-menu accountLink="/account" />
       <span class="sync__label" data-testid="sync-status">{{ store.syncLabel() }}</span>
       <button type="button" class="sync__button" data-testid="refresh" [disabled]="store.loading()" (click)="store.refresh()">
         {{ store.loading() ? 'Refreshing…' : 'Refresh' }}

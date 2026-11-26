@@ -208,6 +208,25 @@ sequenceDiagram
 
 Extension routes skip this flow and stay open.
 
+#### Account export and deletion
+`GET /api/me/export` and `POST /api/me/delete` use the same token check, then a per-user rate limit (in memory, 5 per 10 minutes per route, `429 rate_limited`), then one `api_*` function with `userId` from the token.
+
+```mermaid
+sequenceDiagram
+  participant B as Account page
+  participant A as workers API
+  participant D as Postgres
+  B->>A: POST /api/me/delete {confirmEmail} + Bearer token
+  Note over A: verify token, rate limit, admin check (409 for ADMIN_EMAILS)
+  A->>D: api_delete_account(userId, confirmEmail)
+  Note over D: email must match, count replies, DELETE auth.users row
+  D-->>A: cascade removes profile, tracking, comments, replies under them, GoTrue identities and sessions
+  A-->>B: 200 {deleted, counts}
+  Note over B: signOut, clear session and profile
+```
+
+The API deletes through its own database connection, so no `service_role` key exists anywhere in the system. Administrators (verified address in `ADMIN_EMAILS`) cannot delete their own account, so the allowlist is never emptied by accident. Export (`api_export_my_data`) returns the user's own rows and never the password hash.
+
 ---
 
 ## 6. Listing lifecycle
@@ -263,6 +282,7 @@ stateDiagram-v2
 | ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
 | Public → read-api | inbound | list query (`search`, `label`, `trackingState`, `sort`, `sortDirection`, `limit`) | `api_list_competitions` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
+| Browser → API (account data) | inbound, token | `GET /api/me/export`, `POST /api/me/delete {confirmEmail}`; `userId` from the token; rate limited; admins cannot delete | `api_export_my_data`, `api_delete_account` |
 | Browser → API | inbound, token | `Authorization: Bearer <Supabase JWT>`; `userId` comes from the token, never the body; admin routes also need an `ADMIN_EMAILS` match | `workers/src/auth.ts`, `GET /api/me` |
 
 Only the cross-tier hop needs versioning and stability. Everything else stays inside one deploy and can change freely.

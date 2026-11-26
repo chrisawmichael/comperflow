@@ -19,3 +19,5 @@ export { adminGuard, authGuard } from './auth.guards';
 export { AUTH_ROUTES } from './auth.routes';
 export { provideAuth } from './providers';
 export { AccountMenu } from './account-menu';
+export { AccountPage } from './account-page';
+export { downloadJson } from './download';

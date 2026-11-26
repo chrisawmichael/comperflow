@@ -107,6 +107,7 @@ To keep data pristine, the automated ingestion script inserts raw AI extractions
 - **Sign-in:** Supabase Auth (GoTrue) handles email and password (hashed by GoTrue, email confirmation required) and Google. Both Angular apps use `libs/auth`, which gets its configuration from `GET /api/config` and sends the session token as `Authorization: Bearer` on every `/api/` call.
 - **Profiles:** a database trigger creates the `users` row for each `auth.users` row; `users.id` is a foreign key to `auth.users`. Row-level security covers `users`, tracking and comments, and the `api_*` functions are not executable by `anon` or `authenticated`.
 - **Identity:** the workers API verifies the JWT against the GoTrue JWKS and takes `userId` from the token. Clients never send it.
+- **Account data:** signed-in users can download their data (`GET /api/me/export`) and delete their account (`POST /api/me/delete`, email typed to confirm). Deletion removes the `auth.users` row through the API's database connection (no service-role key), cascading to profile, tracking and comments, including other users' replies under them. Admins in `ADMIN_EMAILS` cannot delete themselves. Both routes are rate limited per user.
 - **Admin:** the backoffice routes need an email that is verified and listed in `ADMIN_EMAILS` (`googlemail.com` and `gmail.com` count as one mailbox).
 - **Open by design:** the extension routes (`capture`, `enter`, `jobs`) take no token, because the API listens on `127.0.0.1` and the extension is loaded locally.
 

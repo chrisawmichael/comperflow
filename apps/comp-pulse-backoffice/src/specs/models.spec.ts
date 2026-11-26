@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   actionButtonStyle,
   actionLabel,
-  apiErrorMessage,
   availableActions,
   draftFromCompetition,
   formatDate,
@@ -129,19 +128,6 @@ describe('review lifecycle helpers', () => {
     expect(formatDate(null)).toBe('No closing date');
     expect(formatDateTime(null)).toBe('Never');
     expect(formatDateTime('2026-11-02T10:15:00.000Z')).toContain('Nov');
-  });
-});
-
-describe('apiErrorMessage', () => {
-  it('prefers the nested API error message', () => {
-    expect(apiErrorMessage({ error: { error: { message: 'An end date is required' } } })).toBe(
-      'An end date is required',
-    );
-  });
-
-  it('falls back to the transport message and then a generic message', () => {
-    expect(apiErrorMessage({ message: 'Http failure response' })).toBe('Http failure response');
-    expect(apiErrorMessage(null)).toMatch(/request failed/i);
   });
 });
 

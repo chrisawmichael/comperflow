@@ -9,10 +9,10 @@ import type {
   ReviewAction,
 } from '@comp-pulse/shared-models';
 import { BackofficeApiService } from '../services/backoffice-api.service';
+import { apiErrorMessage } from '@comp-pulse/store-features';
 import { filterQueue } from '../signals/queue-view';
 import {
   actionLabel,
-  apiErrorMessage,
   availableActions,
   draftFromCompetition,
   overridesFromDraft,

@@ -2,9 +2,9 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Competition } from '@comp-pulse/shared-models';
 import { BackofficeApiService } from '../services/backoffice-api.service';
+import { apiErrorMessage } from '@comp-pulse/store-features';
 import { filterQueue } from '../signals/queue-view';
 import {
-  apiErrorMessage,
   draftFromCompetition,
   overridesFromDraft,
   publishIssue,

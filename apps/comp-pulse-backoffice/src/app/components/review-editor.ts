@@ -1,27 +1,32 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import {
   COMPETITION_LABELS,
+  COMPETITION_TYPE_OPTIONS,
+  COMPETITION_TYPE_SLUGS,
+  ENTRY_FREQUENCY_OPTIONS,
   isCompetitionCategory,
   type CompetitionCategory,
 } from '@comp-pulse/shared-models';
 import { reviewKeyAction } from '../keyboard/review-keys';
 import { ReviewStore } from '../store/review-store';
 import { EntryQuestionsEditor } from './entry-questions-editor';
+import { ReviewMoreDetails } from './review-more-details';
 import {
   actionButtonStyle,
   actionLabel,
+  channelOrigin,
   formatDateTime,
   formatPrize,
+  isWebUrl,
   statusLabel,
-  type ReviewDraft,
+  type TextField,
 } from '../models/review';
 
-type TextField = Exclude<keyof ReviewDraft, 'labels' | 'entryQuestions'>;
 
 @Component({
   selector: 'cp-review-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EntryQuestionsEditor],
+  imports: [EntryQuestionsEditor, ReviewMoreDetails],
   templateUrl: './review-editor.html',
   styleUrl: './review-editor.css',
   host: {
@@ -36,6 +41,16 @@ export class ReviewEditor {
   protected readonly statusLabel = statusLabel;
   protected readonly formatDateTime = formatDateTime;
   protected readonly formatPrize = formatPrize;
+  protected readonly channelOrigin = channelOrigin;
+  protected readonly isWebUrl = isWebUrl;
+  protected readonly typeOptions = COMPETITION_TYPE_SLUGS.map((slug) => ({
+    value: slug,
+    label: COMPETITION_TYPE_OPTIONS[slug],
+  }));
+  protected readonly frequencyOptions = Object.entries(ENTRY_FREQUENCY_OPTIONS).map(([value, label]) => ({
+    value,
+    label,
+  }));
 
   protected onKeydown(event: KeyboardEvent): void {
     const action = reviewKeyAction(event);
@@ -45,7 +60,7 @@ export class ReviewEditor {
   }
 
   protected setText(field: TextField, event: Event): void {
-    const target = event.target as HTMLInputElement | HTMLTextAreaElement;
+    const target = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
     this.store.updateDraft(field, target.value);
   }
 

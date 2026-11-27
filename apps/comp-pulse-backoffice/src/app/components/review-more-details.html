@@ -1,0 +1,75 @@
+@if (store.draft(); as draft) {
+  <section class="more" data-testid="more-details">
+    <h3>
+      <button
+        type="button"
+        class="more__toggle"
+        data-testid="more-details-toggle"
+        [attr.aria-expanded]="expanded()"
+        aria-controls="more-details-body"
+        (click)="toggle()"
+      >
+        <span class="more__chevron" aria-hidden="true">{{ expanded() ? '▾' : '▸' }}</span>
+        More details ({{ count() }})
+      </button>
+    </h3>
+    @if (expanded()) {
+      <div class="form" id="more-details-body" role="group" aria-label="More details">
+        <label class="field">
+          <span>Winners</span>
+          <input
+            type="text"
+            inputmode="numeric"
+            data-testid="draft-winners"
+            [value]="draft.winnersCount"
+            (input)="setText('winnersCount', $event)"
+          />
+        </label>
+        <label class="field">
+          <span>Minimum age</span>
+          <input
+            type="text"
+            inputmode="numeric"
+            data-testid="draft-min-age"
+            [value]="draft.minAge"
+            (input)="setText('minAge', $event)"
+          />
+        </label>
+        <label class="field field--wide">
+          <span>Eligibility</span>
+          <input
+            type="text"
+            data-testid="draft-eligibility"
+            [value]="draft.eligibility"
+            (input)="setText('eligibility', $event)"
+          />
+        </label>
+        <label class="field">
+          <span>Purchase required</span>
+          <select data-testid="draft-purchase-required" (change)="setTriState('purchaseRequired', $event)">
+            <option value="" [selected]="draft.purchaseRequired === ''">Not set</option>
+            <option value="yes" [selected]="draft.purchaseRequired === 'yes'">Yes</option>
+            <option value="no" [selected]="draft.purchaseRequired === 'no'">No</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Account required</span>
+          <select data-testid="draft-account-required" (change)="setTriState('accountRequired', $event)">
+            <option value="" [selected]="draft.accountRequired === ''">Not set</option>
+            <option value="yes" [selected]="draft.accountRequired === 'yes'">Yes</option>
+            <option value="no" [selected]="draft.accountRequired === 'no'">No</option>
+          </select>
+        </label>
+        <label class="field field--wide">
+          <span>Entry requirements (one per line)</span>
+          <textarea
+            rows="3"
+            data-testid="draft-entry-requirements"
+            [value]="draft.entryRequirements"
+            (input)="setText('entryRequirements', $event)"
+          ></textarea>
+        </label>
+      </div>
+    }
+  </section>
+}

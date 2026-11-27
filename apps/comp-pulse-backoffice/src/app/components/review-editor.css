@@ -158,6 +158,26 @@
   font-weight: 600;
 }
 
+.origin {
+  flex: 0 0 auto;
+  color: var(--color-text-tertiary);
+  font-size: 0.64rem;
+}
+.terms-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.terms-row input {
+  flex: 1 1 auto;
+}
+.field label[for] span {
+  color: var(--color-text-tertiary);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
 .channels a {
   overflow: hidden;
   color: var(--color-text-secondary);
@@ -188,6 +208,9 @@
 
 .field--wide {
   grid-column: 1 / -1;
+}
+cp-review-more-details {
+  display: block;
 }
 
 .field > span {

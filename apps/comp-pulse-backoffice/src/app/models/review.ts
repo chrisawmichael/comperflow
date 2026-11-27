@@ -43,6 +43,11 @@ export interface ReviewDraft {
   readonly entryQuestions: readonly DraftQuestion[];
 }
 
+/** The draft fields held as plain text (everything except labels and questions). */
+export type TextField = {
+  [K in keyof ReviewDraft]: string extends ReviewDraft[K] ? K : never;
+}[keyof ReviewDraft];
+export type TriStateField = 'purchaseRequired' | 'accountRequired';
 export type ReviewQueueFilter = CompetitionStatus | 'all';
 
 export const QUEUE_FILTERS: readonly { value: ReviewQueueFilter; label: string }[] = [
@@ -102,6 +107,19 @@ export function overridesFromDraft(draft: ReviewDraft): ReviewOverrides {
   };
 }
 
+/** The tri-state a select reports; anything unknown means "not set". */
+export function triStateFrom(value: string): TriState {
+  return value === 'yes' || value === 'no' ? value : '';
+}
+/** True for an absolute http or https URL, the only kind the editor links to. */
+export function isWebUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value.trim());
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 function numberText(value: number | null | undefined): string {
   return value === null || value === undefined ? '' : String(value);
 }

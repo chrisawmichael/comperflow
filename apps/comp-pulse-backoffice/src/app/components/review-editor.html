@@ -25,7 +25,7 @@
         <dd>{{ formatDateTime(selected.updatedAt) }}</dd>
       </div>
       <div>
-        <dt>Entry routes</dt>
+        <dt>Known URLs</dt>
         <dd class="tabular" data-testid="selected-channels">{{ store.channels().length }}</dd>
       </div>
       <div>
@@ -35,9 +35,9 @@
     </dl>
 
     <div class="channels">
-      <h3>Merged entry routes</h3>
+      <h3>Known URLs</h3>
       @if (store.loadingChannels()) {
-        <p class="channels__empty">Loading entry routes…</p>
+        <p class="channels__empty">Loading known URLs…</p>
       } @else if (store.channels().length === 0) {
         <p class="channels__empty">No channel data recorded.</p>
       } @else {
@@ -45,6 +45,7 @@
           @for (channel of store.channels(); track channel.id) {
             <li>
               <span class="source">{{ channel.source }}</span>
+              <span class="origin" data-testid="channel-origin">{{ channelOrigin(channel) }}</span>
               <a [href]="channel.url" target="_blank" rel="noopener noreferrer nofollow">{{ channel.canonicalUrl }}</a>
             </li>
           }
@@ -109,7 +110,56 @@
             (input)="setText('url', $event)"
           />
         </label>
-
+        <div class="field field--wide">
+          <label for="draft-terms-url"><span>Terms and conditions URL</span></label>
+          <div class="terms-row">
+            <input
+              id="draft-terms-url"
+              type="url"
+              data-testid="draft-terms-url"
+              [value]="draft.termsUrl"
+              (input)="setText('termsUrl', $event)"
+            />
+            @if (isWebUrl(draft.termsUrl)) {
+              <a
+                class="open"
+                data-testid="terms-link"
+                [href]="draft.termsUrl.trim()"
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+              >
+                Open ↗
+              </a>
+            }
+          </div>
+        </div>
+        <label class="field">
+          <span>Competition type</span>
+          <select data-testid="draft-competition-type" (change)="setText('competitionType', $event)">
+            <option value="" [selected]="draft.competitionType === ''">Not set</option>
+            @for (option of typeOptions; track option.value) {
+              <option [value]="option.value" [selected]="draft.competitionType === option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span>Entry frequency</span>
+          <select data-testid="draft-entry-frequency" (change)="setText('entryFrequency', $event)">
+            <option value="" [selected]="draft.entryFrequency === ''">Not set</option>
+            @for (option of frequencyOptions; track option.value) {
+              <option [value]="option.value" [selected]="draft.entryFrequency === option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span>Start date</span>
+          <input
+            type="date"
+            data-testid="draft-start-date"
+            [value]="draft.startDate"
+            (input)="setText('startDate', $event)"
+          />
+        </label>
         <label class="field">
           <span>Closing date</span>
           <input
@@ -119,7 +169,15 @@
             (input)="setText('endDate', $event)"
           />
         </label>
-
+        <label class="field">
+          <span>Draw date</span>
+          <input
+            type="date"
+            data-testid="draft-draw-date"
+            [value]="draft.drawDate"
+            (input)="setText('drawDate', $event)"
+          />
+        </label>
         <label class="field">
           <span>Prize value (£)</span>
           <input
@@ -130,7 +188,6 @@
             (input)="setText('prizeValue', $event)"
           />
         </label>
-
         <label class="field field--wide">
           <span>Prize description</span>
           <input
@@ -140,7 +197,6 @@
             (input)="setText('prizeDescription', $event)"
           />
         </label>
-
         <label class="field field--wide">
           <span>Description</span>
           <textarea
@@ -156,6 +212,7 @@
           [questions]="draft.entryQuestions"
           (change)="store.updateDraft('entryQuestions', $event)"
         />
+        <cp-review-more-details class="field--wide" />
       </div>
 
       @if (store.publishIssue(); as issue) {
@@ -165,7 +222,7 @@
       @if (store.confirmingDelete()) {
         <div class="confirm" role="alertdialog" aria-label="Confirm delete" data-testid="delete-confirm">
           <p>
-            Delete “{{ selected.title }}” permanently? Its entry routes, comments and every user's tracking
+            Delete “{{ selected.title }}” permanently? Its known URLs, comments and every user's tracking
             for it are removed too. This cannot be undone.
           </p>
           <div class="confirm__actions">
@@ -183,7 +240,7 @@
             type="button"
             class="btn btn--neutral"
             data-testid="action-save"
-            [disabled]="store.saving() || !store.dirty() || (store.selected()?.status === 'live' && !!store.publishIssue())"
+            [disabled]="store.saving() || !store.dirty() || (store.selected()?.status === 'live' ? !!store.publishIssue() : !!store.detailIssue())"
             (click)="store.saveEdits()"
           >
             Save changes

@@ -92,11 +92,11 @@ function toCompetitionType(value: unknown): string | null {
   return (COMPETITION_TYPE_SLUGS as readonly string[]).includes(slug) ? slug : null;
 }
 
-function toBoundedInt(value: unknown, min: number, max: number): number | null {
+export function toBoundedInt(value: unknown, min: number, max: number): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null;
 }
 
-function toShortText(value: unknown, max: number): string | null {
+export function toShortText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') {
     return null;
   }
@@ -104,7 +104,7 @@ function toShortText(value: unknown, max: number): string | null {
   return trimmed === '' ? null : trimmed.slice(0, max);
 }
 
-function toRequirements(value: unknown): string[] {
+export function toRequirements(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
   }

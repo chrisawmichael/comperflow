@@ -302,7 +302,7 @@ function nullableText(raw: unknown): string | null {
   return trimmed === '' ? null : trimmed.slice(0, 2000);
 }
 
-function extractJsonObject(content: string): Record<string, unknown> {
+export function extractJsonObject(content: string): Record<string, unknown> {
   const cleaned = content.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/i, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');

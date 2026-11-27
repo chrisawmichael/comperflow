@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   daysRemaining,
+  drawDateText,
   endDateLabel,
   filterCompetitions,
   formatDate,
@@ -141,4 +142,15 @@ describe('formatting', () => {
     expect(formatRelativeTime(new Date('2026-11-02T09:00:00.000Z'), now)).toBe('Synced 3h ago');
   });
 
+});
+
+describe('drawDateText', () => {
+  it('formats a known draw date', () => {
+    expect(drawDateText('2026-12-07')).toBe('Draw 7 Dec 2026');
+  });
+
+  it('is null when the draw date is unknown', () => {
+    expect(drawDateText(null)).toBeNull();
+    expect(drawDateText(undefined)).toBeNull();
+  });
 });

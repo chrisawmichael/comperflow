@@ -36,6 +36,9 @@
         <div>
           <dt>Closing</dt>
           <dd class="tabular">{{ card.endDate }}</dd>
+          @if (card.draw) {
+            <dd class="draw tabular" data-testid="draw-date">{{ card.draw }}</dd>
+          }
         </div>
       </dl>
 

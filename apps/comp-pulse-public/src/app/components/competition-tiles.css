@@ -90,6 +90,11 @@
   font-size: 0.82rem;
 }
 
+.tile__meta .draw {
+  color: var(--color-text-tertiary);
+  font-size: 0.72rem;
+}
+
 .tile__meta .prize {
   color: var(--color-accent);
   font-weight: 650;

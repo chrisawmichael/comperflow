@@ -5,7 +5,7 @@ import { ClampedText } from './clamped-text';
 import { EntryQuestion } from './entry-question';
 import { SiblingRoutes } from './sibling-routes';
 import { TrackingToggle } from './tracking-toggle';
-import { daysRemaining, endDateLabel, formatDate, formatPrize } from '../models/view';
+import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } from '../models/view';
 
 @Component({
   selector: 'cp-competition-table',
@@ -46,6 +46,7 @@ export class CompetitionTable {
       return {
         competition,
         endDate: formatDate(competition.endDate),
+        draw: drawDateText(competition.drawDate),
         endLabel: endDateLabel(competition.endDate),
         prize: formatPrize(competition.prizeValue),
         soon: remaining !== null && remaining >= 0 && remaining <= 3,

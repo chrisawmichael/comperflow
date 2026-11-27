@@ -63,6 +63,9 @@
           </td>
           <td class="cell-date">
             <span class="date tabular">{{ row.endDate }}</span>
+            @if (row.draw) {
+              <span class="draw tabular" data-testid="draw-date">{{ row.draw }}</span>
+            }
             <span class="pill" [class.pill--soon]="row.soon" [class.pill--closed]="row.closed">{{ row.endLabel }}</span>
           </td>
           <td class="cell-prize tabular" [title]="row.prize">{{ row.prize }}</td>

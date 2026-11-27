@@ -121,6 +121,10 @@ export function formatDate(endDate: string | null): string {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
+/** "Draw 7 Dec 2026", or null when the draw date is not known. */
+export function drawDateText(drawDate: string | null | undefined): string | null {
+  return drawDate ? `Draw ${formatDate(drawDate)}` : null;
+}
 export function formatPrize(value: number | null): string {
   if (value === null) {
     return '—';

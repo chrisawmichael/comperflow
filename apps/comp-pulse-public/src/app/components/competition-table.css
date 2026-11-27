@@ -130,6 +130,12 @@ thead th.col-track,
   font-size: 0.82rem;
 }
 
+.draw {
+  display: block;
+  color: var(--color-text-tertiary);
+  font-size: 0.72rem;
+}
+
 .pill {
   display: inline-block;
   margin-top: 0.18rem;

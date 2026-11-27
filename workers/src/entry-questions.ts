@@ -45,35 +45,12 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     Also fill it when the page states it ("Answer: X") or it is a plain fact you are certain of. When nothing indicates the answer, use null. Never guess.
     A forum post may give the answer without the question: then fill answer and leave question null. Never put an "Answer: ..." line in question.
     Posters write such a line in many ways: "Answer: X", "Answer- X", "Answer - X", "Ans: X", "A: X", "Answers: X, Y", in bold, in a quote or spoiler block, or with the answer on the next line.
-    Each of these is an answer the entrant must give, even though the question is not on the page: always return it as an item with question null and the answer text without the label.
+    Each of these is an answer the entrant must give, even though the question is not on the page: always return it as an item with question null and only the answer text: no label, no ** or other markup, and never copy the answer into question.
     A line listing several answers for several questions ("Answers: X, Y") becomes one item per answer, in order. Do not return [] when the post states an answer.
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
   - kind is "tiebreaker" for a deciding sentence such as "Complete the sentence in 15 words or fewer", otherwise "question". Give a tie-breaker an answer only when the page gives one.
   - Buttons and status words on the page, such as "Entered", "Skipped", "Next" or "Submit", are page controls. They are not questions and not answers: never put them in entryQuestions.`;
 
-/** A line that only labels an answer: "Answer: X", "Answer- X", "Ans: X", "Answers: X", optionally in bold. */
-const ANSWER_LINE = /^[\s*_]*(?:answers?|ans)[\s*_]*[:\-–—][\s*_]*(.+)$/i;
-/**
- * Finds the one answer a post states without its question. Returns null when
- * there is none or when several differ, so a thread with many answers is left
- * to the model.
- */
-export function findStatedAnswer(text: string): string | null {
-  const found = new Set<string>();
-  const lines = text.split('\n').map((line) => line.trim());
-  for (let i = 0; i < lines.length; i += 1) {
-    const labelOnly = /^[\s*_]*(?:answers?|ans)[\s*_]*[:\-–—][\s*_]*$/i.test(lines[i]);
-    const match = ANSWER_LINE.exec(lines[i]);
-    const value = match ? stripEmphasis(match[1]) : labelOnly ? stripEmphasis(lines[i + 1] ?? '') : '';
-    if (value !== '' && value.length <= 200) {
-      found.add(value);
-    }
-  }
-  return found.size === 1 ? [...found][0] : null;
-}
-function stripEmphasis(value: string): string {
-  return value.replace(/^[\s*_]+|[\s*_]+$/g, '');
-}
 /** Validates a model or request value into a clean list: trimmed, de-duplicated, capped. */
 export function parseEntryQuestions(value: unknown): EntryQuestion[] {
   if (!Array.isArray(value)) {
@@ -89,13 +66,9 @@ export function parseEntryQuestions(value: unknown): EntryQuestion[] {
     let question = toText(record['question']);
     let answer = toText(record['answer']);
     // Forum posts often give only "Answer: X". Never let that line sit in the question field.
-    const answerLine = question ? ANSWER_LINE.exec(question) : null;
+    const answerLine = question ? /^answers?\s*[:\-–]\s*(.+)$/i.exec(question) : null;
     if (answerLine) {
-      answer = answer ?? toText(stripEmphasis(answerLine[1]));
-      question = null;
-    }
-    // A model that copies a bold answer into both fields has no question.
-    if (question !== null && answer !== null && questionKey(question) === questionKey(answer)) {
+      answer = answer ?? toText(answerLine[1]);
       question = null;
     }
     if (question === null && answer === null) {

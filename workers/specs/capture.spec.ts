@@ -316,42 +316,18 @@ describe('forum post that states only the answer', () => {
     });
   }
   const expected = [{ question: null, answer: 'All of the above', kind: 'question' }];
-  for (const [name, line] of Object.entries(FORUM_ANSWER_LINES)) {
-    it(`stores the answer when the model returns no entry (${name})`, () => {
-      const parsed = parsePageAnalysis(forumReply([]), forumAnswerPage(line));
-      assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
-    });
-  }
-  it('keeps the model answer and does not add a second one', () => {
+  it('keeps an answer-only entry the model returns', () => {
     const parsed = parsePageAnalysis(forumReply(expected), forumAnswerPage(FORUM_ANSWER_LINES['plain']));
     assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
   });
-  it('removes a bold answer the model copied into the question', () => {
-    const copied = [{ question: 'All of the above', answer: 'All of the above', kind: 'question' }];
-    const parsed = parsePageAnalysis(forumReply(copied), forumAnswerPage(FORUM_ANSWER_LINES['bold']));
-    assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
-  });
-  it('moves a bold "**Answers- X**" label out of the question', () => {
-    const parsed = parsePageAnalysis(
-      forumReply([{ question: '**Answer- All of the above**', answer: null, kind: 'question' }]),
-      forumAnswerPage(FORUM_ANSWER_LINES['bold']),
-    );
-    assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
-  });
-  it('adds nothing when the page states two different answers', () => {
-    const page = forumAnswerPage('Answer- Yes\nAnswer: No');
-    assert.deepEqual(parsePageAnalysis(forumReply([]), page).competitions[0].entryQuestions, []);
-  });
-  it('adds nothing when the thread has several listings', () => {
-    const two = JSON.parse(forumReply([])) as { competitions: Record<string, unknown>[] };
-    two.competitions.push({ ...two.competitions[0], url: 'https://gleam.io/giveaways/other' });
-    const parsed = parsePageAnalysis(JSON.stringify(two), forumAnswerPage(FORUM_ANSWER_LINES['plain']));
-    assert.equal(parsed.competitions.length, 2);
-    assert.deepEqual(parsed.competitions.map((c) => c.entryQuestions), [[], []]);
+  it('does not invent an answer the model did not return', () => {
+    const parsed = parsePageAnalysis(forumReply([]), forumAnswerPage(FORUM_ANSWER_LINES['plain']));
+    assert.deepEqual(parsed.competitions[0].entryQuestions, []);
   });
   it('tells the model how posters write an answer without the question', () => {
     const prompt = buildPageAnalysisPrompt(forumAnswerPage(FORUM_ANSWER_LINES['plain']));
     assert.match(prompt, /Answer- X/);
     assert.match(prompt, /Do not return \[\] when the post states an answer/);
+    assert.match(prompt, /never copy the answer into question/);
   });
 });

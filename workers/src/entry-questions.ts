@@ -37,6 +37,13 @@ export const ENTRY_QUESTIONS_SCHEMA: JsonSchema = {
 
 /** Prompt rules for the list. Appended to the capture prompt with the other extra-field rules. */
 export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz or skill question an entrant must answer to enter, in the order the page shows them (at most ${MAX_ENTRY_QUESTIONS}). Use [] when the page asks none.
+  Only include a question that tests knowledge or skill, or a tie-breaker, where the entrant has to supply or choose the answer. Entry forms also carry tick-boxes and yes/no
+  confirmations that are not questions, and these must never go in entryQuestions:
+  - eligibility confirmations, such as "Are you over 18 and a UK resident?" or "I confirm I am 18 or over". Put what they state in minAge and eligibility instead.
+  - agreeing to the terms, rules or privacy policy, such as "I accept the terms and conditions".
+  - marketing or contact consent, such as "Brand would like to send you offers by email" or "Keep me updated". Ignore these.
+  - newsletter sign-ups, follow or share actions. Those belong in entryRequirements when they are needed to enter.
+  A tick-box line ("[ ] ..." or "[x] ...") is a confirmation, not a quiz question, even when it is worded as a question. When a page's only questions are confirmations like these, entryQuestions is [].
   Each item has question, answer and kind.
   - question is the question copied as written, with the wording and punctuation left as they are. When the page lists answer options, put them in the same string after the question,
     for example "Does the PRO 3 work with sparkling water? Options: Yes / No / Only when its cold". Leave markers such as emojis out of the options. Use null when only the answer is known.

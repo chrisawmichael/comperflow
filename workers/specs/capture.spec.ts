@@ -458,3 +458,11 @@ describe('prize fields in the capture prompt', () => {
     assert.match(prompt, /Never estimate a value from the prize/);
   });
 });
+describe('form confirmations are not entry questions', () => {
+  it('tells the model to leave eligibility, terms and consent boxes out of entryQuestions', () => {
+    const prompt = buildPageAnalysisPrompt({ url: 'https://example.com', title: 'Win', text: 'Win a getaway' });
+    assert.match(prompt, /Only include a question that tests knowledge or skill, or a tie-breaker/);
+    assert.match(prompt, /Are you over 18 and a UK resident\?/);
+    assert.match(prompt, /marketing or contact consent/);
+  });
+});

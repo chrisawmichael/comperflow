@@ -1,6 +1,7 @@
+import type { EntryQuestionKind } from '@comp-pulse/shared-models';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from '@angular/core';
 
-/** The quiz question and its answer for a competition. Renders nothing when neither is known. */
+/** One quiz question (or tie-breaker) and its answer for a competition. Renders nothing when neither is known. */
 @Component({
   selector: 'cp-entry-question',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -9,7 +10,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal }
       <dl class="qa" data-testid="entry-question">
         @if (question()) {
           <div class="qa__row">
-            <dt>Question</dt>
+            <dt>{{ kind() === 'tiebreaker' ? 'Tie-breaker' : 'Question' }}</dt>
             <dd data-testid="entry-question-text">{{ question() }}</dd>
           </div>
         }
@@ -41,6 +42,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal }
 export class EntryQuestion {
   readonly question = input<string | null | undefined>(null);
   readonly answer = input<string | null | undefined>(null);
+  readonly kind = input<EntryQuestionKind>('question');
   protected readonly copied = signal(false);
   private timer: ReturnType<typeof setTimeout> | null = null;
 

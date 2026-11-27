@@ -22,7 +22,9 @@
       <p class="tile__description">{{ card.competition.description }}</p>
 
       <cp-sibling-routes [siblings]="card.competition.siblings" />
-      <cp-entry-question [question]="card.entry?.question" [answer]="card.entry?.answer" />
+      @for (entry of card.competition.entryQuestions; track $index) {
+        <cp-entry-question [question]="entry.question" [answer]="entry.answer" [kind]="entry.kind" />
+      }
       <dl class="tile__meta">
         <div>
           <dt>Prize</dt>

@@ -1,4 +1,4 @@
-import type { Competition, EntryQuestion, TrackingState } from '@comp-pulse/shared-models';
+import type { Competition, TrackingState } from '@comp-pulse/shared-models';
 
 export type ViewMode = 'table' | 'tiles';
 export type TrackingFilter = TrackingState | 'all';
@@ -154,7 +154,3 @@ export function formatRelativeTime(date: Date | null, now: Date = new Date()): s
   return `Synced ${hours}h ago`;
 }
 
-/** The listing shows one question: the first question-kind entry, or null when there is none. */
-export function firstQuestion(competition: Competition): EntryQuestion | null {
-  return competition.entryQuestions.find((entry) => entry.kind === 'question') ?? null;
-}

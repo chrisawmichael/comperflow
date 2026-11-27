@@ -516,7 +516,7 @@ Entry result:
 
 Response: `{ items, total, counts, labelFacets }`, where `counts` has `all`/`neutral`/`entered`/`ignored`.
 
-Each item carries `entryQuestions`, the ordered list `[{ "question", "answer", "kind" }]` (empty when the listing has none); the public app shows only the first `question`-kind entry. Each item also carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
+Each item carries `entryQuestions`, the ordered list `[{ "question", "answer", "kind" }]` (empty when the listing has none); the public app shows every entry in order, labelling tie-breakers. Each item also carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
 
 ### GET /api/competitions/:id
 

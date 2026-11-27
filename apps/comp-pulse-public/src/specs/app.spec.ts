@@ -167,12 +167,15 @@ describe('Quiz question and answer', () => {
     };
     TestBed.inject(CompetitionStore).refresh();
     fixture.detectChanges();
-    expect(count('[data-testid="entry-question"]')).toBe(1);
-    expect(element('[data-testid="entry-question-text"]').textContent).toContain('Which colour is the car?');
-    expect(element('[data-testid="entry-answer-text"]').textContent).toContain('Blue');
+    expect(count('[data-testid="entry-question"]')).toBe(3);
+    const questions = [...document.querySelectorAll('[data-testid="entry-question-text"]')].map((node) => node.textContent?.trim());
+    expect(questions).toEqual(['Tie-breaker', 'Which colour is the car?', 'Second question']);
+    const answers = [...document.querySelectorAll('[data-testid="entry-answer-text"]')].map((node) => node.textContent?.trim());
+    expect(answers).toEqual(['Blue', 'Red']);
+    expect(document.querySelector('[data-testid="entry-question"] dt')?.textContent).toContain('Tie-breaker');
     element<HTMLButtonElement>('[data-testid="view-tiles"]').click();
     fixture.detectChanges();
-    expect(count('[data-testid="competition-tile"] [data-testid="entry-question"]')).toBe(1);
+    expect(count('[data-testid="competition-tile"] [data-testid="entry-question"]')).toBe(3);
   });
   it('shows an answer on its own when the question is unknown', async () => {
     const [coffee] = api.response.items;

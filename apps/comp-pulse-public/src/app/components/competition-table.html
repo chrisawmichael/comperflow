@@ -47,7 +47,9 @@
               <cp-clamped-text [text]="row.competition.description" [lines]="2" />
             }
             <cp-sibling-routes [siblings]="row.competition.siblings" />
-            <cp-entry-question [question]="row.entry?.question" [answer]="row.entry?.answer" />
+            @for (entry of row.competition.entryQuestions; track $index) {
+              <cp-entry-question [question]="entry.question" [answer]="entry.answer" [kind]="entry.kind" />
+            }
             @if (row.competition.labels.length > 0) {
               <div class="labels">
                 @for (label of row.competition.labels; track label.slug) {

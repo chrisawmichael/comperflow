@@ -959,6 +959,79 @@ describe('dashboard and audit trail', () => {
   });
 });
 
+describe('draw date and clearable overrides', () => {
+  async function ingest(overrides: Record<string, unknown>, sourceId: string): Promise<IngestCompetitionResponse> {
+    return call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId,
+      draft: { ...draft(), ...overrides },
+    });
+  }
+  async function review(id: string, action: string, overrides: Record<string, unknown>) {
+    return call<{ competition: Competition }>('api_review_competition', { competitionId: id, action, overrides });
+  }
+  it('stores the draw date on ingest and returns it', async () => {
+    const inserted = await ingest({ title: 'DBTest Draw Date', drawDate: '2032-05-06' }, 'dbtest-draw-1');
+    assert.equal(inserted.competition.drawDate, '2032-05-06');
+    const fetched = await call<{ competition: Competition }>('api_get_competition', {
+      competitionId: inserted.competitionId,
+    });
+    assert.equal(fetched.competition.drawDate, '2032-05-06');
+    const none = await ingest({ title: 'DBTest No Draw Date' }, 'dbtest-draw-2');
+    assert.equal(none.competition.drawDate, null);
+  });
+  it('sets and clears the draw date through review overrides, and approves without one', async () => {
+    const inserted = await ingest({ title: 'DBTest Draw Override', endDate: '2032-06-01' }, 'dbtest-draw-3');
+    const id = inserted.competitionId;
+    const set = await review(id, 'save', { drawDate: '2032-06-10' });
+    assert.equal(set.competition.drawDate, '2032-06-10');
+    const kept = await review(id, 'save', { title: 'DBTest Draw Override Renamed' });
+    assert.equal(kept.competition.drawDate, '2032-06-10');
+    const cleared = await review(id, 'save', { drawDate: null });
+    assert.equal(cleared.competition.drawDate, null);
+    const approved = await review(id, 'approve', {});
+    assert.equal(approved.competition.status, 'live');
+  });
+  it('fills an empty draw date and entry frequency only, and never changes the status', async () => {
+    const first = await ingest(
+      { title: 'DBTest Fill Draw', endDate: '2032-07-01', entryFrequency: null, drawDate: null },
+      'dbtest-draw-4',
+    );
+    const id = first.competitionId;
+    const filled = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: id,
+      draft: { ...draft(), drawDate: '2032-07-09', entryFrequency: 'daily' },
+    });
+    assert.deepEqual(filled.filled.sort(), ['drawDate', 'entryFrequency']);
+    assert.equal(filled.competition.drawDate, '2032-07-09');
+    assert.equal(filled.competition.entryFrequency, 'daily');
+    assert.equal(filled.competition.status, 'pending');
+    const again = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: id,
+      draft: { ...draft(), drawDate: '2040-01-01', entryFrequency: 'weekly' },
+    });
+    assert.deepEqual(again.filled, []);
+    assert.equal(again.competition.drawDate, '2032-07-09');
+    assert.equal(again.competition.entryFrequency, 'daily');
+  });
+  it('clears the competition type and entry frequency with null, and ignores unknown values', async () => {
+    const inserted = await ingest(
+      { title: 'DBTest Clear Type', competitionType: 'instagram', entryFrequency: 'daily' },
+      'dbtest-draw-5',
+    );
+    const id = inserted.competitionId;
+    assert.equal(inserted.competition.competitionType, 'instagram');
+    const unknown = await review(id, 'save', { competitionType: 'no-such-type', entryFrequency: 'hourly' });
+    assert.equal(unknown.competition.competitionType, 'instagram');
+    assert.equal(unknown.competition.entryFrequency, 'daily');
+    const absent = await review(id, 'save', { title: 'DBTest Clear Type 2' });
+    assert.equal(absent.competition.competitionType, 'instagram');
+    assert.equal(absent.competition.entryFrequency, 'daily');
+    const cleared = await review(id, 'save', { competitionType: null, entryFrequency: null });
+    assert.equal(cleared.competition.competitionType, null);
+    assert.equal(cleared.competition.entryFrequency, null);
+  });
+});
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }

@@ -32,6 +32,7 @@ const SQL_FILES = [
   join('migrations', '20250101001000_auth_profiles.sql'),
   join('migrations', '20250101001100_account_data.sql'),
   join('migrations', '20250101001200_competition_questions.sql'),
+  join('migrations', '20250101001300_draw_date.sql'),
   'seed.sql',
 ];
 /** Test-only sample data. Loaded into the test database only, never the dev database. */

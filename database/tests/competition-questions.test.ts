@@ -17,7 +17,12 @@ import type {
 
 const TEST_DATABASE_URL =
   process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
-const MIGRATION = join(__dirname, '..', '..', 'supabase', 'migrations', '20250101001200_competition_questions.sql');
+const MIGRATIONS_DIR = join(__dirname, '..', '..', 'supabase', 'migrations');
+const MIGRATION = join(MIGRATIONS_DIR, '20250101001200_competition_questions.sql');
+/** Later migrations that redefine the same functions; re-running MIGRATION replaces them, so they are re-applied after it. */
+const LATER_MIGRATIONS = ['20250101001300_draw_date.sql'].map((file) =>
+  join(MIGRATIONS_DIR, file),
+);
 
 let db: Client;
 
@@ -94,6 +99,9 @@ describe('competition_questions schema', () => {
     const sql = await readFile(MIGRATION, 'utf8');
     await db.query(sql);
     await db.query(sql);
+    for (const file of LATER_MIGRATIONS) {
+      await db.query(await readFile(file, 'utf8'));
+    }
     const rows = await db.query('SELECT count(*)::int AS n FROM competition_questions WHERE competition_id = $1', [
       competitionId,
     ]);

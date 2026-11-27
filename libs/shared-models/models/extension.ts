@@ -37,6 +37,8 @@ export interface CapturedListing {
    * (camelCase, for example `entryQuestion`). Always empty for a new listing.
    */
   readonly filled: readonly string[];
+  /** True when the listing's terms and conditions were read and used for enrichment. */
+  readonly termsRead: boolean;
 }
 
 export interface CaptureResult {

@@ -4,8 +4,10 @@ import type {
   CompetitionCategory,
   CompetitionForum,
   CompetitionStatus,
+  EntryFrequency,
   EntryQuestion,
 } from './competition';
+import type { CompetitionTypeSlug } from './constants';
 import type { TrackingCounts, TrackingState } from './tracking';
 
 export type CompetitionSort = 'ending-soon' | 'newest' | 'prize-value' | 'title';
@@ -80,11 +82,54 @@ export interface ReviewOverrides {
   readonly description?: string;
   readonly url?: string;
   readonly endDate?: string | null;
+  readonly termsUrl?: string | null;
+  /** Null or empty clears the type. */
+  readonly competitionType?: CompetitionTypeSlug | null;
+  readonly startDate?: string | null;
+  readonly drawDate?: string | null;
+  readonly winnersCount?: number | null;
+  readonly minAge?: number | null;
+  readonly eligibility?: string | null;
+  readonly purchaseRequired?: boolean | null;
+  readonly accountRequired?: boolean | null;
+  readonly entryRequirements?: readonly string[];
   readonly labels?: readonly CompetitionCategory[];
+  /** Null clears the frequency. */
   readonly entryFrequency?: Competition['entryFrequency'];
   readonly prizeValue?: number | null;
   readonly prizeDescription?: string | null;
   readonly entryQuestions?: readonly EntryQuestion[];
+}
+
+/**
+ * Fields the terms and conditions state, each null when they say nothing about it.
+ * Returned for every field, including ones the listing already has; the client
+ * decides which differ.
+ */
+export interface TermsFindings {
+  readonly endDate: string | null;
+  readonly drawDate: string | null;
+  readonly startDate: string | null;
+  readonly winnersCount: number | null;
+  readonly minAge: number | null;
+  readonly eligibility: string | null;
+  readonly purchaseRequired: boolean | null;
+  readonly accountRequired: boolean | null;
+  /** Empty when the terms list none. */
+  readonly entryRequirements: readonly string[];
+  readonly entryFrequency: EntryFrequency | null;
+  readonly prizeValue: number | null;
+  readonly promoter: string | null;
+}
+/** Read terms for a listing. Either `text` (pasted) or a URL is used; the URL is `termsUrl`, else the stored one. */
+export interface TermsReadRequest {
+  readonly competitionId: string;
+  readonly termsUrl?: string;
+  readonly text?: string;
+}
+export interface TermsReadResponse {
+  readonly source: 'url' | 'text';
+  readonly findings: TermsFindings;
 }
 
 export interface ReviewCompetitionRequest {

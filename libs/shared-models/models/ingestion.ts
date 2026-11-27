@@ -21,6 +21,8 @@ export interface ExtractedCompetitionDraft {
   readonly competitionType?: string | null;
   /** ISO date the competition opens, when stated. */
   readonly startDate?: string | null;
+  /** ISO date the winner is drawn or announced, when stated. */
+  readonly drawDate?: string | null;
   readonly winnersCount?: number | null;
   /** Minimum entrant age in years, e.g. 18. */
   readonly minAge?: number | null;

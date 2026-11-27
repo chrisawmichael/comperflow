@@ -1,3 +1,4 @@
+import type { CompetitionTypeSlug } from './constants';
 import type { TrackingState } from './tracking';
 
 /**
@@ -44,6 +45,32 @@ export const COMPETITION_LABELS: readonly CategoryOption[] = [
 ] as const;
 
 export type EntryFrequency = 'one-off' | 'daily' | 'weekly' | 'monthly' | 'instant';
+/** Entry frequencies with display names, in the order the backoffice editor lists them. */
+export const ENTRY_FREQUENCY_OPTIONS = {
+  'one-off': 'One-off',
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  instant: 'Instant win',
+} as const satisfies Record<EntryFrequency, string>;
+/** Competition type display names. Match `competition_types.name` (seed.sql and migration 20250101000300). */
+export const COMPETITION_TYPE_OPTIONS = {
+  'simple-form': 'Simple Web Form',
+  gleam: 'Gleam',
+  rafflecopter: 'Rafflecopter',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  twitter: 'Twitter / X',
+  tiktok: 'TikTok',
+  youtube: 'YouTube',
+  email: 'Email Entry',
+  'text-to-win': 'Text to Win',
+  'instant-win': 'Instant Win',
+  creative: 'Creative Contest',
+  postal: 'Postal Entry',
+  app: 'App Only',
+  other: 'Other',
+} as const satisfies Record<CompetitionTypeSlug, string>;
 /** A quiz question, or a tie-breaker (a deciding sentence asked on the same form). */
 export type EntryQuestionKind = 'question' | 'tiebreaker';
 /**
@@ -106,8 +133,11 @@ export interface CompetitionChannel {
   readonly canonicalUrl: string;
   readonly source: string;
   readonly discoveredAt: string;
+  /** Why the URL was merged into the listing: 2 same promoter and closing date, 3 similar title. Null for the original. */
+  readonly mergeTier: 2 | 3 | null;
+  /** Title similarity (0 to 1) for a tier 3 merge, otherwise null. */
+  readonly mergeSimilarity: number | null;
 }
-
 /** Another live listing for the same prize, entered a different way (same promoter and end date). */
 export interface CompetitionSibling {
   readonly id: string;
@@ -132,6 +162,8 @@ export interface Competition {
   readonly competitionType?: string | null;
   readonly competitionTypeName?: string | null;
   readonly startDate?: string | null;
+  /** ISO date the winner is drawn or announced, when known. */
+  readonly drawDate?: string | null;
   readonly winnersCount?: number | null;
   readonly minAge?: number | null;
   readonly eligibility?: string | null;

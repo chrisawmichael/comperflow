@@ -168,6 +168,8 @@ export class FakeBackofficeApi {
           canonicalUrl: competition.canonicalUrl,
           source: 'feed',
           discoveredAt: '2026-11-01T09:00:00.000Z',
+          mergeTier: null,
+          mergeSimilarity: null,
         },
       ],
     });

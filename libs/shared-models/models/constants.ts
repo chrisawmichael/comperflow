@@ -24,6 +24,8 @@ export const COMPETITION_TYPE_SLUGS = [
   'other',
 ] as const;
 export type CompetitionTypeSlug = (typeof COMPETITION_TYPE_SLUGS)[number];
+/** Longest terms text read by the model, in characters. */
+export const MAX_TERMS_TEXT_CHARS = 100_000;
 /** Most entry questions kept per competition. The database applies the same literal 10. */
 export const MAX_ENTRY_QUESTIONS = 10;
 /** Longest question or answer text kept. The database applies the same 2000. */

@@ -398,6 +398,7 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
         channelAppended: response.channelAppended,
         status: response.competition?.status ?? 'pending',
         filled,
+        termsRead: false,
       });
 
       if (analysis.forum && deps.attachForum) {

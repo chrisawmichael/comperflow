@@ -97,6 +97,11 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       button.action.primary { background: #1f6feb; border-color: #2b7ff5; }
       button.action.primary:hover:not(:disabled) { background: #2a7bfa; }
       button.action:disabled { opacity: .55; cursor: progress; }
+      button.quiet {
+        justify-self: start; padding: 2px 0; border: 0; background: none;
+        color: #8fa3ba; font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer;
+      }
+      button.quiet:hover { color: #e9eef5; }
       .status { margin: 0; min-height: 18px; color: #9fb2c8; }
       .status.busy { color: #e3b341; }
       .status.ok { color: #39d98a; }
@@ -117,6 +122,7 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       <div class="body" data-body>
         <button class="action primary" data-capture>Capture page</button>
         <button class="action" data-enter>Enter competition</button>
+        <button class="quiet" data-copy title="Copy the exact request body that Capture page sends">Copy payload</button>
         <p class="status" data-status>Ready.</p>
         <ul class="log" data-log></ul>
       </div>
@@ -136,6 +142,7 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
   const log = pick<HTMLUListElement>('[data-log]');
   const captureButton = pick<HTMLButtonElement>('[data-capture]');
   const enterButton = pick<HTMLButtonElement>('[data-enter]');
+  const copyButton = pick<HTMLButtonElement>('[data-copy]');
   const toggle = pick<HTMLButtonElement>('[data-toggle]');
 
   let busy = false;
@@ -382,8 +389,42 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     }
   }
 
+  /** The async clipboard API needs a secure context; plain-http pages fall back to a hidden textarea. */
+  async function writeClipboard(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+      body.append(area);
+      area.select();
+      try {
+        return document.execCommand('copy');
+      } catch {
+        return false;
+      } finally {
+        area.remove();
+      }
+    }
+  }
+  /** Copies exactly what Capture page would send, without calling the API. */
+  async function copyPayload(): Promise<void> {
+    const json = JSON.stringify(pagePayload(), null, 2);
+    const copied = await writeClipboard(json);
+    clearLog();
+    if (copied) {
+      setStatus(`Copied payload (${json.length.toLocaleString('en-GB')} characters).`, 'ok');
+    } else {
+      setStatus('Could not copy to the clipboard.', 'error');
+    }
+  }
   captureButton.addEventListener('click', () => {
     void start('capture');
+  });
+  copyButton.addEventListener('click', () => {
+    void copyPayload();
   });
 
   enterButton.addEventListener('click', () => {

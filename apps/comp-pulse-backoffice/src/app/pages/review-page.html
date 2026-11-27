@@ -11,6 +11,7 @@
     <div class="head-tools">
       <cp-theme-toggle />
       <cp-account-menu signOutTo="/login" />
+      <span class="local-chip">Local control panel</span>
       <button type="button" class="refresh" data-testid="backoffice-refresh" [disabled]="store.loading()" (click)="store.refresh()">
         {{ store.loading() ? 'Syncing…' : 'Refresh' }}
       </button>

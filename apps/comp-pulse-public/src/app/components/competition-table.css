@@ -43,7 +43,7 @@ tbody tr:hover {
 
 td {
   padding: 0.75rem 0.9rem;
-  vertical-align: middle;
+  vertical-align: top;
 }
 
 /* Closing, prize and tracking hold short, fixed-width content: width 1% plus nowrap shrinks

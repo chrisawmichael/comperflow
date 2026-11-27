@@ -28,11 +28,8 @@ export interface ChipToggle {
             (click)="emit(option.value, 'cycle')"
             (contextmenu)="exclude($event, option.value)"
           >
-            @if (option.state === 'include') {
-              <span class="chip__mark" aria-hidden="true">✓</span>
-            } @else if (option.state === 'exclude') {
-              <span class="chip__mark" aria-hidden="true">⊘</span>
-            }
+            <!-- The mark slot is always there, so a chip keeps its width in every state. -->
+            <span class="chip__mark" aria-hidden="true">{{ option.state === 'include' ? '✓' : option.state === 'exclude' ? '⊘' : '' }}</span>
             <span class="chip__label">{{ option.label }}</span>
             <span class="chip__count tabular">{{ option.count }}</span>
           </button>

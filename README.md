@@ -20,7 +20,7 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 
 ## State management
 
-Shared state lives in NgRx Signals `signalStore`s (`@ngrx/signals`): `CompetitionStore` (public), `ReviewStore`, `PublishedStore` and `StatsStore` (backoffice) and `AuthStore` (`libs/auth`, session, profile and sign-in actions; the interceptor reads its token). Reusable store features live in `libs/store-features`. Async work uses `rxMethod`, not `.subscribe()`. State local to one component stays in plain signals.
+Shared state lives in NgRx Signals `signalStore`s (`@ngrx/signals`): `CompetitionStore` (public), `ReviewStore` and `StatsStore` (backoffice) and `AuthStore` (`libs/auth`, session, profile and sign-in actions; the interceptor reads its token). Reusable store features live in `libs/store-features`. Async work uses `rxMethod`, not `.subscribe()`. State local to one component stays in plain signals.
 
 ## Project Structure
 
@@ -35,7 +35,7 @@ comp-pulse/
 │   │   ├── vercel.json             # SPA rewrite: every path serves index.html
 │   │   └── package.json
 │   ├── comp-pulse-backoffice/      # Private admin curation & review panel
-│   │   ├── src/app/                # review queue, published screen, editor, NgRx Signals stores
+│   │   ├── src/app/                # review queue, editor, NgRx Signals stores
 │   │   ├── src/specs/
 │   │   └── e2e/                    # glassbox journeys + page objects (anonymous redirect to /login)
 │   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
@@ -360,7 +360,7 @@ Shortcuts never fire while focus is in a text field, and never with Alt held.
 | `Ctrl`/`⌘` + `Enter` | Approve & publish |
 | `Ctrl`/`⌘` + `Backspace`, or `Delete` | Reject (reversible with Reopen) |
 
-Permanent delete has no shortcut.
+Permanent delete has no shortcut. Use the Delete button in the editor, available for a listing in any status; it asks for confirmation first.
 
 ## HTTP API
 Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge — the API layer holds no SQL.

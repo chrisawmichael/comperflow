@@ -10,6 +10,7 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 - [Setup Instructions](#setup-instructions)
 - [Local AI Configuration](#local-ai-configuration)
 - [Chrome Extension](#chrome-extension)
+- [Directory Filters](#directory-filters)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [HTTP API](#http-api)
 - [Privacy and data](#privacy-and-data)
@@ -349,6 +350,18 @@ To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data d
 - All network calls happen in the service worker. A content script inherits the page's origin, so a direct `fetch` to the local API would be blocked by CORS; the worker has host permission and is exempt.
 - `content.ts` is compiled as a classic script (no `import`/`export`) because Chrome does not load content scripts as modules. `background.ts` is an ES module.
 - The panel lives in a shadow root, so page styles cannot leak in either direction.
+
+## Directory Filters
+
+The public directory has two rows of filter chips, **Prize type** and **Entry route**. Each chip has three states, cycled by clicking:
+
+| State | Look | Effect |
+| --- | --- | --- |
+| No effect | Neutral outline | The chip does not filter |
+| Include | Green, pressed in, ✓ | Show only listings with this value. Several included chips in a row mean any of them |
+| Exclude | Red, pressed in, struck through | Hide listings with this value, whatever else is selected |
+
+Right-click a chip to exclude it in one step. The two rows combine, so including Cash and excluding Gleam shows cash prizes not entered through Gleam. A line under the chips says what is active ("Showing Cash or Tech, via Gleam · Hiding Instagram") with a **Clear** link; with no chips set it shows a one-time tip.
 
 ## Keyboard Shortcuts
 

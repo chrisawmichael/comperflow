@@ -110,12 +110,12 @@ describe('CompetitionStore', () => {
     expect(store.competitions()).toHaveLength(1);
 
     store.setSearch('');
-    store.toggleChip('labels', 'cars', 'include');
+    store.toggleChip('labels', 'cars', 'cycle');
     expect(store.competitions()).toEqual([expect.objectContaining({ id: 'car' })]);
     expect(store.activeFilterCount()).toBe(1);
-    store.toggleChip('labels', 'cars', 'exclude');
+    store.toggleChip('labels', 'cars', 'cycle');
     expect(store.competitions()).toEqual([expect.objectContaining({ id: 'coffee' })]);
-    store.toggleChip('labels', 'cars', 'exclude');
+    store.toggleChip('labels', 'cars', 'cycle');
     expect(store.labelChips().size).toBe(0);
     store.setTrackingFilter('entered');
     expect(store.competitions()).toEqual([expect.objectContaining({ id: 'coffee' })]);

@@ -49,6 +49,17 @@
       [options]="store.routeOptions()"
       (toggled)="store.toggleChip('routes', $event.value, $event.gesture)"
     />
+    @if (chipSummary(); as summary) {
+      <p class="chip-note" data-testid="chip-summary" aria-live="polite">
+        {{ summary }}
+        <button type="button" class="chip-note__action" data-testid="chip-clear" (click)="store.clearChips()">Clear</button>
+      </p>
+    } @else if (!hintDismissed()) {
+      <p class="chip-note" data-testid="chip-hint">
+        Click a filter to show only those. Click again to hide them instead.
+        <button type="button" class="chip-note__action" data-testid="chip-hint-dismiss" aria-label="Dismiss tip" (click)="dismissHint()">Got it</button>
+      </p>
+    }
   </div>
   <div class="toolbar__row toolbar__row--secondary">
     <div class="tabs" role="group" aria-label="Tracking state">

@@ -124,7 +124,7 @@ describe('Page meta', () => {
     const meta = TestBed.inject(Meta);
     expect(title.getTitle()).toBe(DEFAULT_META.title);
     expect(meta.getTag('name="description"')?.content).toBe(DEFAULT_META.description);
-    TestBed.inject(CompetitionStore).toggleChip('labels', 'cars', 'include');
+    TestBed.inject(CompetitionStore).toggleChip('labels', 'cars', 'cycle');
     fixture.detectChanges();
     await fixture.whenStable();
     expect(title.getTitle()).toBe(directoryMeta(['Cars']).title);

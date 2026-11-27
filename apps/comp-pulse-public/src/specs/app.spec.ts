@@ -232,3 +232,44 @@ describe('Sibling routes, prize summary and answer copy', () => {
     expect(element('[data-testid="entry-answer-copy"]').textContent).toContain('Copied');
   });
 });
+describe('Three-state filter chips', () => {
+  function chip(value: string): HTMLButtonElement {
+    return element<HTMLButtonElement>(`[data-testid="labels-chip-${value}"]`);
+  }
+  function click(value: string): void {
+    chip(value).click();
+    fixture.detectChanges();
+  }
+  it('cycles no effect, include, exclude and back, and states each in words', () => {
+    expect(chip('cars').dataset['state']).toBe('none');
+    expect(chip('cars').getAttribute('aria-label')).toContain('no filter');
+    click('cars');
+    expect(chip('cars').dataset['state']).toBe('include');
+    expect(chip('cars').getAttribute('aria-label')).toContain('showing only these');
+    expect(element('[data-testid="chip-summary"]').textContent).toContain('Showing Cars');
+    click('cars');
+    expect(chip('cars').dataset['state']).toBe('exclude');
+    expect(element('[data-testid="chip-summary"]').textContent).toContain('Hiding Cars');
+    click('cars');
+    expect(chip('cars').dataset['state']).toBe('none');
+    expect(count('[data-testid="chip-summary"]')).toBe(0);
+  });
+  it('right-click hides straight away, and Clear resets every chip', () => {
+    chip('tech').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(chip('tech').dataset['state']).toBe('exclude');
+    click('cars');
+    expect(element('[data-testid="chip-summary"]').textContent?.replace(/\s+/g, ' ')).toContain('Showing Cars · Hiding Tech');
+    element<HTMLButtonElement>('[data-testid="chip-clear"]').click();
+    fixture.detectChanges();
+    expect(chip('cars').dataset['state']).toBe('none');
+    expect(chip('tech').dataset['state']).toBe('none');
+  });
+  it('shows the tip until it is dismissed, and remembers that', () => {
+    expect(count('[data-testid="chip-hint"]')).toBe(1);
+    element<HTMLButtonElement>('[data-testid="chip-hint-dismiss"]').click();
+    fixture.detectChanges();
+    expect(count('[data-testid="chip-hint"]')).toBe(0);
+    expect(localStorage.getItem('cp-chip-hint-dismissed')).toBe('true');
+  });
+});

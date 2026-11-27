@@ -282,6 +282,9 @@ export const CompetitionStore = signalStore(
       setViewMode(mode: ViewMode): void {
         patchState(store, { viewMode: mode });
       },
+      clearChips(): void {
+        patchState(store, { labelChips: new Map(), routeChips: new Map() });
+      },
       clearFilters(): void {
         patchState(store, {
           search: '',

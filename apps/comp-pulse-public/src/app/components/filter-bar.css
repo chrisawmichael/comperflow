@@ -185,3 +185,24 @@
   display: grid;
   gap: 0.45rem;
 }
+.chip-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: 0.74rem;
+}
+.chip-note__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip-note__action:hover {
+  text-decoration: underline;
+}

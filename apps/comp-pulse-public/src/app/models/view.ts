@@ -6,8 +6,8 @@ export type TrackingFilter = TrackingState | 'all';
 /** A chip is either required (include) or forbidden (exclude). Absent means no opinion. */
 export type ChipState = 'include' | 'exclude';
 export type ChipFilter = ReadonlyMap<string, ChipState>;
-/** Click includes, right-click or the "−" control excludes. */
-export type ChipGesture = 'include' | 'exclude';
+/** A click cycles none → include → exclude → none. Right-click jumps to exclude (again clears). */
+export type ChipGesture = 'cycle' | 'exclude';
 
 export interface CompetitionsFilters {
   readonly search: string;
@@ -20,9 +20,14 @@ export interface CompetitionsFilters {
 
 const DAY_MS = 86_400_000;
 
-/** The same gesture again clears the chip; the other gesture switches it. */
 export function nextChipState(current: ChipState | undefined, gesture: ChipGesture): ChipState | null {
-  return current === gesture ? null : gesture;
+  if (gesture === 'exclude') {
+    return current === 'exclude' ? null : 'exclude';
+  }
+  if (current === undefined) {
+    return 'include';
+  }
+  return current === 'include' ? 'exclude' : null;
 }
 
 /**

@@ -78,9 +78,11 @@ describe('filterCompetitions', () => {
 });
 
 describe('include / exclude chips', () => {
-  it('same gesture clears, other gesture switches', () => {
-    expect(nextChipState(undefined, 'include')).toBe('include');
-    expect(nextChipState('include', 'include')).toBeNull();
+  it('a click cycles none, include, exclude; right-click jumps to exclude or clears it', () => {
+    expect(nextChipState(undefined, 'cycle')).toBe('include');
+    expect(nextChipState('include', 'cycle')).toBe('exclude');
+    expect(nextChipState('exclude', 'cycle')).toBeNull();
+    expect(nextChipState(undefined, 'exclude')).toBe('exclude');
     expect(nextChipState('include', 'exclude')).toBe('exclude');
     expect(nextChipState('exclude', 'exclude')).toBeNull();
   });

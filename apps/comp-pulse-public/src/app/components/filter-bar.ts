@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { CompetitionStore } from '../store/competition-store';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { CompetitionStore, type ChipOption } from '../store/competition-store';
 import { FilterChips } from './filter-chips';
 import type { TrackingFilter, ViewMode } from '../models/view';
 
@@ -9,6 +9,16 @@ interface TrackingTab {
   readonly count: number;
 }
 
+const CHIP_HINT_KEY = 'cp-chip-hint-dismissed';
+function names(options: readonly ChipOption[], state: 'include' | 'exclude'): string[] {
+  return options.filter((option) => option.state === state).map((option) => option.label);
+}
+function joinOr(items: readonly string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`;
+}
+function joinAnd(items: readonly string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
 @Component({
   selector: 'cp-filter-bar',
   imports: [FilterChips],
@@ -18,6 +28,22 @@ interface TrackingTab {
 })
 export class FilterBar {
   protected readonly store = inject(CompetitionStore);
+  protected readonly hintDismissed = signal(globalThis.localStorage?.getItem(CHIP_HINT_KEY) === 'true');
+  /** Plain-words summary of the chip filters, e.g. "Showing Cash or Tech, via Gleam · Hiding Instagram". */
+  protected readonly chipSummary = computed(() => {
+    const labels = this.store.labelOptions();
+    const routes = this.store.routeOptions();
+    const routesShown = names(routes, 'include');
+    const showing = [joinOr(names(labels, 'include')), routesShown.length > 0 ? `via ${joinOr(routesShown)}` : '']
+      .filter(Boolean)
+      .join(', ');
+    const hiding = joinAnd([...names(labels, 'exclude'), ...names(routes, 'exclude')]);
+    return [showing ? `Showing ${showing}` : '', hiding ? `Hiding ${hiding}` : ''].filter(Boolean).join(' · ');
+  });
+  protected dismissHint(): void {
+    this.hintDismissed.set(true);
+    globalThis.localStorage?.setItem(CHIP_HINT_KEY, 'true');
+  }
 
   protected readonly tabs = computed<readonly TrackingTab[]>(() => [
     { value: 'all', label: 'All', count: this.store.counts().all },

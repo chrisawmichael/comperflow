@@ -47,8 +47,9 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     Posters write such a line in many ways: "Answer: X", "Answer- X", "Answer - X", "Ans: X", "A: X", "Answers: X, Y", in bold, in a quote or spoiler block, or with the answer on the next line.
     Each of these is an answer the entrant must give, even though the question is not on the page: always return it as an item with question null and only the answer text: no label, no ** or other markup, and never copy the answer into question.
     A line listing several answers for several questions ("Answers: X, Y") becomes one item per answer, in order. Do not return [] when the post states an answer.
+    Example: a post containing the line "**Answer- Blue**" (or "Answer-" with "Blue" on the next line) gives {"question": null, "answer": "Blue", "kind": "question"}. It never gives {"question": "Blue", "answer": "Blue"}: the question field holds only a question the page actually asks.
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
-  - kind is "tiebreaker" for a deciding sentence such as "Complete the sentence in 15 words or fewer", otherwise "question". Give a tie-breaker an answer only when the page gives one.
+  - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". Everything else, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.
   - Buttons and status words on the page, such as "Entered", "Skipped", "Next" or "Submit", are page controls. They are not questions and not answers: never put them in entryQuestions.`;
 
 /** Validates a model or request value into a clean list: trimmed, de-duplicated, capped. */

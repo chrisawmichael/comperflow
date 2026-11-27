@@ -108,7 +108,8 @@ Rules:
   prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
 - promoter is the brand or organisation running the competition (e.g. "Tesco"), or null when the page does not say. Never use the forum poster's username.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
-- prizeValue is the total retail value in GBP as a number, or null when unknown.
+- prizeDescription names the prize itself in a short phrase, as the page describes it (for example "A Bates saddle of your choice" or "£1,000 cash"), or null when the page does not say.
+- prizeValue is the prize's value in GBP as a number, only when the page states it (for example "worth £1,500", "RRP £299" or "£500 cash"). Otherwise null. Never estimate a value from the prize, and never put prize text or anything other than a stated amount here.
 - description is one factual sentence of at most 240 characters. No marketing language.
 ${DRAFT_EXTRA_PROMPT_RULES}
 - forum is the forum name and slug (lower-case, hyphenated) for "forum" pages, otherwise null.

@@ -19,6 +19,9 @@
       @if (card.competition.promoter) {
         <p class="tile__promoter">{{ card.competition.promoter }}</p>
       }
+      @if (card.competition.prizeDescription) {
+        <p class="prize-line" data-testid="prize-description"><span class="prize-line__label">Prize:</span> {{ card.competition.prizeDescription }}</p>
+      }
       <p class="tile__description">{{ card.competition.description }}</p>
 
       <cp-sibling-routes [siblings]="card.competition.siblings" />
@@ -28,7 +31,7 @@
       <dl class="tile__meta">
         <div>
           <dt>Prize</dt>
-          <dd class="prize tabular" [class.prize--text]="card.prizeEstimated">{{ card.prize }}</dd>
+          <dd class="prize tabular">{{ card.prize }}</dd>
         </div>
         <div>
           <dt>Closing</dt>

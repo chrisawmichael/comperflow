@@ -281,7 +281,7 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured |
+| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 

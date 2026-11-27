@@ -43,6 +43,9 @@
                 <span class="frequency">{{ row.competition.entryFrequency }} entry</span>
               }
             </div>
+            @if (row.competition.prizeDescription) {
+              <p class="prize-line" data-testid="prize-description"><span class="prize-line__label">Prize:</span> {{ row.competition.prizeDescription }}</p>
+            }
             @if (row.competition.description) {
               <cp-clamped-text [text]="row.competition.description" [lines]="2" />
             }
@@ -62,7 +65,7 @@
             <span class="date tabular">{{ row.endDate }}</span>
             <span class="pill" [class.pill--soon]="row.soon" [class.pill--closed]="row.closed">{{ row.endLabel }}</span>
           </td>
-          <td class="cell-prize tabular" [class.cell-prize--text]="row.prizeEstimated" [title]="row.prize">{{ row.prize }}</td>
+          <td class="cell-prize tabular" [title]="row.prize">{{ row.prize }}</td>
           <td class="cell-track">
             <cp-tracking-toggle
               [competitionId]="row.competition.id"

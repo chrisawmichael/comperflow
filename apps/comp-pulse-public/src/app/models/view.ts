@@ -121,14 +121,6 @@ export function formatDate(endDate: string | null): string {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
-/** Prize column text: the value when known, otherwise the prize description, otherwise a dash. */
-export function prizeSummary(value: number | null, description: string | null | undefined): string {
-  if (value !== null) {
-    return formatPrize(value);
-  }
-  const text = description?.trim();
-  return text ? text : '—';
-}
 export function formatPrize(value: number | null): string {
   if (value === null) {
     return '—';

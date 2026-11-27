@@ -81,7 +81,8 @@ Rules:
 - labels: one or more of "cash", "cars", "holidays", "tech", "gaming", "food-drink", "vouchers", "tickets", "home-garden", "family", "other". Use more than one when the prize genuinely fits several.</string>
 - promoter is the brand or organisation running the competition, or null when not stated.
 - endDate must be an ISO date (YYYY-MM-DD). Use null when no closing date is stated.
-- prizeValue is the total retail value in GBP as a number, without currency symbols. Use null when unknown.
+- prizeDescription names the prize itself in a short phrase, as the post describes it, or null when it does not say.
+- prizeValue is the prize's value in GBP as a number without currency symbols, only when the post states it ("worth £1,500", "RRP £299", "£500 cash"). Otherwise null. Never estimate it.
 - entryQuestions lists each quiz question the competition asks, in order, with its correct answer (kind "tiebreaker" for a deciding sentence). Only answer when the source text states or clearly implies the answer; otherwise use null. Use [] when there are none.
 - description is one factual sentence (max 240 characters). No marketing language.
 - Never invent a prize, date or URL.

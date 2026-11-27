@@ -331,3 +331,11 @@ describe('forum post that states only the answer', () => {
     assert.match(prompt, /never copy the answer into question/);
   });
 });
+describe('prize fields in the capture prompt', () => {
+  it('separates the prize from its value and forbids estimates', () => {
+    const prompt = buildPageAnalysisPrompt({ url: 'https://example.com', title: 'Win', text: 'Win a saddle' });
+    assert.match(prompt, /prizeDescription names the prize itself/);
+    assert.match(prompt, /prizeValue .* only when the page states it/);
+    assert.match(prompt, /Never estimate a value from the prize/);
+  });
+});

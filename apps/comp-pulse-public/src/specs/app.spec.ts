@@ -209,12 +209,16 @@ describe('Sibling routes, prize summary and answer copy', () => {
     expect(element('[data-testid="sibling-s2"]').textContent?.trim()).toBe('example.com');
     expect(element<HTMLAnchorElement>('[data-testid="sibling-s1"]').href).toBe('https://instagram.com/p/x');
   });
-  it('falls back to the prize description when there is no value', async () => {
+  it('shows a dash for an unknown value and the prize description above the description', async () => {
     const [coffee] = api.response.items;
     await show([{ ...coffee, prizeValue: null, prizeDescription: 'A year of coffee' }]);
-    expect(element('.cell-prize').textContent?.trim()).toBe('A year of coffee');
+    expect(element('.cell-prize').textContent?.trim()).toBe('—');
+    expect(element('[data-testid="prize-description"]').textContent).toContain('A year of coffee');
+    await show([{ ...coffee, prizeValue: 250, prizeDescription: 'A year of coffee' }]);
+    expect(element('.cell-prize').textContent?.trim()).toBe('£250');
     await show([{ ...coffee, prizeValue: null, prizeDescription: null }]);
     expect(element('.cell-prize').textContent?.trim()).toBe('—');
+    expect(count('[data-testid="prize-description"]')).toBe(0);
   });
   it('copies the answer to the clipboard on click', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

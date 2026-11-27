@@ -3,7 +3,7 @@ import type { Competition } from '@comp-pulse/shared-models';
 import { EntryQuestion } from './entry-question';
 import { SiblingRoutes } from './sibling-routes';
 import { TrackingToggle } from './tracking-toggle';
-import { daysRemaining, endDateLabel, formatDate, prizeSummary } from '../models/view';
+import { daysRemaining, endDateLabel, formatDate, formatPrize } from '../models/view';
 
 @Component({
   selector: 'cp-competition-tiles',
@@ -23,8 +23,7 @@ export class CompetitionTiles {
         competition,
         endDate: formatDate(competition.endDate),
         endLabel: endDateLabel(competition.endDate),
-        prize: prizeSummary(competition.prizeValue, competition.prizeDescription),
-        prizeEstimated: competition.prizeValue === null,
+        prize: formatPrize(competition.prizeValue),
         soon: remaining !== null && remaining >= 0 && remaining <= 3,
         closed: remaining !== null && remaining < 0,
       };

@@ -211,14 +211,16 @@ th[aria-sort='descending'] .sort__icon::after {
   content: '↓';
   opacity: 1;
 }
-.cell-prize--text {
-  /* No value: show the prize description, clipped to the column with the full text on hover. */
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-text-secondary);
-  font-weight: 500;
-  font-size: 0.8rem;
+.prize-line {
+  margin: 0.35rem 0 0;
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.prize-line__label {
+  color: var(--color-text-tertiary);
+  font-weight: 700;
 }
 tbody tr:focus {
   outline: none;

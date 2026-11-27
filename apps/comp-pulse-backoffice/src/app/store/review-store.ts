@@ -4,7 +4,7 @@ import { computed } from '@angular/core';
 import type { Competition, CompetitionChannel, CompetitionForum, ReviewAction } from '@comp-pulse/shared-models';
 import { apiErrorMessage, withMessages } from '@comp-pulse/store-features';
 import { patchState, signalStore, withComputed, withFeature, withMethods, withProps, withState } from '@ngrx/signals';
-import { setAllEntities, withEntities } from '@ngrx/signals/entities';
+import { removeEntity, setAllEntities, withEntities } from '@ngrx/signals/entities';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, catchError, forkJoin, of, pipe, switchMap, tap } from 'rxjs';
 import {
@@ -19,6 +19,7 @@ import {
 import { BackofficeApiService } from '../services/backoffice-api.service';
 import { filterQueue } from '../signals/queue-view';
 import { withBulkReview, withBulkSelection } from './features/bulk-selection';
+import { withCompetitionDelete } from './features/with-competition-delete';
 import { withCompetitionDraftEditing } from './features/with-competition-draft-editing';
 import { StatsStore } from './stats-store';
 
@@ -119,9 +120,7 @@ export const ReviewStore = signalStore(
                 saving: false,
                 notice: `${actionLabel(action)} · “${response.competition.title}” is now ${response.competition.status}.`,
               });
-              advanceTo = next;
-              store.closeDraft();
-              load();
+              finishRemoval(next);
             }),
             catchError((error: unknown) => {
               patchState(store, { saving: false, error: apiErrorMessage(error) });
@@ -142,6 +141,12 @@ export const ReviewStore = signalStore(
       return items[index + 1]?.id ?? items[index - 1]?.id ?? null;
     };
 
+    /** The selected listing left the queue: open `next` once the queue reloads. */
+    const finishRemoval = (next: string | null): void => {
+      advanceTo = next;
+      store.closeDraft();
+      load();
+    };
     const submit = (action: ReviewAction): void => {
       const competition = store.selected();
       const draft = store.draft();
@@ -161,6 +166,8 @@ export const ReviewStore = signalStore(
 
     return {
       load,
+      neighbourOf,
+      finishRemoval,
       refresh: load,
       submit,
       setQueueFilter(filter: ReviewQueueFilter): void {
@@ -178,21 +185,33 @@ export const ReviewStore = signalStore(
       select(competitionId: string): void {
         store.openDraft(competitionId);
       },
-      /** Keyboard approve / reject: only for a pending listing, and only when the action is allowed. */
-      shortcut(action: 'approve' | 'reject'): boolean {
-        const selected = store.selected();
-        if (!selected || selected.status !== 'pending' || store.saving() || !store.actions().includes(action)) {
-          return false;
-        }
-        submit(action);
-        return true;
-      },
       /** Saves the draft and keeps the listing in its current status. */
       saveEdits(): void {
         store.saveDraft();
       },
     };
   }),
+  withFeature((store) =>
+    withCompetitionDelete({
+      selected: store.selected,
+      neighbourOf: store.neighbourOf,
+      removed: (response, next) => {
+        patchState(store, removeEntity(response.id));
+        store.finishRemoval(next);
+      },
+    }),
+  ),
+  withMethods((store) => ({
+    /** Keyboard approve / reject: only for a pending listing, and only when the action is allowed. */
+    shortcut(action: 'approve' | 'reject'): boolean {
+      const selected = store.selected();
+      if (!selected || selected.status !== 'pending' || store.saving() || store.confirmingDelete() || store.deleting() || !store.actions().includes(action)) {
+        return false;
+      }
+      store.submit(action);
+      return true;
+    },
+  })),
   withFeature((store) =>
     withBulkReview({
       targets: store.checkedVisible,

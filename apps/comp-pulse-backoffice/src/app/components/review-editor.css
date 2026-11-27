@@ -384,3 +384,21 @@ kbd {
   font-family: var(--font-mono);
   font-size: 0.68rem;
 }
+.confirm {
+  padding: 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-danger) 7%, transparent);
+}
+.confirm p {
+  margin: 0 0 0.6rem;
+  font-size: 0.82rem;
+}
+.confirm__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.btn--right {
+  margin-left: auto;
+}

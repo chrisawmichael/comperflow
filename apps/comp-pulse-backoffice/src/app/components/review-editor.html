@@ -162,35 +162,55 @@
         <p class="issue" data-testid="publish-issue">{{ issue }}</p>
       }
 
-      <footer class="actions">
-        <button
-          type="button"
-          class="btn btn--neutral"
-          data-testid="action-save"
-          [disabled]="store.saving() || !store.dirty() || (store.selected()?.status === 'live' && !!store.publishIssue())"
-          (click)="store.saveEdits()"
-        >
-          Save changes
-        </button>
-        @for (action of store.actions(); track action) {
+      @if (store.confirmingDelete()) {
+        <div class="confirm" role="alertdialog" aria-label="Confirm delete" data-testid="delete-confirm">
+          <p>
+            Delete “{{ selected.title }}” permanently? Its entry routes, comments and every user's tracking
+            for it are removed too. This cannot be undone.
+          </p>
+          <div class="confirm__actions">
+            <button type="button" class="btn btn--danger" data-testid="delete-confirm-yes" [disabled]="store.deleting()" (click)="store.confirmDelete()">
+              {{ store.deleting() ? 'Deleting…' : 'Delete permanently' }}
+            </button>
+            <button type="button" class="btn btn--ghost" data-testid="delete-confirm-cancel" [disabled]="store.deleting()" (click)="store.cancelDelete()">
+              Cancel
+            </button>
+          </div>
+        </div>
+      } @else {
+        <footer class="actions">
           <button
             type="button"
-            class="btn"
-            [class.btn--primary]="actionStyle(action) === 'primary'"
-            [class.btn--danger]="actionStyle(action) === 'danger'"
-            [class.btn--neutral]="actionStyle(action) === 'neutral'"
-            [attr.data-testid]="'action-' + action"
-            [disabled]="store.saving() || (action === 'approve' && !!store.publishIssue())"
-            (click)="store.submit(action)"
+            class="btn btn--neutral"
+            data-testid="action-save"
+            [disabled]="store.saving() || !store.dirty() || (store.selected()?.status === 'live' && !!store.publishIssue())"
+            (click)="store.saveEdits()"
           >
-            {{ actionLabel(action) }}
+            Save changes
           </button>
-        }
-        <button type="button" class="btn btn--ghost" data-testid="action-reset" (click)="store.resetDraft()">
-          Reset edits
-        </button>
-        <span class="saving" data-testid="saving">{{ store.saving() ? 'Saving…' : '' }}</span>
-      </footer>
+          @for (action of store.actions(); track action) {
+            <button
+              type="button"
+              class="btn"
+              [class.btn--primary]="actionStyle(action) === 'primary'"
+              [class.btn--danger]="actionStyle(action) === 'danger'"
+              [class.btn--neutral]="actionStyle(action) === 'neutral'"
+              [attr.data-testid]="'action-' + action"
+              [disabled]="store.saving() || (action === 'approve' && !!store.publishIssue())"
+              (click)="store.submit(action)"
+            >
+              {{ actionLabel(action) }}
+            </button>
+          }
+          <button type="button" class="btn btn--ghost" data-testid="action-reset" (click)="store.resetDraft()">
+            Reset edits
+          </button>
+          <button type="button" class="btn btn--danger btn--right" data-testid="action-delete" (click)="store.requestDelete()">
+            Delete
+          </button>
+          <span class="saving" data-testid="saving">{{ store.saving() ? 'Saving…' : '' }}</span>
+        </footer>
+      }
       @if (selected.status === 'pending') {
         <p class="keys-hint" data-testid="review-keyboard-hint">
           <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> approve · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Backspace</kbd> or

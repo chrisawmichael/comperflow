@@ -211,4 +211,89 @@ describe('ReviewStore', () => {
 
     expect(store.draft()).toEqual(original);
   });
+  describe('permanent delete', () => {
+    function useStatus(status: 'live' | 'rejected' | 'archived'): void {
+      api.queueResponse = {
+        items: api.queueResponse.items.map((item) => ({ ...item, status })),
+        total: api.queueResponse.total,
+      };
+    }
+    it('requires the confirmation step', () => {
+      store.load();
+      store.confirmDelete();
+      store.requestDelete();
+      store.cancelDelete();
+      store.confirmDelete();
+      expect(api.deleteCalls).toEqual([]);
+      store.requestDelete();
+      store.confirmDelete();
+      expect(api.deleteCalls).toEqual(['pending-1']);
+    });
+    it('deletes only the selected listing and opens the next one', () => {
+      store.load();
+      store.select('pending-2');
+      store.requestDelete();
+      store.confirmDelete();
+      expect(api.deleteCalls).toEqual(['pending-2']);
+      expect(store.entities().map((item) => item.id)).toEqual(['pending-1']);
+      expect(store.selectedId()).toBe('pending-1');
+      expect(store.notice()).toMatch(/deleted/i);
+    });
+    it('opens the following listing after deleting the first', () => {
+      store.load();
+      store.requestDelete();
+      store.confirmDelete();
+      expect(store.selectedId()).toBe('pending-2');
+    });
+    it('selects nothing after deleting the only listing', () => {
+      store.load();
+      store.select('pending-2');
+      store.requestDelete();
+      store.confirmDelete();
+      store.requestDelete();
+      store.confirmDelete();
+      expect(store.entities()).toEqual([]);
+      expect(store.selectedId()).toBeNull();
+    });
+    it('refreshes the header counts', () => {
+      store.load();
+      store.requestDelete();
+      store.confirmDelete();
+      expect(store.stats()?.pending).toBe(1);
+    });
+    it.each(['live', 'rejected', 'archived'] as const)('deletes a %s listing and refreshes its count', (status) => {
+      useStatus(status);
+      store.load();
+      const before = store.stats()?.[status] ?? 0;
+      store.requestDelete();
+      store.confirmDelete();
+      expect(api.deleteCalls).toEqual(['pending-1']);
+      expect(store.stats()?.[status]).toBe(before - 1);
+      expect(store.selectedId()).toBe('pending-2');
+    });
+    it('drops the confirmation when another listing is selected', () => {
+      store.load();
+      store.requestDelete();
+      store.select('pending-2');
+      expect(store.confirmingDelete()).toBe(false);
+      store.confirmDelete();
+      expect(api.deleteCalls).toEqual([]);
+    });
+    it('blocks the reject shortcut while confirming', () => {
+      store.load();
+      store.requestDelete();
+      expect(store.shortcut('reject')).toBe(false);
+      expect(api.reviewCalls).toEqual([]);
+    });
+    it('keeps the selection and reports the error when the delete fails', () => {
+      api.failDelete = true;
+      store.load();
+      store.requestDelete();
+      store.confirmDelete();
+      expect(store.selectedId()).toBe('pending-1');
+      expect(store.error()).not.toBeNull();
+      expect(store.confirmingDelete()).toBe(false);
+      expect(store.deleting()).toBe(false);
+    });
+  });
 });

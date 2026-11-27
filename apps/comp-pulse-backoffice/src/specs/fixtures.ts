@@ -54,6 +54,7 @@ const SECOND = makeCompetition({
 
 export class FakeBackofficeApi {
   failReview = false;
+  failDelete = false;
   readonly reviewCalls: ReviewCompetitionRequest[] = [];
   readonly deleteCalls: string[] = [];
   readonly requestedStatuses: string[] = [];
@@ -132,7 +133,20 @@ export class FakeBackofficeApi {
 
   deleteCompetition(request: DeleteCompetitionRequest) {
     this.deleteCalls.push(request.competitionId);
+    if (this.failDelete) {
+      return throwError(() => ({ error: { error: { code: 'not_found', message: 'Delete failed' } } }));
+    }
     const target = this.queueResponse.items.find((item) => item.id === request.competitionId);
+    if (target) {
+      this.queueResponse = {
+        items: this.queueResponse.items.filter((item) => item.id !== target.id),
+        total: Math.max(0, this.queueResponse.total - 1),
+      };
+      this.statsResponse = {
+        ...this.statsResponse,
+        [target.status]: Math.max(0, this.statsResponse[target.status] - 1),
+      };
+    }
     return of<DeleteCompetitionResponse>({ deleted: true, id: request.competitionId, title: target?.title ?? '' });
   }
 

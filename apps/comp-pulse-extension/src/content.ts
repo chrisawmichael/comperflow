@@ -27,6 +27,7 @@ interface CaptureResultView {
     readonly decision: string;
     readonly tier: number | null;
     readonly filled?: readonly string[];
+    readonly termsRead?: boolean;
   }[];
   readonly skipped?: number;
   readonly errors: readonly string[];
@@ -289,6 +290,9 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       addLog(`${decision}: ${item.title}`);
       if (item.filled && item.filled.length > 0) {
         addLog(`Filled in on the existing listing: ${item.filled.map(fieldName).join(', ')}`);
+      }
+      if (item.termsRead) {
+        addLog('Read the terms and conditions');
       }
     }
     if (result.forum) {

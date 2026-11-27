@@ -44,6 +44,17 @@ export const COMPETITION_LABELS: readonly CategoryOption[] = [
 ] as const;
 
 export type EntryFrequency = 'one-off' | 'daily' | 'weekly' | 'monthly' | 'instant';
+/** A quiz question, or a tie-breaker (a deciding sentence asked on the same form). */
+export type EntryQuestionKind = 'question' | 'tiebreaker';
+/**
+ * One entry question and its answer. At least one of the two is set: a forum
+ * post can give an answer without the question, a page a question without one.
+ */
+export interface EntryQuestion {
+  readonly question: string | null;
+  readonly answer: string | null;
+  readonly kind: EntryQuestionKind;
+}
 
 export interface CompetitionLabel {
   readonly id: string;
@@ -131,8 +142,8 @@ export interface Competition {
   readonly entryFrequency: EntryFrequency | null;
   readonly prizeValue: number | null;
   readonly prizeDescription: string | null;
-  readonly entryQuestion: string | null;
-  readonly entryAnswer: string | null;
+  /** In page order. The first `question` entry is what the public directory shows. */
+  readonly entryQuestions: readonly EntryQuestion[];
   readonly status: CompetitionStatus;
   readonly trackingState: TrackingState;
   readonly channelCount: number;

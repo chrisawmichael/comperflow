@@ -83,8 +83,7 @@ export interface ReviewOverrides {
   readonly entryFrequency?: Competition['entryFrequency'];
   readonly prizeValue?: number | null;
   readonly prizeDescription?: string | null;
-  readonly entryQuestion?: string | null;
-  readonly entryAnswer?: string | null;
+  readonly entryQuestions?: readonly EntryQuestion[];
 }
 
 export interface ReviewCompetitionRequest {

@@ -1,4 +1,4 @@
-import type { Competition, CompetitionCategory, EntryFrequency } from './competition';
+import type { Competition, CompetitionCategory, EntryFrequency, EntryQuestion } from './competition';
 
 /** A raw scraped post handed to the extraction worker. */
 export interface RawCompetitionPost {
@@ -39,8 +39,7 @@ export interface ExtractedCompetitionDraft {
   readonly entryFrequency: EntryFrequency | null;
   readonly prizeValue: number | null;
   readonly prizeDescription: string | null;
-  readonly entryQuestion: string | null;
-  readonly entryAnswer: string | null;
+  readonly entryQuestions: readonly EntryQuestion[];
 }
 
 /** 768-dimension vector produced by `nomic-embed-text`. */

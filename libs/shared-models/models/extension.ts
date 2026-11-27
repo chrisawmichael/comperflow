@@ -1,4 +1,4 @@
-import type { CompetitionStatus } from './competition';
+import type { CompetitionStatus, EntryQuestion } from './competition';
 import type { DedupTier, IngestDecision } from './ingestion';
 
 /**
@@ -91,8 +91,7 @@ export interface EnterRequest {
   readonly url: string;
   readonly competitionId?: string;
   readonly title?: string;
-  readonly entryQuestion?: string | null;
-  readonly entryAnswer?: string | null;
+  readonly entryQuestions?: readonly EntryQuestion[];
 }
 
 /** Longest page body accepted for analysis; keeps a huge DOM inside the context window. */

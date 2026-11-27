@@ -24,6 +24,10 @@ export const COMPETITION_TYPE_SLUGS = [
   'other',
 ] as const;
 export type CompetitionTypeSlug = (typeof COMPETITION_TYPE_SLUGS)[number];
+/** Most entry questions kept per competition. The database applies the same literal 10. */
+export const MAX_ENTRY_QUESTIONS = 10;
+/** Longest question or answer text kept. The database applies the same 2000. */
+export const MAX_ENTRY_TEXT_CHARS = 2000;
 /** Cosine similarity at or above this value is treated as the same competition. */
 export const SEMANTIC_DUPLICATE_THRESHOLD = 0.85;
 

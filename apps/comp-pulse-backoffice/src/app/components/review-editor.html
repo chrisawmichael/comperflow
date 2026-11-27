@@ -101,15 +101,29 @@
           </div>
         </fieldset>
 
-        <label class="field field--wide">
-          <span>Entry URL</span>
-          <input
-            type="url"
-            data-testid="draft-url"
-            [value]="draft.url"
-            (input)="setText('url', $event)"
-          />
-        </label>
+        <div class="field field--wide">
+          <label for="draft-url"><span>Entry URL</span></label>
+          <div class="terms-row">
+            <input
+              id="draft-url"
+              type="url"
+              data-testid="draft-url"
+              [value]="draft.url"
+              (input)="setText('url', $event)"
+            />
+            @if (isWebUrl(draft.url)) {
+              <a
+                class="open"
+                data-testid="entry-link"
+                [href]="draft.url.trim()"
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+              >
+                Open ↗
+              </a>
+            }
+          </div>
+        </div>
         <div class="field field--wide">
           <label for="draft-terms-url"><span>Terms and conditions URL</span></label>
           <div class="terms-row">

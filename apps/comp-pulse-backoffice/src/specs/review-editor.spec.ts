@@ -136,6 +136,20 @@ describe('ReviewEditor', () => {
     expect(byId(root, 'terms-link')).toBeNull();
   });
 
+  it('links to the entry URL in a new tab only for http and https', async () => {
+    api.queueResponse = {
+      items: [makeCompetition({ url: 'https://example.com/win/#entry-form' })],
+      total: 1,
+    };
+    const { fixture, root } = await openEditor();
+    const link = byId(root, 'entry-link') as HTMLAnchorElement | null;
+    expect(link?.getAttribute('href')).toBe('https://example.com/win/#entry-form');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toContain('noopener');
+    store.updateDraft('url', 'javascript:alert(1)');
+    fixture.detectChanges();
+    expect(byId(root, 'entry-link')).toBeNull();
+  });
   it('names the section Known URLs and tags each URL with its origin', async () => {
     api.channels = [
       channel('a', {}),

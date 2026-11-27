@@ -5,7 +5,8 @@
   "description": "Local AI processing hub and JSON API for Comp-Pulse",
   "type": "module",
   "scripts": {
-    "api": "node --env-file-if-exists=../.env --import tsx src/server.ts",
+    "api": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/server.ts",
+    "api:once": "node --env-file-if-exists=../.env --import tsx src/server.ts",
     "ingest": "node --import tsx src/agent.ts",
     "test": "node --import tsx --test \"specs/*.spec.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit"

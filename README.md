@@ -766,7 +766,8 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
 | `npm run e2e` | glassbox journeys for both apps |
-| `npm run api` | Start the HTTP API |
+| `npm run api` | Start the HTTP API in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A restart drops in-flight capture and entry jobs (stored listings are kept) |
+| `npm run api:once --workspace comp-pulse-workers` | Start the HTTP API without watching |
 | `npm run ingest` | Run the CLI ingestion pipeline |
 | `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --entry` adds the entry model) |
 | `npm run llm:down` | Unload all LM Studio models |

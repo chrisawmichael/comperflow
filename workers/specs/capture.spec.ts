@@ -4,6 +4,7 @@ import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListin
 import { parseDraftExtras } from '../src/draft-fields';
 import { BOOM_RADIO_PAGE, BOOM_RADIO_QUESTIONS, BOOM_RADIO_REPLY } from './fixtures/boom-radio';
 import { FORUM_ANSWER_GLEAM_URL, FORUM_ANSWER_LINES, forumAnswerPage } from './fixtures/forum-answer-post';
+import { SECRET_ESCAPES_URL, secretEscapesPage } from './fixtures/secret-escapes-form';
 
 const page = { url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car with Acme.' };
 
@@ -101,7 +102,7 @@ describe('capture quiz questions', () => {
     const prompt = buildPageAnalysisPrompt(page);
     assert.match(prompt, /"Entered", "Skipped", "Next" or "Submit", are page controls/);
     assert.match(prompt, /never put them in entryQuestions/);
-    assert.match(prompt, /kind is "tiebreaker"/);
+    assert.match(prompt, /"tiebreaker" only when the page asks for a deciding sentence/);
   });
 });
 describe('capture of a multi-question page (Boom Radio)', () => {
@@ -459,10 +460,20 @@ describe('prize fields in the capture prompt', () => {
   });
 });
 describe('form confirmations are not entry questions', () => {
-  it('tells the model to leave eligibility, terms and consent boxes out of entryQuestions', () => {
+  it('tells the model that questions about the entrant are form fields, not quiz questions', () => {
     const prompt = buildPageAnalysisPrompt({ url: 'https://example.com', title: 'Win', text: 'Win a getaway' });
-    assert.match(prompt, /Only include a question that tests knowledge or skill, or a tie-breaker/);
-    assert.match(prompt, /Are you over 18 and a UK resident\?/);
+    assert.match(prompt, /A quiz question has a factually correct answer/);
+    assert.match(prompt, /A question about the entrant themselves has no correct answer/);
+    assert.match(prompt, /Yes \/ No radio buttons/);
     assert.match(prompt, /marketing or contact consent/);
+  });
+});
+describe('Secret Escapes form (real page text)', () => {
+  it('is a long page whose only questions are an age confirmation and a newsletter choice', () => {
+    const { text } = secretEscapesPage();
+    assert.ok(text.length > 15_000);
+    assert.match(text, /\*\*Are you over 18 years old and a UK resident\?\*\*/);
+    assert.match(text, /newsletter/);
+    assert.equal(secretEscapesPage().url, SECRET_ESCAPES_URL);
   });
 });

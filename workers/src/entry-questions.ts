@@ -37,13 +37,15 @@ export const ENTRY_QUESTIONS_SCHEMA: JsonSchema = {
 
 /** Prompt rules for the list. Appended to the capture prompt with the other extra-field rules. */
 export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz or skill question an entrant must answer to enter, in the order the page shows them (at most ${MAX_ENTRY_QUESTIONS}). Use [] when the page asks none.
-  Only include a question that tests knowledge or skill, or a tie-breaker, where the entrant has to supply or choose the answer. Entry forms also carry tick-boxes and yes/no
-  confirmations that are not questions, and these must never go in entryQuestions:
-  - eligibility confirmations, such as "Are you over 18 and a UK resident?" or "I confirm I am 18 or over". Put what they state in minAge and eligibility instead.
-  - agreeing to the terms, rules or privacy policy, such as "I accept the terms and conditions".
-  - marketing or contact consent, such as "Brand would like to send you offers by email" or "Keep me updated". Ignore these.
-  - newsletter sign-ups, follow or share actions. Those belong in entryRequirements when they are needed to enter.
-  A tick-box line ("[ ] ..." or "[x] ...") is a confirmation, not a quiz question, even when it is worded as a question. When a page's only questions are confirmations like these, entryQuestions is [].
+  A quiz question has a factually correct answer that the entrant must know or work out ("Which planet is closest to the Sun?", "Is Paris the capital of France?"). Only those, and tie-breakers, go in entryQuestions.
+  A question about the entrant themselves has no correct answer: every honest entrant may answer it either way. That is a form field, never a quiz question, even when it is worded as a question
+  and shown as a tick-box or as Yes / No radio buttons, and even when the page also has a real quiz question next to it. Never put these in entryQuestions:
+  - eligibility or status: "Are you over 18 and a UK resident?", "I confirm I am 18 or over", "Do you live in the UK?". Put what they state in minAge and eligibility instead.
+  - agreeing to terms, rules or a privacy policy: "I accept the terms and conditions".
+  - marketing or contact consent and newsletter choices: "Would you like to receive our newsletter?", "Brand would like to contact you about offers", "Keep me updated".
+  - personal details and survey questions: name, email, postcode, "How did you hear about us?".
+  - follow, share or subscribe actions. Those belong in entryRequirements when they are needed to enter.
+  A page often has only form fields and no quiz. Then entryQuestions is [].
   Each item has question, answer and kind.
   - question is the question copied as written, with the wording and punctuation left as they are. When the page lists answer options, put them in the same string after the question,
     for example "Does the PRO 3 work with sparkling water? Options: Yes / No / Only when its cold". Leave markers such as emojis out of the options. Use null when only the answer is known.
@@ -56,7 +58,7 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     A line listing several answers for several questions ("Answers: X, Y") becomes one item per answer, in order. Do not return [] when the post states an answer.
     Example: a post containing the line "**Answer- Blue**" (or "Answer-" with "Blue" on the next line) gives {"question": null, "answer": "Blue", "kind": "question"}. It never gives {"question": "Blue", "answer": "Blue"}: the question field holds only a question the page actually asks.
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
-  - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". Everything else, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.
+  - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". A quiz question, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.
   - Buttons and status words on the page, such as "Entered", "Skipped", "Next" or "Submit", are page controls. They are not questions and not answers: never put them in entryQuestions.`;
 
 /** Validates a model or request value into a clean list: trimmed, de-duplicated, capped. */

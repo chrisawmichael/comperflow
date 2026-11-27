@@ -97,6 +97,9 @@ comp-pulse/
 │   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
 │   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing, enter-route resolution
 │   │   ├── capture.ts              # Page classification & capture service
+│   │   ├── terms.ts                # T&Cs reading: schema, prompt, validation
+│   │   ├── safe-fetch.ts           # SSRF-safe public page fetcher for T&Cs links
+│   │   ├── terms-text.ts           # HTML to visible text
 │   │   ├── entry.ts                # glassbox-driven entry agent
 │   │   ├── jobs.ts                 # In-memory job registry
 │   │   ├── pipeline.ts             # Batch ingest orchestration
@@ -281,7 +284,7 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
+| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 
@@ -293,10 +296,16 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 
 - **Already known** — the canonical URL hash already existed
 
+**Terms and conditions.** The extension only sends the page it is on, and the T&Cs are usually on another page. After a listing is created or merged, the capture job reads its terms link (`termsUrl`) on the server, asks the model for the dates and details the terms state, and fills only fields that are still empty through `api_fill_competition_gaps`. This covers the end date, draw date, start date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, entry frequency, prize value and promoter. It reads each distinct terms link once per capture and at most 10 per capture. A failure is logged as a warning and never fails the capture. The job result names the fields set in `filled`, and the panel logs "Read the terms and conditions". A terms link that is a PDF cannot be read automatically; paste its text into the backoffice instead (see [POST /api/review/read-terms](#post-apireviewread-terms)).
+
 A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. Tier 1 is unchanged.
 
 When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as quiz questions and answers. Questions are matched by normalised text (case, punctuation and a trailing `Options: …` ignored), never by position: a matching question gets its answer only when that answer is empty, an unmatched question is appended while the listing has fewer than 10, and existing questions are never overwritten, reordered or deleted. Anything else already set, including backoffice edits, is kept. A question deleted in the backoffice returns on the next capture of the page. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.
+
+**Backoffice editor.** Every captured field is editable and saves round-trip. Rarely used fields (start date, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements) sit in a collapsed **More details (N)** section, where N counts the filled ones. Invalid numbers and dates block Save; approving still needs only an end date. The terms link opens in a new tab and has a **Read T&Cs** button beside it. It asks the API to read the link, or pasted text from the **Paste T&Cs text** box, and lists suggestions that differ from the current values. Each has Accept, plus Accept all. Accepting only changes the draft; nothing is saved until Save. **Known URLs** lists every URL the listing is known by, each tagged `Original`, `Merged · same promoter and closing date` or `Merged · similar title (91%)`. The queue shows "N known URLs" and the dashboard stat is "Merged URLs". "Captured from" is unchanged.
+
+No new environment variables were added for T&Cs reading. It uses the capture model and the existing admin and rate limit settings. Run `npm run db:reset` to pick up migrations 14 and 15 in the dev database.
 
 A forum item with no entry link is skipped rather than given a synthetic URL, and the count appears as `skipped` in the result.
 
@@ -385,7 +394,7 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 | Open | `GET /api/health`, `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`, `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
-| Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `GET /api/stats` |
+| Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats` |
 
 The extension routes stay open on purpose. The API binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If the API is ever exposed beyond your machine, put these routes behind a token first.
 
@@ -409,6 +418,7 @@ The extension routes stay open on purpose. The API binds to `127.0.0.1` and the 
 | POST | `/api/review/queue` | `api_review_queue` | Backoffice queue |
 | POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen, or `save` to edit without changing status |
 | POST | `/api/review/delete` | `api_delete_competition` | Permanently delete a listing (`{ competitionId }`) |
+| POST | `/api/review/read-terms` | `api_get_competition` (read only) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
 | POST | `/api/extension/capture` | `api_ingest_competition`, `api_attach_forum_source` | Classify a captured page and create listings |
 | POST | `/api/extension/enter` | `api_get_competition` | Start the entry agent |
 | GET | `/api/extension/jobs/:id` | — | Poll an extension job |
@@ -557,7 +567,37 @@ Returns `201` with the created comment.
 }
 ```
 
-`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestions`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. `entryQuestions` is the full ordered list `[{ "question", "answer", "kind" }]` and replaces the stored list (an empty array clears it; a non-array is rejected with `22023`). `kind` is `question` or `tiebreaker`. Approving requires an end date.
+`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestions`, `startDate`, `drawDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. `entryQuestions` is the full ordered list `[{ "question", "answer", "kind" }]` and replaces the stored list (an empty array clears it; a non-array is rejected with `22023`). `kind` is `question` or `tiebreaker`. Approving requires an end date; the draw date is never required. A present `competitionType` or `entryFrequency` that is null or empty clears the value; an unknown value leaves it unchanged.
+
+### POST /api/review/read-terms
+```json
+{ "competitionId": "…", "termsUrl": "https://example.com/terms", "text": "pasted T&Cs …" }
+```
+Admin only. `competitionId` is required. Send `text` (pasted T&Cs) or a URL: `termsUrl` from the body (the editor's current value), else the listing's stored terms link. Pasted text wins when both are sent. It is capped at 100,000 characters, used once, never stored and never logged. The route reads the listing only for its title and promoter, asks the model what the terms state, and returns suggestions. It saves nothing; the editor applies accepted values through the normal `save` action.
+```json
+{
+  "source": "url",
+  "findings": {
+    "endDate": "2026-12-31", "drawDate": "2027-01-05", "startDate": null,
+    "winnersCount": 1, "minAge": 18, "eligibility": "UK residents",
+    "purchaseRequired": false, "accountRequired": null, "entryRequirements": [],
+    "entryFrequency": "one-off", "prizeValue": null, "promoter": null
+  }
+}
+```
+Every finding is nullable (`entryRequirements` is `[]` when none), and findings are returned even for fields that already have a value. Errors:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `terms_url_blocked` | The link is not a public http or https page (see limits below) |
+| 400 | `invalid_request` | No `text` and no terms URL |
+| 404 | `not_found` | Unknown listing |
+| 422 | `terms_unsupported` | The page is not `text/html` or `text/plain`, for example a PDF. Paste the text instead |
+| 429 | `rate_limited` | More than 10 reads in 10 minutes per user (`retry-after` header) |
+| 502 | `terms_fetch_failed` | The page could not be fetched (timeout, size, redirects, network) |
+| 503 | `llm_unavailable` | No model is configured |
+
+Fetch limits (SSRF protection): http and https only, ports 80 and 443 only, no `user:pass@`. The host is resolved and every address must be public: loopback, private, link-local (including the 169.254.169.254 metadata address), carrier-grade NAT, multicast and reserved ranges are refused, as are IPv6 equivalents and IPv4-mapped IPv6. Every redirect hop (at most 5) is checked again, and the connection is pinned to the checked address so DNS cannot change between check and connect. The body is capped at 2 MB and the whole fetch at 15 seconds. No PDF parsing is done and no dependency was added.
 
 ### GET /api/me and GET /api/config
 
@@ -625,10 +665,14 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `api_export_my_data` (the caller's profile, sign-in methods, tracking and comments as JSON, never the password hash) and `api_delete_account` (checks the typed email, counts, then deletes the `auth.users` row so everything cascades). Both are revoked from `anon`, `authenticated` and `PUBLIC`.
 13. **`supabase/migrations/20250101001200_competition_questions.sql`**
    * **Purpose:** Adds the `competition_questions` table (ordered rows per listing: `position`, `kind` of `question` or `tiebreaker`, `question`, `answer`; at most 10 per listing and 2000 characters per text; row-level security on, no policies, no access for `anon` or `authenticated`) and its helpers. Redefines `competition_json` (now returns `entryQuestions`), `api_ingest_competition`, `api_review_competition` and `api_fill_competition_gaps`, then drops `competitions.entry_question` and `entry_answer`. There is no data copy; reset development data with `supabase db reset`. The file is idempotent.
-14. **`supabase/seed.sql`**
+14. **`supabase/migrations/20250101001300_draw_date.sql`**
+   * **Purpose:** Adds `competitions.draw_date` and redefines `competition_json`, `api_ingest_competition`, `api_review_competition` and `api_fill_competition_gaps` for it. Review overrides can now clear `competitionType` and `entryFrequency`, and gap filling also fills `drawDate` and `entryFrequency`. Idempotent.
+15. **`supabase/migrations/20250101001400_channel_merge_reason.sql`**
+   * **Purpose:** Adds `merge_tier` (2 or 3, NULL for the original URL) and `merge_similarity` to `competition_channels`. `append_channel` changes signature to `(uuid, text, text, smallint DEFAULT NULL, numeric DEFAULT NULL)`: the three-argument version is dropped first so no overload is left behind. `api_ingest_competition` records the tier and similarity, and `api_get_competition` returns `mergeTier` and `mergeSimilarity` per channel. Idempotent.
+16. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 13, `competition_json`, `api_ingest_competition`, `api_review_competition` and `api_fill_competition_gaps`. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 14, `competition_json`, `api_review_competition` and `api_fill_competition_gaps`. `api_ingest_competition` and `api_get_competition` are current in file 15. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions.
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 

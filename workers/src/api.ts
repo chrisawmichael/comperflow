@@ -3,9 +3,13 @@ import {
   DEFAULT_LIST_LIMIT,
   MAX_CAPTURE_HTML_CHARS,
   MAX_CAPTURE_TEXT_CHARS,
+  MAX_TERMS_TEXT_CHARS,
   type CapturedPage,
   type EntryQuestion,
+  type ExtractedCompetitionDraft,
   type IngestCompetitionResponse,
+  type TermsFindings,
+  type TermsReadResponse,
 } from '@comp-pulse/shared-models';
 import { AuthError, resolveAdmin, type AuthUser, type TokenVerifier } from './auth';
 import { capturePage } from './capture';
@@ -15,6 +19,8 @@ import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import { JobRegistry } from './jobs';
 import type { LlmProvider } from './llm-types';
 import { createRateLimiter, type RateLimiter } from './rate-limit';
+import { TermsFetchError, fetchPublicText, type PublicText } from './safe-fetch';
+import { readTerms } from './terms';
 
 export interface ApiServerOptions {
   readonly call: FunctionCaller['call'];
@@ -32,14 +38,27 @@ export interface ApiServerOptions {
   readonly publicConfig?: { readonly supabaseUrl: string; readonly supabaseAnonKey: string };
   /** Per-user limit for account export and delete (each has its own bucket). Default 5 per 10 minutes. */
   readonly accountRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
+  /** Per-user limit for reading terms on demand. Default 10 per 10 minutes. */
+  readonly termsRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
+  /** Fetches terms pages. Defaults to the SSRF-safe fetcher; replaceable in tests. */
+  readonly termsFetcher?: (url: string) => Promise<PublicText>;
 }
 
 /** Body ceiling for a captured page: readable text plus capped markup. */
 const CAPTURE_BODY_LIMIT = 2_000_000;
+/** Body ceiling for pasted terms. */
+const TERMS_BODY_LIMIT = 512 * 1024;
 
+const TERMS_ERRORS = {
+  blocked: { status: 400, code: 'terms_url_blocked' },
+  unsupported: { status: 422, code: 'terms_unsupported' },
+  failed: { status: 502, code: 'terms_fetch_failed' },
+} as const;
 interface CompetitionDetail {
   readonly competition?: {
     readonly title?: string;
+    readonly promoter?: string | null;
+    readonly termsUrl?: string | null;
     readonly entryQuestions?: readonly EntryQuestion[];
   };
 }
@@ -77,7 +96,27 @@ export function createApiServer(options: ApiServerOptions): Server {
   };
   const exportLimiter = createRateLimiter(accountLimit);
   const deleteLimiter = createRateLimiter(accountLimit);
+  const termsLimiter = createRateLimiter({
+    limit: options.termsRateLimit?.limit ?? 10,
+    windowMs: options.termsRateLimit?.windowMs ?? 10 * 60_000,
+    now: options.termsRateLimit?.now,
+  });
+  const fetchTerms = options.termsFetcher ?? ((url: string) => fetchPublicText(url));
 
+  async function readTermsOrThrow(
+    input: { text?: string; url: string; title: string; promoter: string | null },
+    llm: LlmProvider,
+  ): Promise<TermsFindings> {
+    try {
+      return await readTerms({ ...input, url: input.url === '' ? undefined : input.url }, { llm, fetchText: fetchTerms });
+    } catch (error) {
+      if (error instanceof TermsFetchError) {
+        const mapped = TERMS_ERRORS[error.kind];
+        throw new ApiHttpError(mapped.status, mapped.code, error.message);
+      }
+      throw error;
+    }
+  }
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       log(`Unhandled request error: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
@@ -316,6 +355,41 @@ export function createApiServer(options: ApiServerOptions): Server {
             sendJson(res, 200, await options.call('api_delete_competition', body), corsOrigin);
             return;
           }
+          case '/api/review/read-terms': {
+            const user = await requireAdmin(req);
+            const llm = options.llm;
+            if (!llm) {
+              throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
+            }
+            const body = await readJson(req, TERMS_BODY_LIMIT);
+            requireString(body, 'competitionId');
+            const competitionId = body['competitionId'] as string;
+            requireUuid(competitionId, 'competitionId');
+            const pasted = typeof body['text'] === 'string' ? body['text'].trim() : '';
+            const bodyUrl = typeof body['termsUrl'] === 'string' ? body['termsUrl'].trim() : '';
+            const detail = await options.call<CompetitionDetail | null>('api_get_competition', { competitionId });
+            const competition = detail?.competition;
+            if (!competition) {
+              throw new ApiHttpError(404, 'not_found', 'Competition not found');
+            }
+            const url = bodyUrl || competition.termsUrl?.trim() || '';
+            if (pasted === '' && url === '') {
+              throw new ApiHttpError(400, 'invalid_request', 'Paste the terms text or provide a terms URL');
+            }
+            enforceRateLimit(termsLimiter, user.userId);
+            const findings = await readTermsOrThrow(
+              {
+                text: pasted === '' ? undefined : pasted.slice(0, MAX_TERMS_TEXT_CHARS),
+                url,
+                title: competition.title ?? '',
+                promoter: competition.promoter ?? null,
+              },
+              llm,
+            );
+            const response: TermsReadResponse = { source: pasted === '' ? 'url' : 'text', findings };
+            sendJson(res, 200, response, corsOrigin);
+            return;
+          }
           case '/api/extension/capture': {
             const llm = options.llm;
             if (!llm) {
@@ -354,6 +428,17 @@ export function createApiServer(options: ApiServerOptions): Server {
                     'api_fill_competition_gaps',
                     payload as unknown as Record<string, unknown>,
                   ),
+                enrichFromTerms: async (input) => {
+                  const findings = await readTerms(
+                    { url: input.termsUrl, title: input.title, promoter: input.promoter },
+                    { llm, fetchText: fetchTerms },
+                  );
+                  const result = await options.call<{ filled: string[] }>('api_fill_competition_gaps', {
+                    competitionId: input.competitionId,
+                    draft: findingsToDraft(findings),
+                  });
+                  return result.filled;
+                },
                 onWarning: (message) => log(`Capture warning: ${message}`),
               }),
             );
@@ -425,6 +510,10 @@ export function createApiServer(options: ApiServerOptions): Server {
   }
 }
 
+/** Findings as a partial draft for api_fill_competition_gaps, which only sets fields that are still empty. */
+function findingsToDraft(findings: TermsFindings): Partial<ExtractedCompetitionDraft> {
+  return { ...findings };
+}
 function isKnownPath(path: string): boolean {
   return (
     path.startsWith('/api/') &&
@@ -433,6 +522,7 @@ function isKnownPath(path: string): boolean {
       path === '/api/review/queue' ||
       path === '/api/review/action' ||
       path === '/api/review/delete' ||
+      path === '/api/review/read-terms' ||
       path === '/api/extension/capture' ||
       path === '/api/extension/enter' ||
       path === '/api/stats' ||

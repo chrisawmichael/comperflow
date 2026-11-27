@@ -574,3 +574,308 @@ describe('authentication modes', () => {
     );
   });
 });
+describe('terms reading routes', () => {
+  const COMPETITION = '00000000-0000-4000-8000-000000000001';
+  const FINDINGS = {
+    endDate: '2099-12-31',
+    drawDate: '2100-01-05',
+    startDate: null,
+    winnersCount: 2,
+    minAge: 18,
+    eligibility: null,
+    purchaseRequired: null,
+    accountRequired: null,
+    entryRequirements: [],
+    entryFrequency: null,
+    prizeValue: null,
+    promoter: null,
+  };
+  let calls: Captured[] = [];
+  let prompts: string[] = [];
+  const llm = {
+    name: 'fake',
+    chatModel: 'fake',
+    embeddingModel: 'fake',
+    health: async () => true,
+    complete: async (request: { user: string }) => {
+      prompts.push(request.user);
+      return JSON.stringify(FINDINGS);
+    },
+    embed: async () => [],
+  };
+  async function call<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {
+    if (fn === 'api_auth_identity') {
+      return fakeCall<T>(fn, payload);
+    }
+    calls.push({ fn, payload });
+    if (fn === 'api_get_competition') {
+      return {
+        competition: { title: 'Win a car', promoter: 'Acme', termsUrl: 'https://acme.example/terms' },
+      } as T;
+    }
+    return { filled: [] } as T;
+  }
+  async function withTermsServer(
+    run: (url: string) => Promise<void>,
+    extra: Partial<Parameters<typeof createApiServer>[0]> = {},
+  ): Promise<void> {
+    calls = [];
+    prompts = [];
+    const local = createApiServer({
+      call,
+      llm,
+      auth: { verifier: fakeVerifier, adminEmails: ['admin@gmail.com'] },
+      termsFetcher: async (url) => ({ finalUrl: url, contentType: 'text/html', text: '<p>Draw on 5 January</p>' }),
+      log: () => undefined,
+      ...extra,
+    });
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    const address = local.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('API test server did not expose a port');
+    }
+    try {
+      await run(`http://127.0.0.1:${address.port}`);
+    } finally {
+      await new Promise<void>((resolve, reject) => local.close((error) => (error ? reject(error) : resolve())));
+    }
+  }
+  const readTermsRequest = (url: string, token: string | undefined, body: unknown) =>
+    fetch(`${url}/api/review/read-terms`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
+  const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
+  const writes = () => calls.filter((c) => c.fn !== 'api_get_competition');
+
+  it('answers 401 anonymous and 403 non-admin without reading anything', async () => {
+    await withTermsServer(async (url) => {
+      assert.equal((await readTermsRequest(url, undefined, { competitionId: COMPETITION, text: 't' })).status, 401);
+      assert.equal((await readTermsRequest(url, 'user-token', { competitionId: COMPETITION, text: 't' })).status, 403);
+      assert.equal(calls.length, 0);
+      assert.equal(prompts.length, 0);
+    });
+  });
+
+  it('returns findings for an admin and issues no write call', async () => {
+    await withTermsServer(async (url) => {
+      const response = await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { source: 'url', findings: FINDINGS });
+      assert.deepEqual(writes(), []);
+      assert.match(prompts[0], /Draw on 5 January/);
+      assert.match(prompts[0], /title="Win a car" promoter="Acme"/);
+    });
+  });
+
+  it('uses pasted text without fetching', async () => {
+    await withTermsServer(
+      async (url) => {
+        const response = await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION, text: 'Pasted terms' });
+        assert.equal(response.status, 200);
+        assert.equal(((await response.json()) as { source: string }).source, 'text');
+        assert.match(prompts[0], /Pasted terms/);
+        assert.deepEqual(writes(), []);
+      },
+      {
+        termsFetcher: async () => {
+          throw new Error('should not fetch');
+        },
+      },
+    );
+  });
+
+  it('prefers the termsUrl in the body over the stored one', async () => {
+    const fetched: string[] = [];
+    await withTermsServer(
+      async (url) => {
+        await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION, termsUrl: 'https://acme.example/new' });
+        assert.deepEqual(fetched, ['https://acme.example/new']);
+      },
+      {
+        termsFetcher: async (target) => {
+          fetched.push(target);
+          return { finalUrl: target, contentType: 'text/plain', text: 'terms' };
+        },
+      },
+    );
+  });
+
+  it('validates the request and the configuration', async () => {
+    await withTermsServer(async (url) => {
+      assert.equal((await readTermsRequest(url, 'admin-token', {})).status, 400);
+      assert.equal((await readTermsRequest(url, 'admin-token', { competitionId: 'nope', text: 't' })).status, 400);
+    });
+    await withTermsServer(
+      async (url) => {
+        const response = await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION, text: 't' });
+        assert.equal(response.status, 503);
+        assert.equal(await errorCode(response), 'llm_unavailable');
+      },
+      { llm: undefined },
+    );
+    await withTermsServer(
+      async (url) => {
+        assert.equal((await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION })).status, 400);
+      },
+      {
+        call: async <T>(fn: SqlFunction, payload: Record<string, unknown> = {}) =>
+          fn === 'api_get_competition' ? ({ competition: { title: 'No terms' } } as T) : fakeCall<T>(fn, payload),
+      },
+    );
+  });
+
+  it('answers 404 for an unknown competition and 405 for the wrong method', async () => {
+    await withTermsServer(
+      async (url) => {
+        assert.equal((await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION, text: 't' })).status, 404);
+        assert.equal((await fetch(`${url}/api/review/read-terms`, { headers: bearer('admin-token') })).status, 405);
+      },
+      { call: fakeCall },
+    );
+  });
+
+  it('answers 429 with retry-after when rate limited, per user', async () => {
+    await withTermsServer(
+      async (url) => {
+        const body = { competitionId: COMPETITION, text: 't' };
+        assert.equal((await readTermsRequest(url, 'admin-token', body)).status, 200);
+        const limited = await readTermsRequest(url, 'admin-token', body);
+        assert.equal(limited.status, 429);
+        assert.ok(Number(limited.headers.get('retry-after')) > 0);
+        assert.equal(await errorCode(limited), 'rate_limited');
+      },
+      { termsRateLimit: { limit: 1, windowMs: 60_000 } },
+    );
+  });
+
+  it('maps fetch failures: private target 400, PDF 422, network 502', async () => {
+    await withTermsServer(
+      async (url) => {
+        const blocked = await readTermsRequest(url, 'admin-token', {
+          competitionId: COMPETITION,
+          termsUrl: 'http://127.0.0.1/secret',
+        });
+        assert.equal(blocked.status, 400);
+        assert.equal(await errorCode(blocked), 'terms_url_blocked');
+        const metadata = await readTermsRequest(url, 'admin-token', {
+          competitionId: COMPETITION,
+          termsUrl: 'http://169.254.169.254/latest/meta-data',
+        });
+        assert.equal(metadata.status, 400);
+        assert.equal(prompts.length, 0);
+      },
+      { termsFetcher: undefined },
+    );
+    const failure = (kind: 'unsupported' | 'failed') => async () => {
+      const { TermsFetchError } = await import('../src/safe-fetch');
+      throw new TermsFetchError(kind, kind === 'unsupported' ? 'That is a PDF. Paste the text of the terms instead.' : 'down');
+    };
+    await withTermsServer(
+      async (url) => {
+        const pdf = await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION });
+        assert.equal(pdf.status, 422);
+        assert.equal(await errorCode(pdf), 'terms_unsupported');
+      },
+      { termsFetcher: failure('unsupported') },
+    );
+    await withTermsServer(
+      async (url) => {
+        const down = await readTermsRequest(url, 'admin-token', { competitionId: COMPETITION });
+        assert.equal(down.status, 502);
+        assert.equal(await errorCode(down), 'terms_fetch_failed');
+      },
+      { termsFetcher: failure('failed') },
+    );
+  });
+
+  describe('automatic enrichment during capture', () => {
+    const captureReply = JSON.stringify({
+      pageType: 'competition',
+      reason: 'entry page',
+      forum: null,
+      competitions: [
+        {
+          title: 'Win a car',
+          promoter: 'Acme',
+          description: 'A car.',
+          url: 'https://acme.example/win',
+          endDate: null,
+          labels: ['cars'],
+          entryFrequency: null,
+          prizeValue: null,
+          prizeDescription: null,
+          termsUrl: 'https://acme.example/terms',
+          entryQuestions: [],
+        },
+      ],
+    });
+    const captureLlm = { ...llm, complete: async (request: { user: string }) => (request.user.includes('<terms>') ? JSON.stringify(FINDINGS) : captureReply) };
+    const captureCall = (enrichmentFails: boolean) =>
+      async function callFn<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {
+        if (fn === 'api_auth_identity') {
+          return fakeCall<T>(fn, payload);
+        }
+        calls.push({ fn, payload });
+        if (fn === 'api_ingest_competition') {
+          return {
+            competitionId: COMPETITION,
+            decision: 'inserted',
+            tier: null,
+            similarity: null,
+            channelAppended: false,
+            competition: { title: 'Win a car', promoter: 'Acme', status: 'pending' },
+          } as T;
+        }
+        if (fn === 'api_fill_competition_gaps' && enrichmentFails) {
+          throw new Error('fill failed');
+        }
+        return { filled: ['endDate', 'drawDate', 'minAge'] } as T;
+      };
+    async function runCapture(url: string) {
+      const started = await fetch(`${url}/api/extension/capture`, {
+        method: 'POST',
+        headers: json(),
+        body: JSON.stringify({ url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car' }),
+      });
+      const { jobId } = (await started.json()) as { jobId: string };
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const job = (await (await fetch(`${url}/api/extension/jobs/${jobId}`)).json()) as {
+          status: string;
+          result?: { captured: { status: string; filled: string[]; termsRead: boolean }[]; errors: string[] };
+        };
+        if (job.status !== 'running' && job.status !== 'queued') {
+          return job;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('capture job did not finish');
+    }
+
+    it('reads the terms and fills gaps only through api_fill_competition_gaps', async () => {
+      await withTermsServer(
+        async (url) => {
+          const job = await runCapture(url);
+          assert.equal(job.status, 'succeeded');
+          const item = job.result?.captured[0];
+          assert.equal(item?.termsRead, true);
+          assert.deepEqual(item?.filled, ['endDate', 'drawDate', 'minAge']);
+          assert.equal(item?.status, 'pending');
+          assert.deepEqual(calls.map((c) => c.fn), ['api_ingest_competition', 'api_fill_competition_gaps']);
+          assert.deepEqual(calls[1].payload, { competitionId: COMPETITION, draft: FINDINGS });
+        },
+        { call: captureCall(false), llm: captureLlm },
+      );
+    });
+
+    it('still returns the listing, with no error entry, when enrichment fails', async () => {
+      await withTermsServer(
+        async (url) => {
+          const job = await runCapture(url);
+          assert.equal(job.status, 'succeeded');
+          assert.equal(job.result?.captured.length, 1);
+          assert.equal(job.result?.captured[0].termsRead, false);
+          assert.deepEqual(job.result?.errors, []);
+        },
+        { call: captureCall(true), llm: captureLlm },
+      );
+    });
+  });
+});

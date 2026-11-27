@@ -25,6 +25,8 @@ import {
 } from './extract';
 import type { JsonSchema, LlmProvider } from './llm-types';
 
+/** Most distinct terms pages read during one capture. */
+const MAX_TERMS_READS = 10;
 const LABEL_SLUGS = COMPETITION_LABELS.map((option) => option.value);
 const FREQUENCIES: readonly EntryFrequency[] = ['one-off', 'daily', 'weekly', 'monthly', 'instant'];
 
@@ -338,8 +340,19 @@ export interface CaptureDependencies {
    */
   readonly fillGaps?: (payload: {
     competitionId: string;
-    draft: ExtractedCompetitionDraft;
+    draft: Partial<ExtractedCompetitionDraft>;
   }) => Promise<{ readonly filled: readonly string[] }>;
+  /**
+   * Reads the listing's terms and fills only the fields it is still missing.
+   * Resolves with the names of the fields it set. A rejection is reported as a
+   * warning and never fails the capture.
+   */
+  readonly enrichFromTerms?: (input: {
+    competitionId: string;
+    termsUrl: string;
+    title: string;
+    promoter: string | null;
+  }) => Promise<readonly string[]>;
   readonly onWarning?: (message: string) => void;
   readonly maxCompetitions?: number;
 }
@@ -363,6 +376,7 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
   const captured: CapturedListing[] = [];
   const errors: string[] = [];
   const source = analysis.pageType === 'forum' ? 'extension-forum' : 'extension';
+  const readTermsUrls = new Set<string>();
 
   for (const draft of analysis.competitions) {
     try {
@@ -389,6 +403,31 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
         }
       }
 
+      let termsRead = false;
+      const termsUrl = response.competition?.termsUrl ?? draft.termsUrl ?? null;
+      if (
+        response.decision !== 'duplicate' &&
+        deps.enrichFromTerms &&
+        termsUrl &&
+        !readTermsUrls.has(termsUrl) &&
+        readTermsUrls.size < MAX_TERMS_READS
+      ) {
+        readTermsUrls.add(termsUrl);
+        try {
+          const termsFilled = await deps.enrichFromTerms({
+            competitionId: response.competitionId,
+            termsUrl,
+            title: response.competition?.title ?? draft.title,
+            promoter: response.competition?.promoter ?? draft.promoter ?? null,
+          });
+          filled = [...new Set([...filled, ...termsFilled])];
+          termsRead = true;
+        } catch (error) {
+          deps.onWarning?.(
+            `Could not read the terms for "${draft.title}": ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
       captured.push({
         competitionId: response.competitionId,
         title: response.competition?.title ?? draft.title,
@@ -398,7 +437,7 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
         channelAppended: response.channelAppended,
         status: response.competition?.status ?? 'pending',
         filled,
-        termsRead: false,
+        termsRead,
       });
 
       if (analysis.forum && deps.attachForum) {

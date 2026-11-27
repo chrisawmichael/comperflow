@@ -122,7 +122,7 @@ describe('capture of a multi-question page (Boom Radio)', () => {
     assert.match(prompt, /are page controls/);
   });
   it('sends the full list to fillGaps on a second capture', async () => {
-    let sent: readonly unknown[] = [];
+    let sent: readonly unknown[] | undefined = [];
     const result = await capturePage(BOOM_RADIO_PAGE, {
       llm: { complete: async () => BOOM_RADIO_REPLY, embed: async () => [] } as never,
       ingest: (async () => ({
@@ -262,6 +262,120 @@ describe('capture gap filling', () => {
   });
 });
 
+describe('capture terms enrichment', () => {
+  const llm = {
+    complete: async () => reply({ termsUrl: 'https://acme.example/terms' }),
+    embed: async () => [],
+  };
+  const ingest =
+    (decision: 'inserted' | 'merged' | 'duplicate', competition: Record<string, unknown> | null = { status: 'live', title: 'Win a car', promoter: 'Acme' }) =>
+    async () => ({
+      competitionId: 'id-1',
+      decision,
+      tier: decision === 'merged' ? (2 as const) : null,
+      similarity: null,
+      channelAppended: false,
+      competition,
+    });
+  it('reads the terms of an inserted or merged listing and reports the filled fields', async () => {
+    for (const decision of ['inserted', 'merged'] as const) {
+      const inputs: unknown[] = [];
+      const result = await capturePage(page, {
+        llm: llm as never,
+        ingest: ingest(decision) as never,
+        enrichFromTerms: async (input) => {
+          inputs.push(input);
+          return ['drawDate', 'minAge'];
+        },
+      });
+      assert.deepEqual(inputs, [
+        { competitionId: 'id-1', termsUrl: 'https://acme.example/terms', title: 'Win a car', promoter: 'Acme' },
+      ]);
+      assert.equal(result.captured[0].termsRead, true);
+      assert.deepEqual(result.captured[0].filled, ['drawDate', 'minAge']);
+      assert.equal(result.captured[0].status, 'live');
+      assert.deepEqual(result.errors, []);
+    }
+  });
+  it('prefers the stored terms URL over the one on the page', async () => {
+    const urls: string[] = [];
+    await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('merged', { status: 'pending', title: 'Win a car', promoter: 'Acme', termsUrl: 'https://acme.example/stored' }) as never,
+      enrichFromTerms: async ({ termsUrl }) => {
+        urls.push(termsUrl);
+        return [];
+      },
+    });
+    assert.deepEqual(urls, ['https://acme.example/stored']);
+  });
+  it('skips duplicates, listings without a terms URL, and missing enrichment', async () => {
+    let calls = 0;
+    const enrichFromTerms = async () => {
+      calls += 1;
+      return [];
+    };
+    const duplicate = await capturePage(page, { llm: llm as never, ingest: ingest('duplicate') as never, enrichFromTerms });
+    const noUrl = await capturePage(page, {
+      llm: { complete: async () => reply({}), embed: async () => [] } as never,
+      ingest: ingest('inserted') as never,
+      enrichFromTerms,
+    });
+    const absent = await capturePage(page, { llm: llm as never, ingest: ingest('inserted') as never });
+    assert.equal(calls, 0);
+    for (const result of [duplicate, noUrl, absent]) {
+      assert.equal(result.captured[0].termsRead, false);
+    }
+  });
+  it('keeps the listing and records no error when enrichment throws', async () => {
+    const warnings: string[] = [];
+    const result = await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('inserted') as never,
+      enrichFromTerms: async () => {
+        throw new Error('terms boom');
+      },
+      onWarning: (message) => warnings.push(message),
+    });
+    assert.equal(result.captured.length, 1);
+    assert.equal(result.captured[0].termsRead, false);
+    assert.deepEqual(result.captured[0].filled, []);
+    assert.equal(result.captured[0].status, 'live');
+    assert.deepEqual(result.errors, []);
+    assert.match(warnings[0], /terms boom/);
+  });
+  it('reads each distinct terms URL once per capture', async () => {
+    const forumReply = JSON.stringify({
+      pageType: 'forum',
+      reason: 'thread',
+      forum: { name: 'Forum', slug: 'forum' },
+      competitions: [1, 2, 3].map((n) => ({
+        title: `Win prize ${n}`,
+        promoter: 'Acme',
+        description: 'd',
+        url: `https://acme.example/win-${n}`,
+        endDate: '2099-12-31',
+        labels: ['cars'],
+        entryFrequency: null,
+        prizeValue: null,
+        prizeDescription: null,
+        termsUrl: n === 3 ? 'https://acme.example/other-terms' : 'https://acme.example/terms',
+        entryQuestions: [],
+      })),
+    });
+    const urls: string[] = [];
+    const result = await capturePage(page, {
+      llm: { complete: async () => forumReply, embed: async () => [] } as never,
+      ingest: (async () => ({ competitionId: 'id', decision: 'inserted', tier: null, similarity: null, channelAppended: false, competition: null })) as never,
+      enrichFromTerms: async ({ termsUrl }) => {
+        urls.push(termsUrl);
+        return [];
+      },
+    });
+    assert.deepEqual(urls, ['https://acme.example/terms', 'https://acme.example/other-terms']);
+    assert.deepEqual(result.captured.map((item) => item.termsRead), [true, false, true]);
+  });
+});
 describe('listing titles from forum threads', () => {
   it('strips end-date prefixes and entry tags', () => {
     assert.equal(

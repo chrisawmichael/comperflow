@@ -23,7 +23,7 @@ export interface ChipToggle {
             class="chip"
             [attr.data-state]="option.state ?? 'none'"
             [attr.data-testid]="kind() + '-chip-' + option.value"
-            [attr.aria-label]="describe(option.label, option.state)"
+            [attr.aria-label]="describe(option.label, option.count, option.state)"
             [attr.title]="hint(option.state)"
             (click)="emit(option.value, 'cycle')"
             (contextmenu)="exclude($event, option.value)"
@@ -31,7 +31,7 @@ export interface ChipToggle {
             <!-- The mark slot is always there, so a chip keeps its width in every state. -->
             <span class="chip__mark" aria-hidden="true">{{ option.state === 'include' ? '✓' : option.state === 'exclude' ? '⊘' : '' }}</span>
             <span class="chip__label">{{ option.label }}</span>
-            <span class="chip__count tabular">{{ option.count }}</span>
+            <span class="chip__count tabular">({{ option.count }})</span>
           </button>
         }
       </div>
@@ -44,14 +44,15 @@ export class FilterChips {
   readonly kind = input.required<string>();
   readonly options = input.required<readonly ChipOption[]>();
   readonly toggled = output<ChipToggle>();
-  protected describe(label: string, state: ChipOption['state']): string {
+  protected describe(label: string, count: number, state: ChipOption['state']): string {
+    const listings = count === 1 ? '1 listing' : `${count} listings`;
     if (state === 'include') {
-      return `${label}: showing only these. Click to hide them instead`;
+      return `${label}, ${listings}: showing only these. Click to hide them instead`;
     }
     if (state === 'exclude') {
-      return `${label}: hidden. Click to clear`;
+      return `${label}, ${listings}: hidden. Click to clear`;
     }
-    return `${label}: no filter. Click to show only these, right-click to hide them`;
+    return `${label}, ${listings}: no filter. Click to show only these, right-click to hide them`;
   }
   protected hint(state: ChipOption['state']): string {
     if (state === 'include') {

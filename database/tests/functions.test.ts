@@ -1032,6 +1032,65 @@ describe('draw date and clearable overrides', () => {
     assert.equal(cleared.competition.entryFrequency, null);
   });
 });
+describe('channel merge reason', () => {
+  interface ChannelReason {
+    readonly url: string;
+    readonly mergeTier: number | null;
+    readonly mergeSimilarity: number | null;
+  }
+  async function channels(competitionId: string): Promise<ChannelReason[]> {
+    const result = await call<{ channels: ChannelReason[] }>('api_get_competition', { competitionId });
+    return result.channels;
+  }
+  it('records no reason for the original channel', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ url: 'https://dbtest.example.com/reason-original' }),
+    });
+    const list = await channels(first.competitionId);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].mergeTier, null);
+    assert.equal(list[0].mergeSimilarity, null);
+  });
+  it('records tier 2 with no similarity', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ promoter: 'Reason Foods Ltd', endDate: '2099-10-10', url: 'https://dbtest.example.com/reason-t2-a' }),
+    });
+    const merged = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ promoter: 'Reason Foods Ltd', endDate: '2099-10-10', url: 'https://dbtest.example.com/reason-t2-b' }),
+    });
+    assert.equal(merged.tier, 2);
+    const byUrl = new Map((await channels(first.competitionId)).map((channel) => [channel.url, channel]));
+    assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-a')?.mergeTier, null);
+    assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-b')?.mergeTier, 2);
+    assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-b')?.mergeSimilarity, null);
+  });
+  it('records tier 3 with the similarity, and a tier 1 repeat adds no channel', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ title: 'Reason spa weekend', url: 'https://dbtest.example.com/reason-t3-a' }),
+      embedding: embedding(2),
+    });
+    const merged = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ title: 'Reason spa weekend for two', url: 'https://dbtest.example.com/reason-t3-b' }),
+      embedding: embedding(2),
+    });
+    assert.equal(merged.tier, 3);
+    const byUrl = new Map((await channels(first.competitionId)).map((channel) => [channel.url, channel]));
+    assert.equal(byUrl.get('https://dbtest.example.com/reason-t3-b')?.mergeTier, 3);
+    assert.equal(Number(byUrl.get('https://dbtest.example.com/reason-t3-b')?.mergeSimilarity), merged.similarity);
+    const repeat = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ title: 'Reason spa weekend for two', url: 'https://dbtest.example.com/reason-t3-b' }),
+    });
+    assert.equal(repeat.tier, 1);
+    assert.equal(repeat.channelAppended, false);
+    assert.equal((await channels(first.competitionId)).length, 2);
+  });
+});
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }

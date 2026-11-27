@@ -20,7 +20,7 @@ const TEST_DATABASE_URL =
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'supabase', 'migrations');
 const MIGRATION = join(MIGRATIONS_DIR, '20250101001200_competition_questions.sql');
 /** Later migrations that redefine the same functions; re-running MIGRATION replaces them, so they are re-applied after it. */
-const LATER_MIGRATIONS = ['20250101001300_draw_date.sql'].map((file) =>
+const LATER_MIGRATIONS = ['20250101001300_draw_date.sql', '20250101001400_channel_merge_reason.sql'].map((file) =>
   join(MIGRATIONS_DIR, file),
 );
 

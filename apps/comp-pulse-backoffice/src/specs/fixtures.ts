@@ -28,8 +28,7 @@ export function makeCompetition(overrides: Partial<Competition> = {}): Competiti
     entryFrequency: 'one-off',
     prizeValue: 1000,
     prizeDescription: '£1,000 John Lewis gift card',
-    entryQuestion: null,
-    entryAnswer: null,
+    entryQuestions: [],
     status: 'pending',
     trackingState: 'neutral',
     channelCount: 1,
@@ -110,8 +109,7 @@ export class FakeBackofficeApi {
       entryFrequency: overrides.entryFrequency ?? base.entryFrequency,
       prizeValue: overrides.prizeValue === undefined ? base.prizeValue : overrides.prizeValue,
       prizeDescription: overrides.prizeDescription === undefined ? base.prizeDescription : overrides.prizeDescription,
-      entryQuestion: overrides.entryQuestion === undefined ? base.entryQuestion : overrides.entryQuestion,
-      entryAnswer: overrides.entryAnswer === undefined ? base.entryAnswer : overrides.entryAnswer,
+      entryQuestions: overrides.entryQuestions ?? base.entryQuestions,
       status,
     };
 

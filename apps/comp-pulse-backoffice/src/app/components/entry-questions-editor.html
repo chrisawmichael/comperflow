@@ -1,0 +1,55 @@
+<fieldset class="questions" data-testid="entry-questions">
+  <legend>Entry questions</legend>
+  @for (row of questions(); track $index; let i = $index; let first = $first; let last = $last) {
+    <div class="row">
+      <select
+        aria-label="Kind"
+        [attr.data-testid]="'entry-question-kind-' + i"
+        (change)="setKind(i, $event)"
+      >
+        @for (kind of kinds; track kind.value) {
+          <option [value]="kind.value" [selected]="kind.value === row.kind">{{ kind.label }}</option>
+        }
+      </select>
+      <input
+        type="text"
+        placeholder="Question"
+        aria-label="Question"
+        [attr.data-testid]="'entry-question-text-' + i"
+        [value]="row.question"
+        (input)="setText(i, 'question', $event)"
+      />
+      <input
+        type="text"
+        placeholder="Answer"
+        aria-label="Answer"
+        [attr.data-testid]="'entry-question-answer-' + i"
+        [value]="row.answer"
+        (input)="setText(i, 'answer', $event)"
+      />
+      <button
+        type="button"
+        aria-label="Move up"
+        [attr.data-testid]="'entry-question-up-' + i"
+        [disabled]="first"
+        (click)="move(i, -1)"
+      >↑</button>
+      <button
+        type="button"
+        aria-label="Move down"
+        [attr.data-testid]="'entry-question-down-' + i"
+        [disabled]="last"
+        (click)="move(i, 1)"
+      >↓</button>
+      <button
+        type="button"
+        aria-label="Remove"
+        [attr.data-testid]="'entry-question-remove-' + i"
+        (click)="remove(i)"
+      >✕</button>
+    </div>
+  }
+  <button type="button" data-testid="entry-question-add" [disabled]="!canAdd(questions())" (click)="add()">
+    Add question
+  </button>
+</fieldset>

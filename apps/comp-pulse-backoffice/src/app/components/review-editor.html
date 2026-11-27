@@ -151,25 +151,11 @@
           ></textarea>
         </label>
 
-        <label class="field">
-          <span>Quiz question</span>
-          <input
-            type="text"
-            data-testid="draft-question"
-            [value]="draft.entryQuestion"
-            (input)="setText('entryQuestion', $event)"
-          />
-        </label>
-
-        <label class="field">
-          <span>Answer</span>
-          <input
-            type="text"
-            data-testid="draft-answer"
-            [value]="draft.entryAnswer"
-            (input)="setText('entryAnswer', $event)"
-          />
-        </label>
+        <cp-entry-questions-editor
+          class="field--wide"
+          [questions]="draft.entryQuestions"
+          (change)="store.updateDraft('entryQuestions', $event)"
+        />
       </div>
 
       @if (store.publishIssue(); as issue) {

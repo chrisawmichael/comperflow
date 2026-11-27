@@ -6,6 +6,7 @@ import type {
   ReviewOverrides,
 } from '@comp-pulse/shared-models';
 import { isCompetitionCategory } from '@comp-pulse/shared-models';
+import { draftQuestions, questionsFromDraft, type DraftQuestion } from './entry-questions';
 
 export interface ReviewDraft {
   readonly title: string;
@@ -16,8 +17,7 @@ export interface ReviewDraft {
   readonly labels: readonly CompetitionCategory[];
   readonly prizeValue: string;
   readonly prizeDescription: string;
-  readonly entryQuestion: string;
-  readonly entryAnswer: string;
+  readonly entryQuestions: readonly DraftQuestion[];
 }
 
 export type ReviewQueueFilter = CompetitionStatus | 'all';
@@ -39,8 +39,7 @@ export function draftFromCompetition(competition: Competition): ReviewDraft {
     labels: competition.labels.map((label) => label.slug).filter(isCompetitionCategory),
     prizeValue: competition.prizeValue === null ? '' : String(competition.prizeValue),
     prizeDescription: competition.prizeDescription ?? '',
-    entryQuestion: competition.entryQuestion ?? '',
-    entryAnswer: competition.entryAnswer ?? '',
+    entryQuestions: draftQuestions(competition.entryQuestions),
   };
 }
 
@@ -54,8 +53,7 @@ export function overridesFromDraft(draft: ReviewDraft): ReviewOverrides {
     labels: draft.labels,
     prizeValue: parsePrize(draft.prizeValue),
     prizeDescription: draft.prizeDescription.trim() || null,
-    entryQuestion: draft.entryQuestion.trim() || null,
-    entryAnswer: draft.entryAnswer.trim() || null,
+    entryQuestions: questionsFromDraft(draft.entryQuestions),
   };
 }
 

@@ -53,6 +53,18 @@ describe('PublishedStore', () => {
     expect(store.notice()).toMatch(/saved/i);
   });
 
+  it('saves the edited question list', () => {
+    store.load();
+    store.select('live-1');
+    store.updateDraft('entryQuestions', [{ kind: 'question', question: 'Who?', answer: 'Lulu' }]);
+    store.save();
+    expect(api.reviewCalls[0]).toMatchObject({
+      action: 'save',
+      overrides: { entryQuestions: [{ kind: 'question', question: 'Who?', answer: 'Lulu' }] },
+    });
+    expect(store.entities().find((item) => item.id === 'live-1')?.entryQuestions).toHaveLength(1);
+  });
+
   it('refuses to save a live listing without an end date', () => {
     store.load();
     store.select('live-1');

@@ -5,13 +5,15 @@ import {
   type CompetitionCategory,
 } from '@comp-pulse/shared-models';
 import { PublishedStore } from '../store/published-store';
+import { EntryQuestionsEditor } from './entry-questions-editor';
 import { formatDate, formatDateTime, formatPrize, type ReviewDraft } from '../models/review';
 
-type TextField = Exclude<keyof ReviewDraft, 'labels'>;
+type TextField = Exclude<keyof ReviewDraft, 'labels' | 'entryQuestions'>;
 
 @Component({
   selector: 'cp-published-screen',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EntryQuestionsEditor],
   templateUrl: './published-screen.html',
   styleUrl: './published-screen.css',
 })

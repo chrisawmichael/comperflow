@@ -57,6 +57,19 @@ describe('ReviewStore', () => {
     expect(store.stats()?.pending).toBe(1);
   });
 
+  it('sends the edited question list with the approval', () => {
+    store.load();
+    store.updateDraft('entryQuestions', [
+      { kind: 'question', question: ' Who? ', answer: 'Lulu' },
+      { kind: 'tiebreaker', question: 'In 10 words', answer: '' },
+    ]);
+    store.submit('approve');
+    expect(api.reviewCalls[0].overrides?.entryQuestions).toEqual([
+      { kind: 'question', question: 'Who?', answer: 'Lulu' },
+      { kind: 'tiebreaker', question: 'In 10 words', answer: null },
+    ]);
+  });
+
   it('blocks approval without an end date before calling the API', () => {
     store.load();
     store.select('pending-2');

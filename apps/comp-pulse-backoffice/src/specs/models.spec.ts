@@ -24,13 +24,16 @@ const draft: ReviewDraft = {
   labels: ['cars'],
   prizeValue: '32,000',
   prizeDescription: ' An electric car ',
-  entryQuestion: 'What colour?',
-  entryAnswer: ' Blue ',
+  entryQuestions: [
+    { kind: 'question', question: ' What colour? ', answer: ' Blue ' },
+    { kind: 'tiebreaker', question: '  ', answer: '' },
+    { kind: 'tiebreaker', question: 'In 10 words', answer: '' },
+  ],
 };
 
 describe('draftFromCompetition', () => {
   it('maps a competition onto editable strings', () => {
-    const competition = makeCompetition({ entryQuestion: null, prizeValue: 1000 });
+    const competition = makeCompetition({ prizeValue: 1000 });
     expect(draftFromCompetition(competition)).toEqual({
       title: 'Win a £1,000 John Lewis Gift Card',
       promoter: '',
@@ -40,9 +43,21 @@ describe('draftFromCompetition', () => {
       labels: ['vouchers'],
       prizeValue: '1000',
       prizeDescription: '£1,000 John Lewis gift card',
-      entryQuestion: '',
-      entryAnswer: '',
+      entryQuestions: [],
     });
+  });
+
+  it('maps questions onto strings', () => {
+    const competition = makeCompetition({
+      entryQuestions: [
+        { question: 'Who?', answer: null, kind: 'question' },
+        { question: null, answer: 'Yes', kind: 'tiebreaker' },
+      ],
+    });
+    expect(draftFromCompetition(competition).entryQuestions).toEqual([
+      { kind: 'question', question: 'Who?', answer: '' },
+      { kind: 'tiebreaker', question: '', answer: 'Yes' },
+    ]);
   });
 
   it('maps a missing closing date to an empty string', () => {
@@ -61,8 +76,10 @@ describe('overridesFromDraft', () => {
       labels: ['cars'],
       prizeValue: 32000,
       prizeDescription: 'An electric car',
-      entryQuestion: 'What colour?',
-      entryAnswer: 'Blue',
+      entryQuestions: [
+        { kind: 'question', question: 'What colour?', answer: 'Blue' },
+        { kind: 'tiebreaker', question: 'In 10 words', answer: null },
+      ],
     });
   });
 
@@ -74,8 +91,7 @@ describe('overridesFromDraft', () => {
       endDate: '',
       prizeValue: 'not a number',
       prizeDescription: '',
-      entryQuestion: '',
-      entryAnswer: '',
+      entryQuestions: [{ kind: 'question', question: ' ', answer: '' }],
     });
 
     expect(cleared.title).toBeUndefined();
@@ -84,7 +100,7 @@ describe('overridesFromDraft', () => {
     expect(cleared.endDate).toBeNull();
     expect(cleared.prizeValue).toBeNull();
     expect(cleared.prizeDescription).toBeNull();
-    expect(cleared.entryQuestion).toBeNull();
+    expect(cleared.entryQuestions).toEqual([]);
   });
 });
 

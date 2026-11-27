@@ -141,14 +141,11 @@
             <span>Description</span>
             <textarea rows="3" data-testid="pub-description" [value]="draft.description" (input)="setText('description', $event)"></textarea>
           </label>
-          <label class="field">
-            <span>Quiz question</span>
-            <input type="text" data-testid="pub-question" [value]="draft.entryQuestion" (input)="setText('entryQuestion', $event)" />
-          </label>
-          <label class="field">
-            <span>Answer</span>
-            <input type="text" data-testid="pub-answer" [value]="draft.entryAnswer" (input)="setText('entryAnswer', $event)" />
-          </label>
+          <cp-entry-questions-editor
+            class="field--wide"
+            [questions]="draft.entryQuestions"
+            (change)="store.updateDraft('entryQuestions', $event)"
+          />
         </div>
 
         @if (store.issue(); as issue) {

@@ -6,6 +6,7 @@ import {
 } from '@comp-pulse/shared-models';
 import { reviewKeyAction } from '../keyboard/review-keys';
 import { ReviewStore } from '../store/review-store';
+import { EntryQuestionsEditor } from './entry-questions-editor';
 import {
   actionButtonStyle,
   actionLabel,
@@ -15,11 +16,12 @@ import {
   type ReviewDraft,
 } from '../models/review';
 
-type TextField = Exclude<keyof ReviewDraft, 'labels'>;
+type TextField = Exclude<keyof ReviewDraft, 'labels' | 'entryQuestions'>;
 
 @Component({
   selector: 'cp-review-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EntryQuestionsEditor],
   templateUrl: './review-editor.html',
   styleUrl: './review-editor.css',
   host: {

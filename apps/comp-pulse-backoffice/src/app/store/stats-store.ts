@@ -5,7 +5,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, catchError, pipe, switchMap, tap } from 'rxjs';
 import { BackofficeApiService } from '../services/backoffice-api.service';
 
-/** Header counts shared by the Review and Published screens. */
+/** Header counts shown in the review page header. */
 export const StatsStore = signalStore(
   { providedIn: 'root' },
   withState<{ stats: DashboardStats | null }>({ stats: null }),

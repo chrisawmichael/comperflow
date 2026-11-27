@@ -59,25 +59,10 @@
     </div>
   }
 
-  <nav class="views" aria-label="Screens">
-    <button type="button" class="view" data-testid="nav-review" [class.is-active]="view() === 'review'" [attr.aria-pressed]="view() === 'review'" (click)="show('review')">
-      Review
-    </button>
-    <button type="button" class="view" data-testid="nav-published" [class.is-active]="view() === 'published'" [attr.aria-pressed]="view() === 'published'" (click)="show('published')">
-      Published
-    </button>
-  </nav>
-  @if (view() === 'review') {
-    <main class="workspace">
-      <cp-review-queue />
-      <cp-review-editor />
-    </main>
-  } @else {
-    <main>
-      <cp-published-screen />
-    </main>
-  }
-
+  <main class="workspace">
+    <cp-review-queue />
+    <cp-review-editor />
+  </main>
   <footer class="footer">
     <p>Comp-Pulse Backoffice · runs against the local pgvector container.</p>
     <p class="footer__meta">Approving a listing makes it visible in the public directory immediately.</p>

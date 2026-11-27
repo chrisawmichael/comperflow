@@ -15,6 +15,7 @@ import {
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
 import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { findStatedAnswer } from './entry-questions';
 import { DRAFT_EXTRA_PROMPT_RULES, DRAFT_EXTRA_PROPERTIES, DRAFT_EXTRA_REQUIRED, parseDraftExtras } from './draft-fields';
 import {
   buildEmbeddingInput,
@@ -176,9 +177,25 @@ export function parsePageAnalysis(
     drafts.push(draft);
   }
 
-  return { pageType, reason, forum, competitions: drafts, skipped };
+  return { pageType, reason, forum, competitions: addStatedAnswer(drafts, page.text), skipped };
 }
 
+/**
+ * Backstop for the prompt: a post that states "Answer- X" without a question
+ * sometimes comes back with an empty entryQuestions. When the page yields one
+ * listing, that listing has no entries and the text states exactly one answer,
+ * the answer is added as an answer-only entry.
+ */
+function addStatedAnswer(
+  drafts: ExtractedCompetitionDraft[],
+  text: string,
+): ExtractedCompetitionDraft[] {
+  if (drafts.length !== 1 || drafts[0].entryQuestions.length > 0) {
+    return drafts;
+  }
+  const answer = findStatedAnswer(text);
+  return answer === null ? drafts : [{ ...drafts[0], entryQuestions: [{ question: null, answer, kind: 'question' }] }];
+}
 /** Tags forum posters add to thread titles to say how often a competition can be entered. */
 const SOCIAL = String.raw`(?:ig|fb|tw|tt|yt)`;
 const ENTRY_TAG = String.raw`(?:md|d|w|m|daily|weekly|monthly|multi[ -]?day|multiple|one[ -]?off|${SOCIAL}(?:\s*[/+&,]\s*${SOCIAL})*)`;

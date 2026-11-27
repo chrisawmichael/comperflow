@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListingTitle, parsePageAnalysis } from '../src/capture';
 import { parseDraftExtras } from '../src/draft-fields';
 import { BOOM_RADIO_PAGE, BOOM_RADIO_QUESTIONS, BOOM_RADIO_REPLY } from './fixtures/boom-radio';
+import { FORUM_ANSWER_GLEAM_URL, FORUM_ANSWER_LINES, forumAnswerPage } from './fixtures/forum-answer-post';
 
 const page = { url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car with Acme.' };
 
@@ -289,5 +290,68 @@ describe('one listing per entry route', () => {
     assert.match(prompt, /Return one item per entry route/);
     assert.match(prompt, /without a year, use the next time that date occurs/);
     assert.match(prompt, /\(Instagram\)/);
+  });
+});
+describe('forum post that states only the answer', () => {
+  /** What the model returned for the plain "Answer- ..." post: the listing but no entry. */
+  function forumReply(entryQuestions: unknown[]): string {
+    return JSON.stringify({
+      pageType: 'forum',
+      reason: 'forum thread',
+      forum: { name: 'MoneySavingExpert', slug: 'moneysavingexpert' },
+      competitions: [
+        {
+          title: 'Win a Bates saddle of your choice',
+          promoter: 'Bates',
+          description: 'A saddle giveaway.',
+          url: FORUM_ANSWER_GLEAM_URL,
+          endDate: '2026-12-01',
+          labels: ['other'],
+          entryFrequency: 'once',
+          prizeValue: null,
+          prizeDescription: 'A Bates saddle',
+          entryQuestions,
+        },
+      ],
+    });
+  }
+  const expected = [{ question: null, answer: 'All of the above', kind: 'question' }];
+  for (const [name, line] of Object.entries(FORUM_ANSWER_LINES)) {
+    it(`stores the answer when the model returns no entry (${name})`, () => {
+      const parsed = parsePageAnalysis(forumReply([]), forumAnswerPage(line));
+      assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
+    });
+  }
+  it('keeps the model answer and does not add a second one', () => {
+    const parsed = parsePageAnalysis(forumReply(expected), forumAnswerPage(FORUM_ANSWER_LINES['plain']));
+    assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
+  });
+  it('removes a bold answer the model copied into the question', () => {
+    const copied = [{ question: 'All of the above', answer: 'All of the above', kind: 'question' }];
+    const parsed = parsePageAnalysis(forumReply(copied), forumAnswerPage(FORUM_ANSWER_LINES['bold']));
+    assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
+  });
+  it('moves a bold "**Answers- X**" label out of the question', () => {
+    const parsed = parsePageAnalysis(
+      forumReply([{ question: '**Answer- All of the above**', answer: null, kind: 'question' }]),
+      forumAnswerPage(FORUM_ANSWER_LINES['bold']),
+    );
+    assert.deepEqual(parsed.competitions[0].entryQuestions, expected);
+  });
+  it('adds nothing when the page states two different answers', () => {
+    const page = forumAnswerPage('Answer- Yes\nAnswer: No');
+    assert.deepEqual(parsePageAnalysis(forumReply([]), page).competitions[0].entryQuestions, []);
+  });
+  it('adds nothing when the thread has several listings', () => {
+    const two = JSON.parse(forumReply([])) as { competitions: Record<string, unknown>[] };
+    two.competitions.push({ ...two.competitions[0], url: 'https://gleam.io/giveaways/other' });
+    const parsed = parsePageAnalysis(JSON.stringify(two), forumAnswerPage(FORUM_ANSWER_LINES['plain']));
+    assert.equal(parsed.competitions.length, 2);
+    assert.deepEqual(parsed.competitions.map((c) => c.entryQuestions), [[], []]);
+  });
+  it('tells the model how posters write an answer without the question', () => {
+    const prompt = buildPageAnalysisPrompt(forumAnswerPage(FORUM_ANSWER_LINES['plain']));
+    assert.match(prompt, /Answer- X/);
+    assert.match(prompt, /Do not return \[\] when the post states an answer/);
   });
 });

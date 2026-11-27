@@ -217,6 +217,16 @@ describe('fill', () => {
     assert.deepEqual(skipped.filled, []);
   });
 
+  it('stores an answer-only entry from a forum capture of a new listing, and fills it into an existing one with no rows', async () => {
+    const first = await ingest([q(null, 'All of the above')]);
+    assert.deepEqual(first.competition.entryQuestions, [q(null, 'All of the above')]);
+    const { competitionId } = await ingest([]);
+    const filled = await fill(competitionId, [q(null, 'All of the above')]);
+    assert.deepEqual(filled.filled, ['entryQuestions']);
+    assert.deepEqual(filled.competition.entryQuestions, [q(null, 'All of the above')]);
+    const again = await fill(competitionId, [q(null, 'All of the above')]);
+    assert.deepEqual(again.filled, []);
+  });
   it('stops appending at 10 rows', async () => {
     const ten = Array.from({ length: 10 }, (_, i) => q(`Filler question ${String.fromCharCode(97 + i)}?`, null));
     const { competitionId } = await ingest(ten);

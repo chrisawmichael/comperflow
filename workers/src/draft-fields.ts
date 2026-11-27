@@ -12,6 +12,7 @@
  */
 import { COMPETITION_TYPE_SLUGS, type ExtractedCompetitionDraft } from '@comp-pulse/shared-models';
 import type { JsonSchema } from './llm-types';
+import { ENTRY_QUESTIONS_PROMPT_RULES, ENTRY_QUESTIONS_SCHEMA, parseEntryQuestions } from './entry-questions';
 import { toIsoDate } from './extract';
 
 const MAX_REQUIREMENTS = 8;
@@ -28,6 +29,7 @@ export const DRAFT_EXTRA_PROPERTIES: Readonly<Record<string, JsonSchema>> = {
   accountRequired: { type: ['boolean', 'null'] },
   entryRequirements: { type: 'array', items: { type: 'string' } },
   termsUrl: { type: ['string', 'null'] },
+  entryQuestions: ENTRY_QUESTIONS_SCHEMA,
 };
 
 /** Every extra field is required in the schema so the model must answer (null is allowed). */
@@ -45,7 +47,8 @@ export const DRAFT_EXTRA_PROMPT_RULES = `- competitionType: how people enter. On
 - purchaseRequired is true when a purchase is needed to enter, false when the page says no purchase is necessary or entry is free, null when not stated.
 - accountRequired is true when entrants must register or log in, false when not, null when not stated.
 - entryRequirements lists the actions needed to enter as short phrases (for example "Follow @brand", "Tag a friend"). Use [] when none are stated.
-- termsUrl is a link to the terms and conditions when the page gives one, otherwise null.`;
+- termsUrl is a link to the terms and conditions when the page gives one, otherwise null.
+${ENTRY_QUESTIONS_PROMPT_RULES}`;
 
 type DraftExtras = Pick<
   ExtractedCompetitionDraft,
@@ -58,6 +61,7 @@ type DraftExtras = Pick<
   | 'accountRequired'
   | 'entryRequirements'
   | 'termsUrl'
+  | 'entryQuestions'
 >;
 
 /** Validates the extra fields of one model item. Unknown or malformed values become null. */
@@ -72,6 +76,7 @@ export function parseDraftExtras(record: Record<string, unknown>): DraftExtras {
     accountRequired: typeof record['accountRequired'] === 'boolean' ? record['accountRequired'] : null,
     entryRequirements: toRequirements(record['entryRequirements']),
     termsUrl: toHttpUrl(record['termsUrl']),
+    entryQuestions: parseEntryQuestions(record['entryQuestions']),
   };
 }
 

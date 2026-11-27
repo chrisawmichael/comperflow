@@ -4,6 +4,7 @@ import type {
   CompetitionCategory,
   CompetitionForum,
   CompetitionStatus,
+  EntryQuestion,
 } from './competition';
 import type { TrackingCounts, TrackingState } from './tracking';
 

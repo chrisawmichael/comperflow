@@ -27,8 +27,7 @@ function draftFor(post: RawCompetitionPost): ExtractedCompetitionDraft {
     entryFrequency: null,
     prizeValue: null,
     prizeDescription: null,
-    entryQuestion: null,
-    entryAnswer: null,
+    entryQuestions: [],
   };
 }
 

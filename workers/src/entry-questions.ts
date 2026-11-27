@@ -1,0 +1,115 @@
+/**
+ * Entry questions: the quiz questions, answers and tie-breakers a competition asks.
+ *
+ * What it is for: one definition shared by the capture schema (what the model
+ * may return), the prompt rules (how it should fill the list), the parser (how
+ * the reply is validated) and the enter route (which list the agent uses).
+ * The database applies the same rules in competition_questions_normalise.
+ *
+ * Nothing here is trusted: every item is checked and clamped, and anything that
+ * does not fit is dropped rather than coerced.
+ */
+import {
+  MAX_ENTRY_QUESTIONS,
+  MAX_ENTRY_TEXT_CHARS,
+  type EntryQuestion,
+  type EntryQuestionKind,
+} from '@comp-pulse/shared-models';
+import type { JsonSchema } from './llm-types';
+
+const ENTRY_QUESTION_KINDS: readonly EntryQuestionKind[] = ['question', 'tiebreaker'];
+
+/** JSON schema for the list. Every property is required so the model must answer (null is allowed). */
+export const ENTRY_QUESTIONS_SCHEMA: JsonSchema = {
+  type: 'array',
+  maxItems: MAX_ENTRY_QUESTIONS,
+  items: {
+    type: 'object',
+    properties: {
+      question: { type: ['string', 'null'] },
+      answer: { type: ['string', 'null'] },
+      kind: { type: 'string', enum: ENTRY_QUESTION_KINDS },
+    },
+    required: ['question', 'answer', 'kind'],
+    additionalProperties: false,
+  },
+};
+
+/** Prompt rules for the list. Appended to the capture prompt with the other extra-field rules. */
+export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz or skill question an entrant must answer to enter, in the order the page shows them (at most ${MAX_ENTRY_QUESTIONS}). Use [] when the page asks none.
+  Each item has question, answer and kind.
+  - question is the question copied as written, with the wording and punctuation left as they are. When the page lists answer options, put them in the same string after the question,
+    for example "Does the PRO 3 work with sparkling water? Options: Yes / No / Only when its cold". Leave markers such as emojis out of the options. Use null when only the answer is known.
+  - answer is the correct answer, copied as the option text without any marker. Pages mark the correct answer in many ways, so infer it from the cues the page gives:
+    emojis or ticks beside one option, one option in bold, a note such as "correct answer" or "this one", the poster saying which they picked, or other emphasis.
+    Also fill it when the page states it ("Answer: X") or it is a plain fact you are certain of. When nothing indicates the answer, use null. Never guess.
+    A forum post may give the answer without the question: then fill answer and leave question null. Never put an "Answer: ..." line in question.
+  - kind is "tiebreaker" for a deciding sentence such as "Complete the sentence in 15 words or fewer", otherwise "question". Give a tie-breaker an answer only when the page gives one.
+  - Buttons and status words on the page, such as "Entered", "Skipped", "Next" or "Submit", are page controls. They are not questions and not answers: never put them in entryQuestions.`;
+
+/** Validates a model or request value into a clean list: trimmed, de-duplicated, capped. */
+export function parseEntryQuestions(value: unknown): EntryQuestion[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: EntryQuestion[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      continue;
+    }
+    const record = raw as Record<string, unknown>;
+    let question = toText(record['question']);
+    let answer = toText(record['answer']);
+    // Forum posts often give only "Answer: X". Never let that line sit in the question field.
+    const answerLine = question ? /^answers?\s*[:\-–]\s*(.+)$/i.exec(question) : null;
+    if (answerLine) {
+      answer = answer ?? toText(answerLine[1]);
+      question = null;
+    }
+    if (question === null && answer === null) {
+      continue;
+    }
+    if (question !== null) {
+      const key = questionKey(question);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+    }
+    out.push({ question, answer, kind: record['kind'] === 'tiebreaker' ? 'tiebreaker' : 'question' });
+    if (out.length >= MAX_ENTRY_QUESTIONS) {
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * The list the entry agent uses: the request's own list when it has items,
+ * otherwise the one stored with the competition.
+ */
+export function resolveEntryQuestions(
+  body: Readonly<Record<string, unknown>>,
+  stored: readonly EntryQuestion[],
+): readonly EntryQuestion[] {
+  const requested = parseEntryQuestions(body['entryQuestions']);
+  return requested.length > 0 ? requested : stored;
+}
+
+function toText(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed.slice(0, MAX_ENTRY_TEXT_CHARS);
+}
+
+/** Matching key as in the database: lower-case words, ignoring a trailing "Options: ...". */
+function questionKey(question: string): string {
+  return question
+    .replace(/\s*options:[\s\S]*$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}

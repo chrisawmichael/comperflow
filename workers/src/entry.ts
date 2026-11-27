@@ -1,4 +1,4 @@
-import type { EntryResult, EntryStatus, EntryStep } from '@comp-pulse/shared-models';
+import type { EntryQuestion, EntryResult, EntryStatus, EntryStep } from '@comp-pulse/shared-models';
 import type { JsonSchema, LlmProvider } from './llm-types';
 
 export interface EntryProfile {
@@ -12,8 +12,8 @@ export interface EntryProfile {
 export interface EntryTarget {
   readonly url: string;
   readonly title?: string;
-  readonly question?: string | null;
-  readonly answer?: string | null;
+  /** Questions with the answers already known, in page order. */
+  readonly questions?: readonly EntryQuestion[];
 }
 
 export interface EntryAgentOptions {
@@ -163,6 +163,17 @@ function describeField(field: SnapshotField): string {
   return `- ${parts.filter(Boolean).join(' ')}`;
 }
 
+/** One numbered line per question with its known answer; a tie-breaker is labelled. Empty when there are none. */
+function describeQuestions(questions: readonly EntryQuestion[]): string {
+  if (questions.length === 0) {
+    return '';
+  }
+  const lines = questions.map((item, index) => {
+    const label = item.kind === 'tiebreaker' ? 'Tie-breaker' : 'Quiz question';
+    return `${index + 1}. ${label}: ${item.question ?? '(not captured)'}\n   Known answer: ${item.answer ?? '(none)'}`;
+  });
+  return `Quiz questions and known answers:\n${lines.join('\n')}\n`;
+}
 export function buildEntryPrompt(
   target: EntryTarget,
   snapshot: PageSnapshot,
@@ -183,9 +194,7 @@ export function buildEntryPrompt(
 
 Target: ${target.url}
 Page title: ${snapshot.title}
-${target.question ? `Quiz question: ${target.question}\n` : ''}${
-    target.answer ? `Known answer: ${target.answer}\n` : ''
-  }
+${describeQuestions(target.questions ?? [])}
 Personal details you may type (use these exact values, nothing else):
 ${knownProfile || '  (none provided)'}
 
@@ -201,6 +210,7 @@ ${snapshot.text}
 Rules:
 - "fill" sets a text field, "select" picks a dropdown option by its visible text, "click" presses a button/link.
 - Use target = the idx value, e.g. "cp-agent-4".
+- Use each known answer only for its own question.
 - Fill every required field you can from the personal details above. Never invent a name, email, phone, date of birth or postcode.
 - If a required field needs data that is not provided above, answer "refuse" and explain.
 - If asked to log in, create an account, solve a CAPTCHA or pass an age/ID check, answer "refuse".

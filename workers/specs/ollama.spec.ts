@@ -22,8 +22,7 @@ let chatContent = JSON.stringify({
   entryFrequency: 'one-off',
   prizeValue: 500,
   prizeDescription: '£500 voucher',
-  entryQuestion: null,
-  entryAnswer: null,
+  entryQuestions: [],
 });
 
 const post: RawCompetitionPost = {

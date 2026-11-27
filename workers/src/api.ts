@@ -4,11 +4,13 @@ import {
   MAX_CAPTURE_HTML_CHARS,
   MAX_CAPTURE_TEXT_CHARS,
   type CapturedPage,
+  type EntryQuestion,
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
 import { AuthError, resolveAdmin, type AuthUser, type TokenVerifier } from './auth';
 import { capturePage } from './capture';
 import type { FunctionCaller, SqlFunction } from './db';
+import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import { JobRegistry } from './jobs';
 import type { LlmProvider } from './llm-types';
@@ -38,8 +40,7 @@ const CAPTURE_BODY_LIMIT = 2_000_000;
 interface CompetitionDetail {
   readonly competition?: {
     readonly title?: string;
-    readonly entryQuestion?: string | null;
-    readonly entryAnswer?: string | null;
+    readonly entryQuestions?: readonly EntryQuestion[];
   };
 }
 
@@ -369,9 +370,7 @@ export function createApiServer(options: ApiServerOptions): Server {
             requireString(body, 'url');
 
             let title = typeof body['title'] === 'string' ? body['title'] : undefined;
-            let question =
-              typeof body['entryQuestion'] === 'string' ? body['entryQuestion'] : null;
-            let answer = typeof body['entryAnswer'] === 'string' ? body['entryAnswer'] : null;
+            let stored: readonly EntryQuestion[] = [];
 
             const competitionId =
               typeof body['competitionId'] === 'string' ? body['competitionId'] : undefined;
@@ -383,8 +382,7 @@ export function createApiServer(options: ApiServerOptions): Server {
               const competition = detail?.competition;
               if (competition) {
                 title = title ?? competition.title;
-                question = question ?? competition.entryQuestion ?? null;
-                answer = answer ?? competition.entryAnswer ?? null;
+                stored = parseEntryQuestions(competition.entryQuestions);
               }
             }
 
@@ -398,7 +396,7 @@ export function createApiServer(options: ApiServerOptions): Server {
             const job = jobs.start('enter', async () => {
               const { enterCompetition } = await import('./entry');
               return enterCompetition(
-                { url: body['url'] as string, title, question, answer },
+                { url: body['url'] as string, title, questions: resolveEntryQuestions(body, stored) },
                 agentLlm,
                 entryOptions,
               );

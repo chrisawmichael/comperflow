@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListingTitle, parsePageAnalysis } from '../src/capture';
 import { parseDraftExtras } from '../src/draft-fields';
+import { BOOM_RADIO_PAGE, BOOM_RADIO_QUESTIONS, BOOM_RADIO_REPLY } from './fixtures/boom-radio';
 
 const page = { url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car with Acme.' };
 
@@ -21,51 +22,125 @@ function reply(item: Record<string, unknown>): string {
         entryFrequency: 'daily',
         prizeValue: 20000,
         prizeDescription: 'A new car',
-        entryQuestion: null,
-        entryAnswer: null,
+        entryQuestions: [],
         ...item,
       },
     ],
   });
 }
 
-describe('capture quiz question', () => {
+describe('capture quiz questions', () => {
   it('keeps a question the page asks even when the answer is not stated', () => {
     const parsed = parsePageAnalysis(
-      reply({ entryQuestion: 'Which city is the capital of France?', entryAnswer: null }),
+      reply({ entryQuestions: [{ question: 'Which city is the capital of France?', answer: null, kind: 'question' }] }),
       page,
     );
-    assert.equal(parsed.competitions[0].entryQuestion, 'Which city is the capital of France?');
-    assert.equal(parsed.competitions[0].entryAnswer, null);
+    assert.deepEqual(parsed.competitions[0].entryQuestions, [
+      { question: 'Which city is the capital of France?', answer: null, kind: 'question' },
+    ]);
   });
-
   it('keeps an answer that has no question', () => {
-    const parsed = parsePageAnalysis(reply({ entryQuestion: null, entryAnswer: 'CEWE PHOTOBOOK' }), page);
-    assert.equal(parsed.competitions[0].entryQuestion, null);
-    assert.equal(parsed.competitions[0].entryAnswer, 'CEWE PHOTOBOOK');
+    const parsed = parsePageAnalysis(
+      reply({ entryQuestions: [{ question: null, answer: 'CEWE PHOTOBOOK', kind: 'question' }] }),
+      page,
+    );
+    assert.deepEqual(parsed.competitions[0].entryQuestions, [{ question: null, answer: 'CEWE PHOTOBOOK', kind: 'question' }]);
   });
-
   it('moves an "Answer: X" line out of the question field', () => {
     const parsed = parsePageAnalysis(
-      reply({ entryQuestion: 'Answer: CEWE PHOTOBOOK', entryAnswer: null }),
+      reply({ entryQuestions: [{ question: 'Answer: CEWE PHOTOBOOK', answer: null, kind: 'question' }] }),
       page,
     );
-    assert.equal(parsed.competitions[0].entryQuestion, null);
-    assert.equal(parsed.competitions[0].entryAnswer, 'CEWE PHOTOBOOK');
+    assert.deepEqual(parsed.competitions[0].entryQuestions, [{ question: null, answer: 'CEWE PHOTOBOOK', kind: 'question' }]);
   });
-
-  it('tells the model to capture the question without requiring a stated answer', () => {
+  it('keeps a tie-breaker kind and reads an unknown kind as a question', () => {
+    const parsed = parsePageAnalysis(
+      reply({
+        entryQuestions: [
+          { question: 'Finish the sentence: I love this prize because...', answer: null, kind: 'tiebreaker' },
+          { question: 'Odd one?', answer: 'x', kind: 'mystery' },
+        ],
+      }),
+      page,
+    );
+    assert.deepEqual(
+      parsed.competitions[0].entryQuestions.map((item) => item.kind),
+      ['tiebreaker', 'question'],
+    );
+  });
+  it('caps the list at 10 and drops repeated questions and empty items', () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({ question: `Question ${String.fromCharCode(97 + i)}?`, answer: null, kind: 'question' }));
+    const parsed = parsePageAnalysis(
+      reply({
+        entryQuestions: [{ question: 'Question a', answer: null, kind: 'question' }, { question: ' ', answer: null, kind: 'question' }, 'junk', ...many],
+      }),
+      page,
+    );
+    const list = parsed.competitions[0].entryQuestions;
+    assert.equal(list.length, 10);
+    assert.equal(list[0].question, 'Question a');
+    assert.equal(list[1].question, 'Question b?');
+  });
+  it('ignores a list that is not an array', () => {
+    const parsed = parsePageAnalysis(reply({ entryQuestions: 'What is 2+2?' }), page);
+    assert.deepEqual(parsed.competitions[0].entryQuestions, []);
+  });
+  it('tells the model how to capture questions without requiring a stated answer', () => {
     const prompt = buildPageAnalysisPrompt(page);
-    assert.match(prompt, /even when the answer is not given/);
+    assert.match(prompt, /entryQuestions lists every quiz or skill question/);
     assert.match(prompt, /infer it from the cues/);
     assert.match(prompt, /answer without the question/);
     assert.match(prompt, /emojis or ticks beside one option/);
     assert.match(prompt, /Options: Yes \/ No/);
     assert.match(prompt, /\*\*bold\*\* is bold text/);
     assert.doesNotMatch(prompt, /only when the page states the question and its answer/);
+    assert.doesNotMatch(prompt, /entryQuestion\b|entryAnswer/);
+  });
+  it('names page controls as non-data and asks for tie-breaker kind', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /"Entered", "Skipped", "Next" or "Submit", are page controls/);
+    assert.match(prompt, /never put them in entryQuestions/);
+    assert.match(prompt, /kind is "tiebreaker"/);
   });
 });
-
+describe('capture of a multi-question page (Boom Radio)', () => {
+  it('parses all four pairs in order with the wording intact', () => {
+    const parsed = parsePageAnalysis(BOOM_RADIO_REPLY, BOOM_RADIO_PAGE);
+    const list = parsed.competitions[0].entryQuestions;
+    assert.deepEqual(list, BOOM_RADIO_QUESTIONS);
+    assert.deepEqual(
+      list.map((item) => item.answer),
+      ['Lulu', 'Edward Heath', 'City to City', 'PG Tips'],
+    );
+    assert.ok(list[1].question?.startsWith('Which Prime Minister followed Harold Wilson in 1970 Options'));
+    assert.doesNotMatch(list[1].question ?? '', /1970\?/);
+  });
+  it('shows the model the page controls and the prompt that excludes them', () => {
+    const prompt = buildPageAnalysisPrompt(BOOM_RADIO_PAGE);
+    assert.match(prompt, /Entered\nSkipped/);
+    assert.match(prompt, /are page controls/);
+  });
+  it('sends the full list to fillGaps on a second capture', async () => {
+    let sent: readonly unknown[] = [];
+    const result = await capturePage(BOOM_RADIO_PAGE, {
+      llm: { complete: async () => BOOM_RADIO_REPLY, embed: async () => [] } as never,
+      ingest: (async () => ({
+        competitionId: 'boom-1',
+        decision: 'duplicate',
+        tier: 1,
+        similarity: null,
+        channelAppended: false,
+        competition: null,
+      })) as never,
+      fillGaps: async ({ draft }) => {
+        sent = draft.entryQuestions;
+        return { filled: ['entryQuestions'] };
+      },
+    });
+    assert.deepEqual(sent, BOOM_RADIO_QUESTIONS);
+    assert.deepEqual(result.captured[0].filled, ['entryQuestions']);
+  });
+});
 describe('capture draft details', () => {
   it('carries the extra fields through parsePageAnalysis', () => {
     const parsed = parsePageAnalysis(
@@ -116,7 +191,7 @@ describe('capture draft details', () => {
 
   it('asks the model for every extra field', () => {
     const item = (PAGE_ANALYSIS_SCHEMA as any).properties.competitions.items;
-    for (const key of ['promoter', 'competitionType', 'startDate', 'minAge', 'purchaseRequired', 'entryRequirements', 'termsUrl']) {
+    for (const key of ['promoter', 'competitionType', 'startDate', 'minAge', 'purchaseRequired', 'entryRequirements', 'termsUrl', 'entryQuestions']) {
       assert.ok(item.properties[key], `schema missing ${key}`);
       assert.ok(item.required.includes(key), `${key} not required`);
     }
@@ -126,7 +201,8 @@ describe('capture draft details', () => {
 
 describe('capture gap filling', () => {
   const llm = {
-    complete: async () => reply({ entryQuestion: 'Which city is the capital of France?', entryAnswer: 'Paris' }),
+    complete: async () =>
+      reply({ entryQuestions: [{ question: 'Which city is the capital of France?', answer: 'Paris', kind: 'question' }] }),
     embed: async () => [],
   };
   const ingest = (decision: 'inserted' | 'duplicate') => async () => ({
@@ -145,11 +221,11 @@ describe('capture gap filling', () => {
       ingest: ingest('duplicate') as never,
       fillGaps: async ({ competitionId }) => {
         calls.push(competitionId);
-        return { filled: ['entryQuestion', 'entryAnswer'] };
+        return { filled: ['entryQuestions'] };
       },
     });
     assert.deepEqual(calls, ['id-1']);
-    assert.deepEqual(result.captured[0].filled, ['entryQuestion', 'entryAnswer']);
+    assert.deepEqual(result.captured[0].filled, ['entryQuestions']);
   });
 
   it('does not fill gaps on a new listing, and survives a fill failure', async () => {

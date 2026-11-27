@@ -2,3 +2,4 @@ export { ReviewEditor } from './review-editor';
 export { ReviewQueue } from './review-queue';
 export { EntryQuestionsEditor } from './entry-questions-editor';
 export { ReviewMoreDetails } from './review-more-details';
+export { TermsReader } from './terms-reader';

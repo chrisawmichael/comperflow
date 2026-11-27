@@ -11,6 +11,7 @@ import { reviewKeyAction } from '../keyboard/review-keys';
 import { ReviewStore } from '../store/review-store';
 import { EntryQuestionsEditor } from './entry-questions-editor';
 import { ReviewMoreDetails } from './review-more-details';
+import { TermsReader } from './terms-reader';
 import {
   actionButtonStyle,
   actionLabel,
@@ -26,7 +27,7 @@ import {
 @Component({
   selector: 'cp-review-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EntryQuestionsEditor, ReviewMoreDetails],
+  imports: [EntryQuestionsEditor, ReviewMoreDetails, TermsReader],
   templateUrl: './review-editor.html',
   styleUrl: './review-editor.css',
   host: {

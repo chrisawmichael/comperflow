@@ -11,6 +11,9 @@ import type {
   ReviewCompetitionResponse,
   ReviewQueueRequest,
   ReviewQueueResponse,
+  TermsFindings,
+  TermsReadRequest,
+  TermsReadResponse,
 } from '@comp-pulse/shared-models';
 
 export function makeLabel(slug: string, name: string, displayOrder = 1): CompetitionLabel {
@@ -53,8 +56,26 @@ const SECOND = makeCompetition({
   channelCount: 2,
 });
 
+export const NO_FINDINGS: TermsFindings = {
+  endDate: null,
+  drawDate: null,
+  startDate: null,
+  winnersCount: null,
+  minAge: null,
+  eligibility: null,
+  purchaseRequired: null,
+  accountRequired: null,
+  entryRequirements: [],
+  entryFrequency: null,
+  prizeValue: null,
+  promoter: null,
+};
 export class FakeBackofficeApi {
   failReview = false;
+  /** An API error message to fail read-terms with, or null. */
+  termsError: string | null = null;
+  termsResponse: TermsReadResponse = { source: 'url', findings: NO_FINDINGS };
+  readonly termsCalls: TermsReadRequest[] = [];
   failDelete = false;
   readonly reviewCalls: ReviewCompetitionRequest[] = [];
   readonly deleteCalls: string[] = [];
@@ -164,6 +185,13 @@ export class FakeBackofficeApi {
     return of<DeleteCompetitionResponse>({ deleted: true, id: request.competitionId, title: target?.title ?? '' });
   }
 
+  readTerms(request: TermsReadRequest) {
+    this.termsCalls.push(request);
+    if (this.termsError) {
+      return throwError(() => ({ error: { error: { code: 'terms_unsupported', message: this.termsError } } }));
+    }
+    return of(this.termsResponse);
+  }
   stats() {
     return of(this.statsResponse);
   }

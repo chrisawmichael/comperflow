@@ -5,7 +5,7 @@ import { ReviewEditor } from '../app/components/review-editor';
 import { ReviewQueue } from '../app/components/review-queue';
 import { BackofficeApiService } from '../app/services/backoffice-api.service';
 import { ReviewStore } from '../app/store/review-store';
-import { FakeBackofficeApi, makeCompetition } from './fixtures';
+import { FakeBackofficeApi, NO_FINDINGS, makeCompetition } from './fixtures';
 
 let api: FakeBackofficeApi;
 let store: ReviewStore;
@@ -19,6 +19,7 @@ beforeEach(() => {
 });
 
 async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
+  TestBed.tick();
   fixture.detectChanges();
   await Promise.resolve();
   await Promise.resolve();
@@ -155,6 +156,106 @@ describe('ReviewEditor', () => {
     fixture.detectChanges();
     expect((byId(root, 'action-save') as HTMLButtonElement).disabled).toBe(true);
     expect(byId(root, 'publish-issue')?.textContent).toMatch(/draw date/i);
+  });
+});
+
+describe('TermsReader in the editor', () => {
+  function click(root: HTMLElement, id: string): void {
+    (byId(root, id) as HTMLButtonElement).click();
+  }
+
+  async function readWithFindings(): Promise<{ fixture: ComponentFixture<ReviewEditor>; root: HTMLElement }> {
+    api.queueResponse = {
+      items: [
+        makeCompetition({ endDate: null, termsUrl: 'https://example.com/terms' }),
+        makeCompetition({ id: 'pending-2', title: 'Second' }),
+      ],
+      total: 2,
+    };
+    api.termsResponse = {
+      source: 'url',
+      findings: { ...NO_FINDINGS, endDate: '2030-06-30', drawDate: '2030-07-05', minAge: 18 },
+    };
+    const opened = await openEditor();
+    click(opened.root, 'terms-read');
+    await settle(opened.fixture);
+    return opened;
+  }
+
+  it('disables Read T&Cs until there is a terms URL', async () => {
+    const { root } = await openEditor();
+    expect((byId(root, 'terms-read') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('lists suggestions without changing the draft or saving', async () => {
+    const { root } = await readWithFindings();
+    expect(api.termsCalls).toEqual([{ competitionId: 'pending-1', termsUrl: 'https://example.com/terms' }]);
+    const fields = Array.from(root.querySelectorAll('[data-testid="terms-row"]')).map((row) => row.getAttribute('data-field'));
+    expect(fields).toEqual(['endDate', 'drawDate', 'minAge']);
+    expect(store.draft()?.endDate).toBe('');
+    expect(store.dirty()).toBe(false);
+    expect(api.reviewCalls).toHaveLength(0);
+  });
+
+  it('accepts one field, which only edits the draft, and saves it through the review overrides', async () => {
+    const { fixture, root } = await readWithFindings();
+    click(root, 'terms-accept');
+    fixture.detectChanges();
+    expect(store.draft()?.endDate).toBe('2030-06-30');
+    expect(store.draft()?.drawDate).toBe('');
+    expect(store.dirty()).toBe(true);
+    expect(root.querySelectorAll('[data-testid="terms-row"]')).toHaveLength(2);
+    expect(api.reviewCalls).toHaveLength(0);
+    store.saveEdits();
+    expect(api.reviewCalls).toHaveLength(1);
+    expect(api.reviewCalls[0]).toMatchObject({ action: 'save', overrides: { endDate: '2030-06-30', drawDate: null, minAge: null } });
+  });
+
+  it('accepts all fields at once', async () => {
+    const { fixture, root } = await readWithFindings();
+    click(root, 'terms-accept-all');
+    fixture.detectChanges();
+    expect(store.draft()).toMatchObject({ endDate: '2030-06-30', drawDate: '2030-07-05', minAge: '18' });
+    expect(byId(root, 'terms-empty')).not.toBeNull();
+    expect(api.reviewCalls).toHaveLength(0);
+  });
+
+  it('shows the API error, including the PDF message', async () => {
+    api.queueResponse = { items: [makeCompetition({ termsUrl: 'https://example.com/t.pdf' })], total: 1 };
+    api.termsError = 'That link is a PDF. Paste the text of the terms instead.';
+    const { fixture, root } = await openEditor();
+    click(root, 'terms-read');
+    await settle(fixture);
+    expect(byId(root, 'terms-error')?.textContent).toContain('Paste the text');
+  });
+
+  it('sends pasted text as text and clears it when another listing is selected', async () => {
+    const { fixture, root } = await openEditor();
+    click(root, 'terms-paste-toggle');
+    fixture.detectChanges();
+    const box = byId(root, 'terms-text') as HTMLTextAreaElement;
+    expect((byId(root, 'terms-read-text') as HTMLButtonElement).disabled).toBe(true);
+    box.value = 'Closes 30 June 2030';
+    box.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    click(root, 'terms-read-text');
+    await settle(fixture);
+    expect(api.termsCalls).toEqual([{ competitionId: 'pending-1', text: 'Closes 30 June 2030' }]);
+    store.select('pending-2');
+    await settle(fixture);
+    expect(byId(root, 'terms-text')).toBeNull();
+    click(root, 'terms-paste-toggle');
+    fixture.detectChanges();
+    expect((byId(root, 'terms-text') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('drops findings when another listing is selected', async () => {
+    const { fixture, root } = await readWithFindings();
+    expect(byId(root, 'terms-suggestions')).not.toBeNull();
+    store.select('pending-2');
+    await settle(fixture);
+    expect(byId(root, 'terms-suggestions')).toBeNull();
+    expect(byId(root, 'terms-row')).toBeNull();
   });
 });
 

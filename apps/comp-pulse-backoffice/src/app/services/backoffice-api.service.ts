@@ -9,6 +9,8 @@ import type {
   ReviewCompetitionResponse,
   ReviewQueueRequest,
   ReviewQueueResponse,
+  TermsReadRequest,
+  TermsReadResponse,
 } from '@comp-pulse/shared-models';
 import type { Observable } from 'rxjs';
 
@@ -28,6 +30,10 @@ export class BackofficeApiService {
     return this.http.post<DeleteCompetitionResponse>('/api/review/delete', request);
   }
 
+  /** Asks the model what a listing's terms and conditions say. Saves nothing. */
+  readTerms(request: TermsReadRequest): Observable<TermsReadResponse> {
+    return this.http.post<TermsReadResponse>('/api/review/read-terms', request);
+  }
   stats(): Observable<DashboardStats> {
     return this.http.get<DashboardStats>('/api/stats');
   }

@@ -1,0 +1,59 @@
+<div class="reader" data-testid="terms-reader">
+  <div class="reader__bar">
+    <button type="button" class="btn" data-testid="terms-read" [disabled]="!canReadUrl()" (click)="readUrl()">
+      {{ terms.loading() ? 'Reading…' : 'Read T&Cs' }}
+    </button>
+    <button
+      type="button"
+      class="btn btn--ghost"
+      data-testid="terms-paste-toggle"
+      [attr.aria-expanded]="pasteOpen()"
+      (click)="togglePaste()"
+    >
+      Paste T&amp;Cs text
+    </button>
+  </div>
+  @if (pasteOpen()) {
+    <div class="reader__paste">
+      <textarea
+        rows="5"
+        aria-label="Pasted terms and conditions"
+        data-testid="terms-text"
+        [attr.maxlength]="maxChars"
+        [value]="pasted()"
+        (input)="setPasted($event)"
+      ></textarea>
+      <button type="button" class="btn" data-testid="terms-read-text" [disabled]="!canReadText()" (click)="readText()">
+        Read pasted text
+      </button>
+    </div>
+  }
+  @if (terms.error(); as error) {
+    <p class="reader__error" role="alert" data-testid="terms-error">{{ error }}</p>
+  }
+  @if (terms.findings()) {
+    @if (rows().length === 0) {
+      <p class="reader__empty" data-testid="terms-empty">Nothing new found.</p>
+    } @else {
+      <div class="reader__results" data-testid="terms-suggestions">
+        <p class="reader__note">Suggestions only. Accept the ones you want, then save the listing.</p>
+        <ul>
+          @for (row of rows(); track row.field) {
+            <li data-testid="terms-row" [attr.data-field]="row.field">
+              <span class="reader__label">{{ row.label }}</span>
+              <span class="reader__current">{{ row.current }}</span>
+              <span class="reader__arrow" aria-hidden="true">→</span>
+              <span class="reader__suggested">{{ row.suggested }}</span>
+              <button type="button" class="btn btn--small" data-testid="terms-accept" (click)="accept(row.field)">
+                Accept
+              </button>
+            </li>
+          }
+        </ul>
+        <button type="button" class="btn btn--small" data-testid="terms-accept-all" (click)="acceptAll()">
+          Accept all
+        </button>
+      </div>
+    }
+  }
+</div>

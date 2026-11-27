@@ -1,0 +1,99 @@
+.reader {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+.reader__bar,
+.reader__paste {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.reader__paste textarea {
+  flex: 1 1 18rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
+  resize: vertical;
+}
+.btn {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  color: var(--color-text-primary);
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+.btn--small {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.7rem;
+}
+.reader__error {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 40%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+  color: var(--color-danger);
+  font-size: 0.75rem;
+}
+.reader__empty,
+.reader__note {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: 0.74rem;
+}
+.reader__results {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+.reader__results ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reader__results li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+.reader__label {
+  min-width: 8rem;
+  color: var(--color-text-tertiary);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.reader__current {
+  color: var(--color-text-secondary);
+}
+.reader__suggested {
+  color: var(--color-accent);
+  font-weight: 650;
+  white-space: pre-line;
+}

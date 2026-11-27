@@ -70,6 +70,7 @@ Return ONLY a JSON object with this exact shape:
   "description": string,
   "url": string,
   "endDate": string | null,
+  "drawDate": string | null,
   "labels": string[],
   "entryFrequency": "one-off" | "daily" | "weekly" | "monthly" | "instant" | null,
   "prizeValue": number | null,
@@ -81,6 +82,7 @@ Rules:
 - labels: one or more of "cash", "cars", "holidays", "tech", "gaming", "food-drink", "vouchers", "tickets", "home-garden", "family", "other". Use more than one when the prize genuinely fits several.</string>
 - promoter is the brand or organisation running the competition, or null when not stated.
 - endDate must be an ISO date (YYYY-MM-DD). Use null when no closing date is stated.
+- drawDate is the ISO date (YYYY-MM-DD) the winner is drawn or announced, or null when not stated. Never copy the closing date into it.
 - prizeDescription names the prize itself in a short phrase, as the post describes it, or null when it does not say.
 - prizeValue is the prize's value in GBP as a number without currency symbols, only when the post states it ("worth £1,500", "RRP £299", "£500 cash"). Otherwise null. Never estimate it.
 - entryQuestions lists each quiz question the competition asks, in order, with its correct answer (kind "tiebreaker" for a deciding sentence). Only answer when the source text states or clearly implies the answer; otherwise use null. Use [] when there are none.
@@ -155,6 +157,7 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
     description,
     url,
     endDate: toIsoDate(record['endDate']),
+    drawDate: toIsoDate(record['drawDate']),
     labels,
     entryFrequency,
     prizeValue: parsePrizeValue(record['prizeValue']),

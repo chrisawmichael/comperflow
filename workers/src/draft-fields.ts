@@ -22,6 +22,7 @@ const MAX_REQUIREMENT_CHARS = 120;
 export const DRAFT_EXTRA_PROPERTIES: Readonly<Record<string, JsonSchema>> = {
   competitionType: { type: ['string', 'null'], enum: [...COMPETITION_TYPE_SLUGS, null] },
   startDate: { type: ['string', 'null'] },
+  drawDate: { type: ['string', 'null'] },
   winnersCount: { type: ['integer', 'null'] },
   minAge: { type: ['integer', 'null'] },
   eligibility: { type: ['string', 'null'] },
@@ -41,6 +42,7 @@ export const DRAFT_EXTRA_PROMPT_RULES = `- competitionType: how people enter. On
   a social slug (facebook, instagram, twitter, tiktok, youtube) when entry is by following, commenting or sharing there,
   "email" or "text-to-win" for entry by email or SMS, "instant-win" for instant-win games, "creative" for photo, caption or video contests.
 - startDate is the ISO date (YYYY-MM-DD) the competition opens, or null when not stated.
+- drawDate is the ISO date (YYYY-MM-DD) the winner is drawn or announced, or null when not stated. Never copy the closing date into it.
 - winnersCount is the number of winners as an integer, or null when not stated.
 - minAge is the minimum entrant age in years (for example 18), or null when not stated.
 - eligibility is who may enter, copied briefly (for example "UK residents only"), or null when not stated.
@@ -54,6 +56,7 @@ type DraftExtras = Pick<
   ExtractedCompetitionDraft,
   | 'competitionType'
   | 'startDate'
+  | 'drawDate'
   | 'winnersCount'
   | 'minAge'
   | 'eligibility'
@@ -69,6 +72,7 @@ export function parseDraftExtras(record: Record<string, unknown>): DraftExtras {
   return {
     competitionType: toCompetitionType(record['competitionType']),
     startDate: toIsoDate(record['startDate']),
+    drawDate: toIsoDate(record['drawDate']),
     winnersCount: toBoundedInt(record['winnersCount'], 1, 100_000),
     minAge: toBoundedInt(record['minAge'], 1, 120),
     eligibility: toShortText(record['eligibility'], 200),

@@ -148,6 +148,7 @@ describe('capture draft details', () => {
       reply({
         competitionType: 'Instagram',
         startDate: '2099-01-01',
+        drawDate: '2100-01-05',
         winnersCount: 2,
         minAge: 18,
         eligibility: ' UK residents only ',
@@ -162,6 +163,7 @@ describe('capture draft details', () => {
     assert.equal(draft.promoter, 'Acme');
     assert.equal(draft.competitionType, 'instagram');
     assert.equal(draft.startDate, '2099-01-01');
+    assert.equal(draft.drawDate, '2100-01-05');
     assert.equal(draft.winnersCount, 2);
     assert.equal(draft.minAge, 18);
     assert.equal(draft.eligibility, 'UK residents only');
@@ -175,6 +177,7 @@ describe('capture draft details', () => {
     const extras = parseDraftExtras({
       competitionType: 'carrier-pigeon',
       startDate: 'soon',
+      drawDate: '5th of never',
       winnersCount: 0,
       minAge: '18',
       purchaseRequired: 'yes',
@@ -183,6 +186,7 @@ describe('capture draft details', () => {
     });
     assert.equal(extras.competitionType, null);
     assert.equal(extras.startDate, null);
+    assert.equal(extras.drawDate, null);
     assert.equal(extras.winnersCount, null);
     assert.equal(extras.minAge, null);
     assert.equal(extras.purchaseRequired, null);
@@ -192,11 +196,12 @@ describe('capture draft details', () => {
 
   it('asks the model for every extra field', () => {
     const item = (PAGE_ANALYSIS_SCHEMA as any).properties.competitions.items;
-    for (const key of ['promoter', 'competitionType', 'startDate', 'minAge', 'purchaseRequired', 'entryRequirements', 'termsUrl', 'entryQuestions']) {
+    for (const key of ['promoter', 'competitionType', 'startDate', 'drawDate', 'minAge', 'purchaseRequired', 'entryRequirements', 'termsUrl', 'entryQuestions']) {
       assert.ok(item.properties[key], `schema missing ${key}`);
       assert.ok(item.required.includes(key), `${key} not required`);
     }
     assert.match(buildPageAnalysisPrompt(page), /competitionType: how people enter/);
+    assert.match(buildPageAnalysisPrompt(page), /drawDate is the ISO date/);
   });
 });
 

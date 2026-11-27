@@ -268,8 +268,8 @@ The panel sits bottom-right with a collapse toggle.
 | Control | What it does |
 | --- | --- |
 | **Capture page** | Sends the page to the API for classification and listing extraction |
-| Copy payload | Copies the exact request body Capture page would send (`url`, `title`, `text`, as JSON) to the clipboard, without calling the API. Useful for reproducing a capture in a test or bug report |
 | **Enter competition** | Hands the page URL to the local entry agent |
+| Copy payload | Copies the exact request body Capture page would send (`url`, `title`, `text`, as JSON) to the clipboard, without calling the API. Useful for reproducing a capture in a test or bug report |
 | Status line | Queued / Working, then the outcome or the error |
 | Log | Per-listing decisions, forum link, or the agent's step transcript |
 

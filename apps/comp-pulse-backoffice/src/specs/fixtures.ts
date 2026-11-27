@@ -1,6 +1,7 @@
 import { of, throwError } from 'rxjs';
 import type {
   Competition,
+  CompetitionChannel,
   CompetitionDetailResponse,
   CompetitionLabel,
   DashboardStats,
@@ -60,6 +61,8 @@ export class FakeBackofficeApi {
   readonly requestedStatuses: string[] = [];
   readonly detailCalls: string[] = [];
   forums: CompetitionDetailResponse['forums'] = [];
+  /** Channels returned for every listing; the original entry URL when unset. */
+  channels: CompetitionChannel[] | null = null;
 
   queueResponse: ReviewQueueResponse = { items: [FIRST, SECOND], total: 2 };
 
@@ -101,13 +104,24 @@ export class FakeBackofficeApi {
     const competition: Competition = {
       ...base,
       title: overrides.title ?? base.title,
+      promoter: overrides.promoter === undefined ? base.promoter : overrides.promoter,
       description: overrides.description ?? base.description,
       url: overrides.url ?? base.url,
+      termsUrl: overrides.termsUrl === undefined ? base.termsUrl : overrides.termsUrl,
+      competitionType: overrides.competitionType === undefined ? base.competitionType : overrides.competitionType,
+      startDate: overrides.startDate === undefined ? base.startDate : overrides.startDate,
       endDate: overrides.endDate === undefined ? base.endDate : overrides.endDate,
+      drawDate: overrides.drawDate === undefined ? base.drawDate : overrides.drawDate,
+      winnersCount: overrides.winnersCount === undefined ? base.winnersCount : overrides.winnersCount,
+      minAge: overrides.minAge === undefined ? base.minAge : overrides.minAge,
+      eligibility: overrides.eligibility === undefined ? base.eligibility : overrides.eligibility,
+      purchaseRequired: overrides.purchaseRequired === undefined ? base.purchaseRequired : overrides.purchaseRequired,
+      accountRequired: overrides.accountRequired === undefined ? base.accountRequired : overrides.accountRequired,
+      entryRequirements: overrides.entryRequirements ?? base.entryRequirements,
       labels: overrides.labels
         ? overrides.labels.map((slug) => makeLabel(slug, slug))
         : base.labels,
-      entryFrequency: overrides.entryFrequency ?? base.entryFrequency,
+      entryFrequency: overrides.entryFrequency === undefined ? base.entryFrequency : overrides.entryFrequency,
       prizeValue: overrides.prizeValue === undefined ? base.prizeValue : overrides.prizeValue,
       prizeDescription: overrides.prizeDescription === undefined ? base.prizeDescription : overrides.prizeDescription,
       entryQuestions: overrides.entryQuestions ?? base.entryQuestions,
@@ -161,7 +175,7 @@ export class FakeBackofficeApi {
     return of<CompetitionDetailResponse>({
       competition,
       forums: this.forums,
-      channels: [
+      channels: this.channels ?? [
         {
           id: `${competitionId}-channel`,
           url: competition.url,

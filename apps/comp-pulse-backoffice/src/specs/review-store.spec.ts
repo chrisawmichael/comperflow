@@ -132,6 +132,44 @@ describe('ReviewStore', () => {
     expect(store.notice()).toMatch(/saved/i);
   });
 
+  it('saves every detail field and returns to a clean draft', () => {
+    store.load();
+    store.updateDraft('drawDate', '2030-06-01');
+    store.updateDraft('winnersCount', '2');
+    store.updateDraft('purchaseRequired', 'no');
+    store.updateDraft('entryRequirements', 'Follow us\nShare');
+    store.updateDraft('entryFrequency', '');
+    store.saveEdits();
+    expect(api.reviewCalls[0].overrides).toMatchObject({
+      drawDate: '2030-06-01',
+      winnersCount: 2,
+      purchaseRequired: false,
+      entryRequirements: ['Follow us', 'Share'],
+      entryFrequency: null,
+    });
+    expect(store.entities()[0].drawDate).toBe('2030-06-01');
+    expect(store.entities()[0].entryFrequency).toBeNull();
+    expect(store.draft()?.winnersCount).toBe('2');
+    expect(store.dirty()).toBe(false);
+  });
+  it('blocks saving an invalid number or date, even for a pending listing', () => {
+    store.load();
+    store.updateDraft('minAge', '200');
+    expect(store.detailIssue()).toMatch(/minimum age/i);
+    store.saveEdits();
+    expect(api.reviewCalls).toHaveLength(0);
+    expect(store.error()).toMatch(/minimum age/i);
+    store.updateDraft('minAge', '');
+    store.updateDraft('drawDate', 'soon');
+    store.saveEdits();
+    expect(api.reviewCalls).toHaveLength(0);
+  });
+  it('approves with only an end date and no other detail', () => {
+    store.load();
+    store.submit('approve');
+    expect(api.reviewCalls[0]).toMatchObject({ action: 'approve' });
+    expect(store.error()).toBeNull();
+  });
   it('applies a bulk action to the ticked listings and skips approvals with no end date', () => {
     store.load();
     expect(store.bulkActions()).toEqual(['approve', 'reject']);

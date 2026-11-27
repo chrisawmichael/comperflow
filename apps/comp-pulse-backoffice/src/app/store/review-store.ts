@@ -10,6 +10,7 @@ import { EMPTY, catchError, forkJoin, of, pipe, switchMap, tap } from 'rxjs';
 import {
   actionLabel,
   availableActions,
+  detailIssue,
   draftFromCompetition,
   overridesFromDraft,
   publishIssue as validatePublish,
@@ -37,8 +38,8 @@ export const ReviewStore = signalStore(
     visibleQueue: computed(() => filterQueue(entities(), search())),
   })),
   withMessages(),
-  // Only a live listing must stay publishable; a pending one may be saved incomplete.
-  withCompetitionDraftEditing({ validate: (item, draft) => (item.status === 'live' ? validatePublish(draft) : null) }),
+  // Only a live listing must stay publishable; a pending one may be saved incomplete, but typed values must be valid.
+  withCompetitionDraftEditing({ validate: (item, draft) => (item.status === 'live' ? validatePublish(draft) : detailIssue(draft)) }),
   /** Detail for the selected listing. Loads when selectedId changes and is idle when nothing is selected. */
   withProps(({ selectedId }) => {
     const api = inject(BackofficeApiService);
@@ -59,6 +60,7 @@ export const ReviewStore = signalStore(
       return status ? availableActions(status) : [];
     }),
     publishIssue: computed(() => validatePublish(draft())),
+    detailIssue: computed(() => detailIssue(draft())),
   })),
   withFeature(({ visibleQueue, queueFilter }) => withBulkSelection({ visibleQueue, queueFilter })),
   withMethods((store) => {

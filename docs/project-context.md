@@ -60,7 +60,7 @@ comp-pulse/
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions (11 files, newest definition wins)
+│   ├── migrations/              # Schema + api_* Postgres functions (13 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
@@ -98,7 +98,7 @@ comp-pulse/
   2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
   3. **Tier 3 (Semantic Clustering):** Converts the normalised `title` into a 768-dimension vector via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
   - **One listing per entry route:** tiers 2 and 3 do not merge two listings whose competition types are both known and different (for example Instagram and Facebook), so each route can be tracked and reviewed on its own.
-  - **Gap filling:** when a capture merges into an existing listing, `api_fill_competition_gaps` fills only empty fields (such as a missing quiz answer). It never overwrites a value already set, including backoffice edits.
+  - **Gap filling:** when a capture merges into an existing listing, `api_fill_competition_gaps` fills only empty fields (such as a missing quiz answer) and adds quiz questions it lacks. Questions live in `competition_questions` (ordered, at most 10 per listing, kind `question` or `tiebreaker`) and are matched by normalised question text, never by position. It never overwrites a value already set, including backoffice edits.
 
 ### Human-In-The-Loop Data Lifecycle
 
@@ -116,9 +116,9 @@ To keep data pristine, the automated ingestion script inserts raw AI extractions
 
 Today the extension talks to one process, the workers API on port 3000, which also writes to the database; the split described in `architecture.md` is not built yet.
 
-A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus any quiz question and answer. Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
+A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus every quiz question, tie-breaker and answer on the page as an ordered `entryQuestions` list (page controls such as "Entered" or "Skipped" are ignored). Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
 
-The entry agent drives a real Chrome session through glassbox's CDP library. The page is reduced to a compact list of interactive elements tagged with stable ids, the model selects one action (`fill`, `select`, `click`, `done`, `refuse`), and the loop repeats with a hard step limit. It must never submit: submission is opt-in and off by default, and the agent refuses submit-like controls, login walls, CAPTCHA and age gates. Personal data comes only from configured `ENTRY_*` variables — the agent refuses rather than inventing an identity.
+The entry agent receives the stored question list (or `entryQuestions` from the request) and uses each known answer only for its own question. The public app shows only the first question of a listing; the backoffice edits the whole list. The entry agent drives a real Chrome session through glassbox's CDP library. The page is reduced to a compact list of interactive elements tagged with stable ids, the model selects one action (`fill`, `select`, `click`, `done`, `refuse`), and the loop repeats with a hard step limit. It must never submit: submission is opt-in and off by default, and the agent refuses submit-like controls, login walls, CAPTCHA and age gates. Personal data comes only from configured `ENTRY_*` variables — the agent refuses rather than inventing an identity.
 
 Both buttons are asynchronous: the API returns a job id, the panel polls for status, and only the resulting listings are durable. Jobs are process-local by design.
 

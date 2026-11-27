@@ -62,10 +62,10 @@ The extension posts a raw page; Tier 1 turns it into validated drafts; Tier 2 wr
 flowchart TB
   EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k, no html"]
   CAPI["capture-api :3100 · api.ts<br/>CORS · body caps · error codes<br/>answers 202 + jobId<br/>jobs.ts holds status in memory"]
-  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels, type,<br/>promoter, age, entry requirements"]
+  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels, type,<br/>promoter, age, entry requirements,<br/>entryQuestions list (max 10)"]
   PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>dedupes by canonical URL<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
   IAPI["ingest-api · POST /ingest/drafts<br/>validates against shared-models<br/>forces status PENDING<br/>no route can publish"]
-  DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>→ inserted · merged · duplicate")]
+  DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>questions stored in competition_questions,<br/>gap-fill matches by question text<br/>→ inserted · merged · duplicate")]
 
   EXT -->|"1. raw page"| CAPI
   CAPI -->|"2. capturePage()"| CLASS
@@ -92,7 +92,7 @@ Never writes a competition row. It fills a form in a real Chrome and stops.
 ```mermaid
 flowchart TB
   EXT["Extension worker<br/>POST /enter<br/>url + competitionId?"]
-  CAPI["capture-api<br/>api_get_competition<br/>reads stored quiz Q + A<br/>answers 202 + jobId"]
+  CAPI["capture-api<br/>api_get_competition<br/>reads stored entryQuestions<br/>answers 202 + jobId"]
   AGENT["entry.ts agent<br/>max 20 steps<br/>allowSubmit = false<br/>refuses submit controls<br/>pool of ENTRY_* values only"]
   CHROME["Chrome · glassbox over CDP<br/>snapshot of ≤60 elements<br/>each tagged cp-agent-N"]
   MODEL["agent role<br/>qwen3.5-122b-a10b<br/>one action per step:<br/>fill · select · click<br/>done · refuse"]
@@ -118,7 +118,7 @@ flowchart TB
   class RESULT store
 ```
 
-Refusals are the safety contract: a submit-like control, login wall, CAPTCHA, age gate, or a required field with no `ENTRY_*` value all end the run as `blocked`. The model picks a tagged `cp-agent-N` id, never a selector.
+The agent prompt numbers each question with its known answer and labels tie-breakers; an answer is used only for its own question. Refusals are the safety contract: a submit-like control, login wall, CAPTCHA, age gate, or a required field with no `ENTRY_*` value all end the run as `blocked`. The model picks a tagged `cp-agent-N` id, never a selector.
 
 ---
 

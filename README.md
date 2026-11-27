@@ -76,7 +76,8 @@ comp-pulse/
 │   │   ├── 20250101000800_sort_direction.sql # sortDirection for the public directory
 │   │   ├── 20250101000900_sibling_routes.sql # siblings: other routes of the same prize
 │   │   ├── 20250101001000_auth_profiles.sql  # profiles tied to auth.users, RLS, api_auth_identity, function revokes
-│   │   └── 20250101001100_account_data.sql   # api_export_my_data, api_delete_account
+│   │   ├── 20250101001100_account_data.sql   # api_export_my_data, api_delete_account
+│   │   └── 20250101001200_competition_questions.sql # competition_questions table, drops entry_question/entry_answer
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -94,6 +95,7 @@ comp-pulse/
 │   │   ├── ollama.ts               # Ollama client (alternative provider)
 │   │   ├── extract.ts              # CLI extraction prompt & parsers
 │   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
+│   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing, enter-route resolution
 │   │   ├── capture.ts              # Page classification & capture service
 │   │   ├── entry.ts                # glassbox-driven entry agent
 │   │   ├── jobs.ts                 # In-memory job registry
@@ -278,7 +280,7 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and any quiz question and answer |
+| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 
@@ -292,7 +294,7 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 
 A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. Tier 1 is unchanged.
 
-When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as a quiz question and answer. It only fills empty values; anything already set, including backoffice edits, is kept. Each listing in the job result carries a `filled` array naming the fields set.
+When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as quiz questions and answers. Questions are matched by normalised text (case, punctuation and a trailing `Options: …` ignored), never by position: a matching question gets its answer only when that answer is empty, an unmatched question is appended while the listing has fewer than 10, and existing questions are never overwritten, reordered or deleted. Anything else already set, including backoffice edits, is kept. A question deleted in the backoffice returns on the next capture of the page. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.
 
 A forum item with no entry link is skipped rather than given a synthetic URL, and the count appears as `skipped` in the result.
@@ -480,7 +482,7 @@ Capture result:
 }
 ```
 
-`url` is required. `competitionId` is optional; when supplied, the stored quiz question and answer are read from the database and handed to the agent. `title`, `entryQuestion` and `entryAnswer` may also be passed directly. Returns `503 llm_unavailable` without a provider.
+`url` is required. `competitionId` is optional; when supplied, the stored `entryQuestions` are read from the database and handed to the agent. `title` and `entryQuestions` (an array of `{ question, answer, kind }`) may also be passed directly; a non-empty `entryQuestions` in the body wins over the stored list. Returns `503 llm_unavailable` without a provider.
 
 Entry result:
 
@@ -514,7 +516,7 @@ Entry result:
 
 Response: `{ items, total, counts, labelFacets }`, where `counts` has `all`/`neutral`/`entered`/`ignored`.
 
-Each item carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
+Each item carries `entryQuestions`, the ordered list `[{ "question", "answer", "kind" }]` (empty when the listing has none); the public app shows only the first `question`-kind entry. Each item also carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
 
 ### GET /api/competitions/:id
 
@@ -554,7 +556,7 @@ Returns `201` with the created comment.
 }
 ```
 
-`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestion`, `entryAnswer`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. Approving requires an end date.
+`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestions`, `startDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. `entryQuestions` is the full ordered list `[{ "question", "answer", "kind" }]` and replaces the stored list (an empty array clears it; a non-array is rejected with `22023`). `kind` is `question` or `tiebreaker`. Approving requires an end date.
 
 ### GET /api/me and GET /api/config
 
@@ -620,10 +622,12 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Ties `users` to `auth.users` (foreign key, trigger-created profile on sign-up, email sync), enables row-level security on `users`, `competition_tracking` and `competition_comments`, adds `api_auth_identity`, and revokes `EXECUTE` on every `api_*` function from `anon` and `authenticated` so only the API's database role can call them.
 12. **`supabase/migrations/20250101001100_account_data.sql`**
    * **Purpose:** Adds `api_export_my_data` (the caller's profile, sign-in methods, tracking and comments as JSON, never the password hash) and `api_delete_account` (checks the typed email, counts, then deletes the `auth.users` row so everything cascades). Both are revoked from `anon`, `authenticated` and `PUBLIC`.
-13. **`supabase/seed.sql`**
+13. **`supabase/migrations/20250101001200_competition_questions.sql`**
+   * **Purpose:** Adds the `competition_questions` table (ordered rows per listing: `position`, `kind` of `question` or `tiebreaker`, `question`, `answer`; at most 10 per listing and 2000 characters per text; row-level security on, no policies, no access for `anon` or `authenticated`) and its helpers. Redefines `competition_json` (now returns `entryQuestions`), `api_ingest_competition`, `api_review_competition` and `api_fill_competition_gaps`, then drops `competitions.entry_question` and `entry_answer`. There is no data copy; reset development data with `supabase db reset`. The file is idempotent.
+14. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `competition_json` (file 4), `api_review_competition` (file 5), `api_fill_competition_gaps` (file 7) and `api_ingest_competition` (file 8) and `api_list_competitions` (file 10). File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 13, `competition_json`, `api_ingest_competition`, `api_review_competition` and `api_fill_competition_gaps`. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions.
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 

@@ -24,7 +24,7 @@
     "test:backoffice": "ng test comp-pulse-backoffice --watch=false",
     "test:core": "node --import tsx --test \"libs/ingest-core/specs/*.spec.ts\" \"workers/specs/*.spec.ts\"",
     "typecheck:workers": "npm run typecheck --workspace comp-pulse-workers",
-    "test:db": "node --import tsx --test \"database/tests/*.test.ts\"",
+    "test:db": "node --import tsx --test --test-concurrency=1 \"database/tests/*.test.ts\"",
     "e2e": "npm run e2e:public && npm run e2e:backoffice",
     "e2e:public": "glassbox run -c apps/comp-pulse-public/e2e/glassbox.config.ts -u http://localhost:4200",
     "e2e:backoffice": "glassbox run -c apps/comp-pulse-backoffice/e2e/glassbox.config.ts -u http://localhost:4300",

@@ -31,6 +31,7 @@ const SQL_FILES = [
   join('migrations', '20250101000900_sibling_routes.sql'),
   join('migrations', '20250101001000_auth_profiles.sql'),
   join('migrations', '20250101001100_account_data.sql'),
+  join('migrations', '20250101001200_competition_questions.sql'),
   'seed.sql',
 ];
 /** Test-only sample data. Loaded into the test database only, never the dev database. */
@@ -70,6 +71,8 @@ async function applyTo(connectionString: string, files: string[]): Promise<void>
   const client = new Client({ connectionString });
   await client.connect();
   try {
+    // Older migrations re-run here define SQL functions over columns a later migration drops.
+    await client.query('SET check_function_bodies = off');
     for (const file of files) {
       const sql = await readFile(join(SUPABASE_DIR, file), 'utf8');
       await client.query(sql);

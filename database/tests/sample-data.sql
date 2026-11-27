@@ -96,7 +96,7 @@ upserted AS (
   INSERT INTO competitions (
     id, title, title_norm, description, url, canonical_url, url_hash,
     end_date, competition_type_id, entry_frequency,
-    prize_value, prize_description, entry_question, entry_answer, status, source, published_at
+    prize_value, prize_description, status, source, published_at
   )
   SELECT
     s.id::uuid,
@@ -111,14 +111,20 @@ upserted AS (
     s.frequency,
     s.prize_value,
     s.prize_description,
-    s.question,
-    s.answer,
     s.status::competition_status,
     'seed',
     CASE WHEN s.status = 'live' THEN now() - interval '2 days' ELSE NULL END
   FROM source s
   ON CONFLICT (id) DO NOTHING
   RETURNING id
+),
+-- Listings that have a question get it as their first entry question.
+questions AS (
+  INSERT INTO competition_questions (competition_id, position, kind, question, answer)
+  SELECT s.id::uuid, 0, 'question', s.question, s.answer
+  FROM source s
+  WHERE s.question IS NOT NULL OR s.answer IS NOT NULL
+  ON CONFLICT (competition_id, position) DO NOTHING
 )
 -- The seeded category becomes the primary label. Labels are attached from the
 -- source rows rather than the insert's RETURNING set so re-running the seed on

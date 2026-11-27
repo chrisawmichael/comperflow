@@ -89,8 +89,7 @@ function draft(overrides: Partial<ExtractedCompetitionDraft> = {}): ExtractedCom
     entryFrequency: 'one-off',
     prizeValue: 500,
     prizeDescription: 'A spa weekend for two',
-    entryQuestion: null,
-    entryAnswer: null,
+    entryQuestions: [],
     ...overrides,
   };
 }
@@ -694,7 +693,7 @@ describe('backoffice review workflow', () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-fill-1',
-      draft: draft({ title: 'DBTest Fill Gaps', endDate: '2032-03-03', prizeValue: 100, entryQuestion: null, entryAnswer: null }),
+      draft: draft({ title: 'DBTest Fill Gaps', endDate: '2032-03-03', prizeValue: 100 }),
     });
     const id = first.competitionId;
     const result = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
@@ -703,18 +702,21 @@ describe('backoffice review workflow', () => {
         title: 'DBTest Fill Gaps',
         endDate: '2040-01-01',
         prizeValue: 999,
-        entryQuestion: 'Which city is the capital of France?',
-        entryAnswer: 'Paris',
+        entryQuestions: [{ question: 'Which city is the capital of France?', answer: 'Paris', kind: 'question' }],
       }),
     });
-    assert.deepEqual([...result.filled].sort(), ['entryAnswer', 'entryQuestion']);
-    assert.equal(result.competition.entryQuestion, 'Which city is the capital of France?');
-    assert.equal(result.competition.entryAnswer, 'Paris');
+    assert.deepEqual(result.filled, ['entryQuestions']);
+    assert.deepEqual(result.competition.entryQuestions, [
+      { question: 'Which city is the capital of France?', answer: 'Paris', kind: 'question' },
+    ]);
     assert.equal(result.competition.endDate, '2032-03-03');
     assert.equal(result.competition.prizeValue, 100);
     const again = await call<{ filled: string[] }>('api_fill_competition_gaps', {
       competitionId: id,
-      draft: draft({ title: 'DBTest Fill Gaps', entryQuestion: 'A different question?', entryAnswer: 'No' }),
+      draft: draft({
+        title: 'DBTest Fill Gaps',
+        entryQuestions: [{ question: 'Which city is the capital of France?', answer: 'Lyon', kind: 'question' }],
+      }),
     });
     assert.deepEqual(again.filled, []);
     await assert.rejects(
@@ -726,20 +728,20 @@ describe('backoffice review workflow', () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-answer-only-1',
-      draft: draft({ title: 'DBTest Answer Only', entryQuestion: null, entryAnswer: 'CEWE PHOTOBOOK' }),
+      draft: draft({ title: 'DBTest Answer Only', entryQuestions: [{ question: null, answer: 'CEWE PHOTOBOOK', kind: 'question' }] }),
     });
     const created = await call<{ competition: Competition }>('api_get_competition', {
       competitionId: first.competitionId,
     });
-    assert.equal(created.competition.entryQuestion, null);
-    assert.equal(created.competition.entryAnswer, 'CEWE PHOTOBOOK');
+    assert.deepEqual(created.competition.entryQuestions, [{ question: null, answer: 'CEWE PHOTOBOOK', kind: 'question' }]);
     const filled = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
       competitionId: first.competitionId,
-      draft: draft({ title: 'DBTest Answer Only', entryQuestion: 'Which product is the prize?', entryAnswer: null }),
+      draft: draft({ title: 'DBTest Answer Only', entryQuestions: [{ question: 'Which product is the prize?', answer: null, kind: 'question' }] }),
     });
-    assert.deepEqual(filled.filled, ['entryQuestion']);
-    assert.equal(filled.competition.entryQuestion, 'Which product is the prize?');
-    assert.equal(filled.competition.entryAnswer, 'CEWE PHOTOBOOK');
+    assert.deepEqual(filled.filled, ['entryQuestions']);
+    assert.deepEqual(filled.competition.entryQuestions, [
+      { question: 'Which product is the prize?', answer: 'CEWE PHOTOBOOK', kind: 'question' },
+    ]);
   });
   it('keeps different entry routes as separate listings but merges the same route', async () => {
     const common = { endDate: '2032-05-05', promoter: 'DBTest Newbridge', prizeValue: 200 };

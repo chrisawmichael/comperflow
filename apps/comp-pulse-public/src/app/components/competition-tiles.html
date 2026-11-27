@@ -22,7 +22,7 @@
       <p class="tile__description">{{ card.competition.description }}</p>
 
       <cp-sibling-routes [siblings]="card.competition.siblings" />
-      <cp-entry-question [question]="card.competition.entryQuestion" [answer]="card.competition.entryAnswer" />
+      <cp-entry-question [question]="card.entry?.question" [answer]="card.entry?.answer" />
       <dl class="tile__meta">
         <div>
           <dt>Prize</dt>

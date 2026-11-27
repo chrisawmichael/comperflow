@@ -156,7 +156,14 @@ describe('Quiz question and answer', () => {
     const [coffee, car] = api.response.items;
     api.response = {
       ...api.response,
-      items: [coffee, { ...car, entryQuestion: 'Which colour is the car?', entryAnswer: 'Blue' }],
+      items: [coffee, {
+          ...car,
+          entryQuestions: [
+            { question: 'Tie-breaker', answer: null, kind: 'tiebreaker' },
+            { question: 'Which colour is the car?', answer: 'Blue', kind: 'question' },
+            { question: 'Second question', answer: 'Red', kind: 'question' },
+          ],
+        }],
     };
     TestBed.inject(CompetitionStore).refresh();
     fixture.detectChanges();
@@ -169,7 +176,7 @@ describe('Quiz question and answer', () => {
   });
   it('shows an answer on its own when the question is unknown', async () => {
     const [coffee] = api.response.items;
-    api.response = { ...api.response, items: [{ ...coffee, entryQuestion: null, entryAnswer: 'Yes' }] };
+    api.response = { ...api.response, items: [{ ...coffee, entryQuestions: [{ question: null, answer: 'Yes', kind: 'question' }] }] };
     TestBed.inject(CompetitionStore).refresh();
     fixture.detectChanges();
     expect(count('[data-testid="entry-question-text"]')).toBe(0);
@@ -210,7 +217,7 @@ describe('Sibling routes, prize summary and answer copy', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const [coffee] = api.response.items;
-    await show([{ ...coffee, entryQuestion: 'Pick one', entryAnswer: '1 TB' }]);
+    await show([{ ...coffee, entryQuestions: [{ question: 'Pick one', answer: '1 TB', kind: 'question' }] }]);
     element<HTMLButtonElement>('[data-testid="entry-answer-copy"]').click();
     await fixture.whenStable();
     fixture.detectChanges();

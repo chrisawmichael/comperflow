@@ -110,10 +110,15 @@ Rules:
 - For "forum", return one item per distinct competition mentioned, using that competition's own
   entry URL when the thread gives one. Never reuse the thread URL for more than one item.
 - For "other", competitions must be an empty array.
-- labels: choose from ${LABEL_SLUGS.join(', ')}. Give every label that clearly describes the main prize, as many as fit and no more (for example a theme park holiday: holidays, tickets).
-  Never label incidental items, and use the prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
+- labels: choose from ${LABEL_SLUGS.join(', ')}. Label what the prize itself is, as the page states it: one label for each kind of thing the winner receives.
+  Never label what the winner might also do, need or spend the prize on, and never guess at what the page does not say. Most prizes need one or two labels.
+  Use the prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
+  holidays only when the page says the prize includes travel or at least one overnight stay (a hotel stay, break, holiday, flights or a cruise). A day out, an event, a show,
+  an attraction or a meal with no overnight stay is not a holiday, even when the winner may travel to it: tickets to it get tickets, a restaurant meal gets food-drink.
+  A theme park break with a hotel night and park tickets gets holidays and tickets.
   A holiday, hotel stay or break always gets holidays, plus uk-holidays when the destination is in the UK (England, Scotland, Wales, Northern Ireland, including the Scottish islands),
   or foreign-holidays when it is abroad. Add neither when the page names no destination, and never both unless the prize offers both.
+  tickets covers tickets, days out, events, shows, attractions and experiences (an illuminations trail, a concert, a spa day, a driving experience).
   cars also covers bikes, scooters and other transport; books also covers films, music and magazine subscriptions; fashion covers clothing, accessories and jewellery.
   When no label fits the main prize, use other. Never pick a label because it is the closest; a label that does not describe the prize is wrong.
 - suggestedLabel: only when labels includes other, a short category name (one to three words, for example Weddings or Property) that would have fitted the prize; otherwise null. Do not repeat a name already in the label list.

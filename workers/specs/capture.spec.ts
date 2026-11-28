@@ -591,3 +591,12 @@ describe('capture tells the user what it could not take in', () => {
     assert.deepEqual((await capturePage(page, deps(reply))).warnings, []);
   });
 });
+describe('label rules for what the prize is', () => {
+  it('labels the prize as stated, defines holidays by travel or a stay, and says what tickets covers', () => {
+    const prompt = buildPageAnalysisPrompt({ url: 'https://example.com', title: 'Win', text: 'Win a prize' });
+    assert.match(prompt, /Label what the prize itself is, as the page states it/);
+    assert.match(prompt, /Never label what the winner might also do, need or spend the prize on/);
+    assert.match(prompt, /holidays only when the page says the prize includes travel or at least one overnight stay/);
+    assert.match(prompt, /tickets covers tickets, days out, events, shows, attractions and experiences/);
+  });
+});

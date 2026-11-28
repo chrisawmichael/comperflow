@@ -80,7 +80,9 @@ comp-pulse/
 │   │   ├── 20250101001100_account_data.sql   # api_export_my_data, api_delete_account
 │   │   ├── 20250101001200_competition_questions.sql # competition_questions table, drops entry_question/entry_answer
 │   │   ├── 20250101001500_holiday_labels.sql # uk-holidays and foreign-holidays labels
-│   │   └── 20250101001600_optional_end_date.sql # closing date no longer required to publish
+│   │   ├── 20250101001600_optional_end_date.sql # closing date no longer required to publish
+│   │   ├── 20250101001700_books_label.sql # books label
+│   │   └── 20250101001800_suggested_label.sql # suggested_label column and api_label_suggestions
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -206,7 +208,7 @@ The script reads the same `LM_STUDIO_*` variables as the API and leaves already-
 - **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. `npm run llm:up` does this for you. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
 - **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
-- **Structured output is enforced with `json_schema`.** Labels are constrained to the thirteen category slugs, so the model cannot invent categories.
+- **Structured output is enforced with `json_schema`.** Labels are constrained to the fourteen category slugs, so the model cannot invent categories. When no label fits the prize it must pick `other`, and may then put a short category name in `suggestedLabel` for the reviewer to consider.
 - `LLM_PROVIDER=ollama` switches every role back to Ollama (`OLLAMA_HOST`, `OLLAMA_CHAT_MODEL`, `OLLAMA_AGENT_MODEL`, `OLLAMA_EMBEDDING_MODEL`). Ollama has no schema grammar, so it uses `format: "json"` and the same tolerant parser.
 
 ### Health check
@@ -287,7 +289,7 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels, competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
+| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 
@@ -308,7 +310,7 @@ A competition with several entry routes (for example Instagram and Facebook) is 
 When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as quiz questions and answers. Questions are matched by normalised text (case, punctuation and a trailing `Options: …` ignored), never by position: a matching question gets its answer only when that answer is empty, an unmatched question is appended while the listing has fewer than 10, and existing questions are never overwritten, reordered or deleted. Anything else already set, including backoffice edits, is kept. A question deleted in the backoffice returns on the next capture of the page. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.
 
-**Backoffice editor.** Every captured field is editable and saves round-trip. Rarely used fields (start date, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements) sit in a collapsed **More details (N)** section, where N counts the filled ones. Invalid numbers and dates block Save; approving needs only a title and an entry URL. The closing date stays in the main fields and is wanted, but a listing can be published without one; the public app shows it as "No closing date". The terms link opens in a new tab and has a **Read T&Cs** button beside it. It asks the API to read the link, or pasted text from the **Paste T&Cs text** box, and lists suggestions that differ from the current values. Each has Accept, plus Accept all. Accepting only changes the draft; nothing is saved until Save. **Known URLs** lists every URL the listing is known by, each tagged `Original`, `Merged · same promoter and closing date` or `Merged · similar title (91%)`. The queue shows "N known URLs" and the dashboard stat is "Merged URLs". "Captured from" is unchanged.
+**Backoffice editor.** Under the labels, an `other` listing with a suggestion shows "Suggested label: Beauty" and a Dismiss button; Save then clears it. Unchecking `other` also clears it. A "Suggested labels" panel under the dashboard counts the suggestions (for example Beauty (6)) so you can see which label is worth adding; it is read-only and hides when empty. Every captured field is editable and saves round-trip. Rarely used fields (start date, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements) sit in a collapsed **More details (N)** section, where N counts the filled ones. Invalid numbers and dates block Save; approving needs only a title and an entry URL. The closing date stays in the main fields and is wanted, but a listing can be published without one; the public app shows it as "No closing date". The terms link opens in a new tab and has a **Read T&Cs** button beside it. It asks the API to read the link, or pasted text from the **Paste T&Cs text** box, and lists suggestions that differ from the current values. Each has Accept, plus Accept all. Accepting only changes the draft; nothing is saved until Save. **Known URLs** lists every URL the listing is known by, each tagged `Original`, `Merged · same promoter and closing date` or `Merged · similar title (91%)`. The queue shows "N known URLs" and the dashboard stat is "Merged URLs". "Captured from" is unchanged.
 
 No new environment variables were added for T&Cs reading. It uses the capture model and the existing admin and rate limit settings. Run `npm run db:reset` to pick up migrations 14 and 15 in the dev database.
 
@@ -411,7 +413,7 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 | Open | `GET /api/health`, `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`, `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
-| Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats` |
+| Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
 
 The extension routes stay open on purpose. The API binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If the API is ever exposed beyond your machine, put these routes behind a token first.
 
@@ -421,6 +423,7 @@ The extension routes stay open on purpose. The API binds to `127.0.0.1` and the 
 | --- | --- | --- | --- |
 | GET | `/api/health` | `api_dashboard_stats` | Liveness plus counts; `503` when the database is down |
 | GET | `/api/stats` | `api_dashboard_stats` | Backoffice dashboard counts (admin) |
+| GET | `/api/label-suggestions` | `api_label_suggestions` | Suggested label names with counts, from pending, live and archived listings (admin) |
 | GET | `/api/me` | `api_auth_identity` (admin check only) | `{ id, email, isAdmin }` for the signed-in user |
 | GET | `/api/me/export` | `api_export_my_data` | Download your personal data as JSON (signed in, rate limited) |
 | POST | `/api/me/delete` | `api_delete_account` | Delete your own account and data (signed in, rate limited, not for admins) |
@@ -584,7 +587,7 @@ Returns `201` with the created comment.
 }
 ```
 
-`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `entryQuestions`, `startDate`, `drawDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. `entryQuestions` is the full ordered list `[{ "question", "answer", "kind" }]` and replaces the stored list (an empty array clears it; a non-array is rejected with `22023`). `kind` is `question` or `tiebreaker`. The end date and draw date are never required to approve. A present `competitionType` or `entryFrequency` that is null or empty clears the value; an unknown value leaves it unchanged.
+`action` is `approve`, `reject`, `archive`, `reopen` or `save` (apply the overrides, keep the status). `approve` works from pending or archived, `reject` from pending or live, `archive` from live or rejected, and `reopen` from any status back to pending. `overrides` may set `title`, `promoter`, `description`, `url`, `endDate`, `labels`, `competitionType`, `entryFrequency`, `prizeValue`, `prizeDescription`, `suggestedLabel`, `entryQuestions`, `startDate`, `drawDate`, `winnersCount`, `minAge`, `eligibility`, `purchaseRequired`, `accountRequired`, `entryRequirements` and `termsUrl`. `entryQuestions` is the full ordered list `[{ "question", "answer", "kind" }]` and replaces the stored list (an empty array clears it; a non-array is rejected with `22023`). `kind` is `question` or `tiebreaker`. The end date and draw date are never required to approve. A present `competitionType` or `entryFrequency` that is null or empty clears the value; an unknown value leaves it unchanged. `suggestedLabel` (null clears it) is also cleared when `labels` is set without `other` and no `suggestedLabel` is sent.
 
 ### POST /api/review/read-terms
 ```json
@@ -690,10 +693,14 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds the `uk-holidays` and `foreign-holidays` labels to databases seeded before they existed.
 17. **`supabase/migrations/20250101001600_optional_end_date.sql`**
    * **Purpose:** Redefines `api_review_competition` without the two end-date checks, so a listing can be approved and a live listing saved with no closing date.
-18. **`supabase/seed.sql`**
+18. **`supabase/migrations/20250101001700_books_label.sql`**
+   * **Purpose:** Adds the `books` label (display order 14) to databases seeded before it existed.
+19. **`supabase/migrations/20250101001800_suggested_label.sql`**
+   * **Purpose:** Adds `competitions.suggested_label` (1 to 60 characters) and redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` for it. A suggestion is kept only on a listing labelled `other`. Adds `api_label_suggestions`, which counts suggested names (case-insensitive) over pending, live and archived listings. Run `npm run db:reset` to apply it to the dev database.
+20. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 14, `competition_json`, `api_review_competition` and `api_fill_competition_gaps`. `api_ingest_competition` and `api_get_competition` are current in file 15. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 14, `competition_json`, `api_review_competition` and `api_fill_competition_gaps`. `api_ingest_competition` and `api_get_competition` are current in file 15. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions. File 19 redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` (these are current there; `api_get_competition` calls `competition_json`) and adds `api_label_suggestions`, making eighteen.
 
 `api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 

@@ -62,7 +62,7 @@ The extension posts a raw page; Tier 1 turns it into validated drafts; Tier 2 wr
 flowchart TB
   EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k, no html"]
   CAPI["capture-api :3100 · api.ts<br/>CORS · body caps · error codes<br/>answers 202 + jobId<br/>jobs.ts holds status in memory"]
-  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels, type,<br/>promoter, draw date, age, entry requirements,<br/>entryQuestions list (max 10)<br/>then terms enrichment (safe-fetch.ts, terms.ts)<br/>fills only empty fields"]
+  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels (or other<br/>plus a suggested label), type,<br/>promoter, draw date, age, entry requirements,<br/>entryQuestions list (max 10)<br/>then terms enrichment (safe-fetch.ts, terms.ts)<br/>fills only empty fields"]
   PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>dedupes by canonical URL<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
   IAPI["ingest-api · POST /ingest/drafts<br/>validates against shared-models<br/>forces status PENDING<br/>no route can publish"]
   DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>questions stored in competition_questions,<br/>gap-fill matches by question text<br/>→ inserted · merged · duplicate")]
@@ -261,7 +261,7 @@ stateDiagram-v2
 | Job registry | `workers/src/jobs.ts` | Status snapshots, background execution | in-process only | Job status lost; rows already written survive |
 | Terms reader | `workers/src/terms.ts`, `safe-fetch.ts`, `terms-text.ts` | SSRF-safe fetch of a terms link and one model call for dates and details. Capture uses it to fill empty fields; `POST /api/review/read-terms` uses it for suggestions only | LLM, public web | Terms not read; capture still succeeds |
 | Classifier | `workers/src/capture.ts` | Page type, draft extraction, per-draft error isolation | LLM, ingest-api | Capture fails per page, not per batch |
-| Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 13 label slugs | — | Model could invent labels or dates |
+| Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 14 label slugs, `suggestedLabel` | — | Model could invent labels or dates |
 | Parser | `parsePageAnalysis()` | Drops bad items, dedupes by canonical URL, counts `skipped` | — | — |
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |

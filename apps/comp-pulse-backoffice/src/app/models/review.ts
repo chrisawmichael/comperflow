@@ -163,9 +163,6 @@ export function publishIssue(draft: ReviewDraft | null): string | null {
   if (!draft.url.trim()) {
     return 'An entry URL is required before publishing.';
   }
-  if (!draft.endDate.trim()) {
-    return 'An end date is required before publishing.';
-  }
   return detailIssue(draft);
 }
 const MAX_WINNERS = 100000;
@@ -214,6 +211,8 @@ function isWholeNumber(value: string, max: number): boolean {
 /** How many of the collapsed "More details" fields have a value. */
 export function moreDetailsCount(draft: ReviewDraft): number {
   return [
+    draft.startDate.trim(),
+    draft.drawDate.trim(),
     draft.winnersCount.trim(),
     draft.minAge.trim(),
     draft.eligibility.trim(),

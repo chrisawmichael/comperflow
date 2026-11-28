@@ -62,9 +62,7 @@ describe('ReviewEditor', () => {
       'draft-terms-url',
       'draft-competition-type',
       'draft-entry-frequency',
-      'draft-start-date',
       'draft-end-date',
-      'draft-draw-date',
       'draft-prize',
       'draft-prize-description',
       'draft-description',
@@ -90,10 +88,14 @@ describe('ReviewEditor', () => {
     expect(toggle?.textContent?.trim()).toContain('More details (3)');
     expect(toggle?.getAttribute('aria-expanded')).toBe('false');
     expect(byId(root, 'draft-winners')).toBeNull();
+    expect(byId(root, 'draft-start-date')).toBeNull();
+    expect(byId(root, 'draft-draw-date')).toBeNull();
     toggle?.click();
     fixture.detectChanges();
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     for (const id of [
+      'draft-start-date',
+      'draft-draw-date',
       'draft-winners',
       'draft-min-age',
       'draft-eligibility',
@@ -109,6 +111,8 @@ describe('ReviewEditor', () => {
 
   it('writes edits to the draft and marks it dirty', async () => {
     const { fixture, root } = await openEditor();
+    byId(root, 'more-details-toggle')?.click();
+    fixture.detectChanges();
     const draw = byId(root, 'draft-draw-date') as HTMLInputElement;
     draw.value = '2030-06-01';
     draw.dispatchEvent(new Event('input'));

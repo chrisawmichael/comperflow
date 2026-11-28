@@ -616,7 +616,7 @@ describe('account data', () => {
   });
 });
 describe('backoffice review workflow', () => {
-  it('blocks publishing without an end date, then approves with overrides', async () => {
+  it('publishes without an end date, then approves with overrides', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-review-1',
@@ -624,11 +624,13 @@ describe('backoffice review workflow', () => {
     });
     const id = inserted.competitionId;
 
-    await assert.rejects(
-      call('api_review_competition', { competitionId: id, action: 'approve' }),
-      /end date is required/i,
-    );
-
+    const noDate = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: id,
+      action: 'approve',
+    });
+    assert.equal(noDate.competition.status, 'live');
+    assert.equal(noDate.competition.endDate, null);
+    await call('api_review_competition', { competitionId: id, action: 'reopen' });
     const approved = await call<{ competition: Competition }>('api_review_competition', {
       competitionId: id,
       action: 'approve',
@@ -678,10 +680,13 @@ describe('backoffice review workflow', () => {
     assert.equal(saved.competition.status, 'live');
     assert.equal(saved.competition.title, 'DBTest Saved Title');
     assert.equal(saved.competition.prizeValue, 250);
-    await assert.rejects(
-      call('api_review_competition', { competitionId: id, action: 'save', overrides: { endDate: null } }),
-      /needs an end date/i,
-    );
+    const cleared = await call<{ competition: Competition }>('api_review_competition', {
+      competitionId: id,
+      action: 'save',
+      overrides: { endDate: null },
+    });
+    assert.equal(cleared.competition.status, 'live');
+    assert.equal(cleared.competition.endDate, null);
     const deleted = await call<{ deleted: boolean; id: string; title: string }>('api_delete_competition', {
       competitionId: id,
     });

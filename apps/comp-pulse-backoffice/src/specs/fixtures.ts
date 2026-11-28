@@ -106,7 +106,7 @@ export class FakeBackofficeApi {
   review(request: ReviewCompetitionRequest) {
     this.reviewCalls.push(request);
     if (this.failReview) {
-      return throwError(() => ({ error: { error: { code: 'invalid_request', message: 'An end date is required before publishing' } } }));
+      return throwError(() => ({ error: { error: { code: 'invalid_request', message: 'The review failed' } } }));
     }
 
     const base = this.queueResponse.items.find((item) => item.id === request.competitionId) ?? FIRST;

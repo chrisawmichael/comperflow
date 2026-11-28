@@ -214,6 +214,8 @@ describe('draft round trip', () => {
 describe('moreDetailsCount', () => {
   const empty: ReviewDraft = {
     ...draft,
+    startDate: '',
+    drawDate: '',
     winnersCount: '',
     minAge: '',
     eligibility: '',
@@ -225,7 +227,8 @@ describe('moreDetailsCount', () => {
     expect(moreDetailsCount(empty)).toBe(0);
     expect(moreDetailsCount({ ...empty, winnersCount: '2', minAge: '18', eligibility: ' ' })).toBe(2);
     expect(moreDetailsCount({ ...empty, purchaseRequired: 'no', entryRequirements: '\n  \n' })).toBe(1);
-    expect(moreDetailsCount(draft)).toBe(6);
+    expect(moreDetailsCount({ ...empty, startDate: '2030-05-01', drawDate: '2030-05-25' })).toBe(2);
+    expect(moreDetailsCount(draft)).toBe(8);
   });
 });
 describe('detailIssue', () => {
@@ -247,7 +250,7 @@ describe('detailIssue', () => {
     expect(detailIssue({ ...draft, entryRequirements: Array(9).fill('x').join('\n') })).toMatch(/at most 8/i);
     expect(detailIssue({ ...draft, entryRequirements: 'x'.repeat(121) })).toMatch(/120/);
   });
-  it('is part of publishIssue, which still needs only an end date', () => {
+  it('is part of publishIssue, which needs only a title and URL', () => {
     expect(publishIssue({ ...draft, drawDate: 'soon' })).toMatch(/draw date/i);
     const minimal: ReviewDraft = {
       ...draft,
@@ -337,11 +340,11 @@ describe('publishIssue', () => {
     expect(publishIssue(draft)).toBeNull();
   });
 
-  it('blocks publishing without title, URL or a real end date', () => {
+  it('blocks publishing without title or URL, and a malformed end date, but not a missing one', () => {
     expect(publishIssue(null)).toMatch(/select a listing/i);
     expect(publishIssue({ ...draft, title: ' ' })).toMatch(/title is required/i);
     expect(publishIssue({ ...draft, url: '' })).toMatch(/url is required/i);
-    expect(publishIssue({ ...draft, endDate: '' })).toMatch(/end date is required/i);
+    expect(publishIssue({ ...draft, endDate: '' })).toBeNull();
     expect(publishIssue({ ...draft, endDate: '2030-02-30' })).toMatch(/real calendar date/i);
     expect(publishIssue({ ...draft, endDate: '18/05/2030' })).toMatch(/real calendar date/i);
   });

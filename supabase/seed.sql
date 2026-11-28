@@ -18,7 +18,9 @@ INSERT INTO labels (id, slug, name, icon, display_order) VALUES
   ('00000000-0000-4000-a000-000000000008', 'tickets', 'Tickets & Days Out', 'calendar', 8),
   ('00000000-0000-4000-a000-000000000009', 'home-garden', 'Home & Garden', 'home', 9),
   ('00000000-0000-4000-a000-000000000010', 'family', 'Family & Kids', 'users', 10),
-  ('00000000-0000-4000-a000-000000000011', 'other', 'Other', 'sparkles', 11)
+  ('00000000-0000-4000-a000-000000000011', 'other', 'Other', 'sparkles', 11),
+  ('00000000-0000-4000-a000-000000000012', 'uk-holidays', 'UK Holidays', 'plane', 12),
+  ('00000000-0000-4000-a000-000000000013', 'foreign-holidays', 'Foreign Holidays', 'plane', 13)
 ON CONFLICT (slug) DO NOTHING;
 
 -- 3. Competition Types

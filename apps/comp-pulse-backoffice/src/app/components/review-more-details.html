@@ -16,6 +16,24 @@
     @if (expanded()) {
       <div class="form" id="more-details-body" role="group" aria-label="More details">
         <label class="field">
+          <span>Start date</span>
+          <input
+            type="date"
+            data-testid="draft-start-date"
+            [value]="draft.startDate"
+            (input)="setText('startDate', $event)"
+          />
+        </label>
+        <label class="field">
+          <span>Draw date</span>
+          <input
+            type="date"
+            data-testid="draft-draw-date"
+            [value]="draft.drawDate"
+            (input)="setText('drawDate', $event)"
+          />
+        </label>
+        <label class="field">
           <span>Winners</span>
           <input
             type="text"

@@ -17,3 +17,4 @@
 # Workflow artifacts and worktrees
 .agents/
 .worktrees/
+payload.txt

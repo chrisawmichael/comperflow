@@ -56,9 +56,8 @@ export function withBulkSelection(config: {
 }
 
 /**
- * Applies one action to every ticked listing, one request at a time. Approving
- * skips listings with no end date, because they cannot be published; the
- * notice says how many were skipped. `finished` runs once every request is done.
+ * Applies one action to every ticked listing, one request at a time.
+ * `finished` runs once every request is done.
  */
 export function withBulkReview(config: { targets: Signal<readonly Competition[]>; finished(): void }) {
   return signalStoreFeature(
@@ -74,9 +73,9 @@ export function withBulkReview(config: { targets: Signal<readonly Competition[]>
     withMethods((store) => {
       const api = inject(BackofficeApiService);
       type Result = { ok: true; title: string } | { ok: false; title: string; message: string };
-      const run = rxMethod<{ action: ReviewAction; runnable: readonly Competition[]; skipped: number }>(
+      const run = rxMethod<{ action: ReviewAction; runnable: readonly Competition[] }>(
         pipe(
-          switchMap(({ action, runnable, skipped }) =>
+          switchMap(({ action, runnable }) =>
             from(runnable).pipe(
               concatMap((item) =>
                 api.review({ competitionId: item.id, action }).pipe(
@@ -91,9 +90,6 @@ export function withBulkReview(config: { targets: Signal<readonly Competition[]>
                 const done = results.filter((result) => result.ok).length;
                 const failures = results.filter((result) => !result.ok);
                 const parts = [`${actionLabel(action)}: ${done} listing${done === 1 ? '' : 's'}`];
-                if (skipped > 0) {
-                  parts.push(`${skipped} skipped (no end date)`);
-                }
                 const first = failures[0];
                 patchState(store, {
                   notice: `${parts.join(', ')}.`,
@@ -113,15 +109,8 @@ export function withBulkReview(config: { targets: Signal<readonly Competition[]>
           if (store.bulkRunning() || store.saving() || targets.length === 0) {
             return;
           }
-          const runnable = action === 'approve' ? targets.filter((item) => item.endDate) : targets;
-          if (runnable.length === 0) {
-            patchState(store, {
-              error: `None of the ${targets.length} selected listings has an end date, so none can be published.`,
-            });
-            return;
-          }
           patchState(store, { bulkRunning: true, error: null, notice: null });
-          run({ action, runnable, skipped: targets.length - runnable.length });
+          run({ action, runnable: targets });
         },
       };
     }),

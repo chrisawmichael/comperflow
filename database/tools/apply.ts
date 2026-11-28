@@ -4,6 +4,7 @@
  *
  *   npm run db:apply
  */
+import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,26 +17,13 @@ const SUPABASE_DIR = join(HERE, '..', '..', 'supabase');
 const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
 
+/** Every migration, oldest first (the timestamp prefix sorts them). New migrations are picked up without editing this file. */
+const MIGRATION_FILES = readdirSync(join(SUPABASE_DIR, 'migrations'))
+  .filter((file) => file.endsWith('.sql'))
+  .sort()
+  .map((file) => join('migrations', file));
 /** Applied in order: the auth stub (no-op on real Supabase), then the migrations oldest first, then the seed. */
-const SQL_FILES = [
-  join('..', 'database', 'tools', 'auth-stub.sql'),
-  join('migrations', '20250101000000_schema.sql'),
-  join('migrations', '20250101000100_functions.sql'),
-  join('migrations', '20250101000200_promoter_tier2.sql'),
-  join('migrations', '20250101000300_listing_details.sql'),
-  join('migrations', '20250101000400_published_management.sql'),
-  join('migrations', '20250101000500_fill_gaps.sql'),
-  join('migrations', '20250101000600_fill_gaps_answer_only.sql'),
-  join('migrations', '20250101000700_route_listings.sql'),
-  join('migrations', '20250101000800_sort_direction.sql'),
-  join('migrations', '20250101000900_sibling_routes.sql'),
-  join('migrations', '20250101001000_auth_profiles.sql'),
-  join('migrations', '20250101001100_account_data.sql'),
-  join('migrations', '20250101001200_competition_questions.sql'),
-  join('migrations', '20250101001300_draw_date.sql'),
-  join('migrations', '20250101001400_channel_merge_reason.sql'),
-  'seed.sql',
-];
+const SQL_FILES = [join('..', 'database', 'tools', 'auth-stub.sql'), ...MIGRATION_FILES, 'seed.sql'];
 /** Test-only sample data. Loaded into the test database only, never the dev database. */
 const TEST_ONLY_FILES = [join('..', 'database', 'tests', 'sample-data.sql')];
 

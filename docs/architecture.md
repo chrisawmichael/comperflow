@@ -144,7 +144,7 @@ flowchart LR
   class BRIDGE,DB store
 ```
 
-Tracking is stored per user per competition; `neutral` deletes the row so a listing returns to a genuinely unselected state. Approving requires an end date.
+Tracking is stored per user per competition; `neutral` deletes the row so a listing returns to a genuinely unselected state. Approving does not require an end date.
 
 ---
 
@@ -261,7 +261,7 @@ stateDiagram-v2
 | Job registry | `workers/src/jobs.ts` | Status snapshots, background execution | in-process only | Job status lost; rows already written survive |
 | Terms reader | `workers/src/terms.ts`, `safe-fetch.ts`, `terms-text.ts` | SSRF-safe fetch of a terms link and one model call for dates and details. Capture uses it to fill empty fields; `POST /api/review/read-terms` uses it for suggestions only | LLM, public web | Terms not read; capture still succeeds |
 | Classifier | `workers/src/capture.ts` | Page type, draft extraction, per-draft error isolation | LLM, ingest-api | Capture fails per page, not per batch |
-| Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 11 label slugs | — | Model could invent labels or dates |
+| Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 13 label slugs | — | Model could invent labels or dates |
 | Parser | `parsePageAnalysis()` | Drops bad items, dedupes by canonical URL, counts `skipped` | — | — |
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |

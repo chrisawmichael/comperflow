@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -19,10 +20,11 @@ const TEST_DATABASE_URL =
   process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'supabase', 'migrations');
 const MIGRATION = join(MIGRATIONS_DIR, '20250101001200_competition_questions.sql');
-/** Later migrations that redefine the same functions; re-running MIGRATION replaces them, so they are re-applied after it. */
-const LATER_MIGRATIONS = ['20250101001300_draw_date.sql', '20250101001400_channel_merge_reason.sql'].map((file) =>
-  join(MIGRATIONS_DIR, file),
-);
+/** Every migration after MIGRATION. Re-running MIGRATION replaces functions they redefine, so they are re-applied after it, in order. */
+const LATER_MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter((file) => file.endsWith('.sql') && file > '20250101001200_competition_questions.sql')
+  .sort()
+  .map((file) => join(MIGRATIONS_DIR, file));
 
 let db: Client;
 

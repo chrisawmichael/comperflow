@@ -70,15 +70,13 @@ describe('ReviewStore', () => {
     ]);
   });
 
-  it('blocks approval without an end date before calling the API', () => {
+  it('approves a listing that has no end date', () => {
     store.load();
     store.select('pending-2');
-
-    expect(store.publishIssue()).toMatch(/end date is required/i);
+    expect(store.publishIssue()).toBeNull();
     store.submit('approve');
-
-    expect(api.reviewCalls).toHaveLength(0);
-    expect(store.error()).toMatch(/end date is required/i);
+    expect(api.reviewCalls[0]).toMatchObject({ competitionId: 'pending-2', action: 'approve' });
+    expect(store.error()).toBeNull();
   });
 
   it('rejects a listing and removes it from the pending queue', () => {
@@ -97,7 +95,7 @@ describe('ReviewStore', () => {
     store.submit('approve');
 
     expect(store.saving()).toBe(false);
-    expect(store.error()).toBe('An end date is required before publishing');
+    expect(store.error()).toBe('The review failed');
     expect(store.selectedId()).toBe('pending-1');
     expect(store.entities()).toHaveLength(2);
   });
@@ -164,21 +162,21 @@ describe('ReviewStore', () => {
     store.saveEdits();
     expect(api.reviewCalls).toHaveLength(0);
   });
-  it('approves with only an end date and no other detail', () => {
+  it('approves with no detail beyond title and URL', () => {
     store.load();
     store.submit('approve');
     expect(api.reviewCalls[0]).toMatchObject({ action: 'approve' });
     expect(store.error()).toBeNull();
   });
-  it('applies a bulk action to the ticked listings and skips approvals with no end date', () => {
+  it('applies a bulk action to every ticked listing, with or without an end date', () => {
     store.load();
     expect(store.bulkActions()).toEqual(['approve', 'reject']);
     store.toggleAllVisible();
     expect(store.checkedVisible().map((item) => item.id)).toEqual(['pending-1', 'pending-2']);
     store.submitBulk('approve');
-    expect(api.reviewCalls.map((call) => call.competitionId)).toEqual(['pending-1']);
+    expect(api.reviewCalls.map((call) => call.competitionId)).toEqual(['pending-1', 'pending-2']);
     expect(api.reviewCalls[0].overrides).toBeUndefined();
-    expect(store.notice()).toMatch(/1 listing, 1 skipped \(no end date\)/i);
+    expect(store.notice()).toMatch(/2 listings/i);
     expect(store.checkedIds().size).toBe(0);
     expect(store.bulkRunning()).toBe(false);
   });
@@ -201,12 +199,12 @@ describe('ReviewStore', () => {
     expect(store.notice()).toMatch(/0 listings/i);
   });
 
-  it('refuses to bulk-approve when nothing selected has an end date', () => {
+  it('bulk-approves a listing that has no end date', () => {
     store.load();
     store.toggleChecked('pending-2');
     store.submitBulk('approve');
-    expect(api.reviewCalls).toHaveLength(0);
-    expect(store.error()).toMatch(/end date/i);
+    expect(api.reviewCalls.map((call) => call.competitionId)).toEqual(['pending-2']);
+    expect(store.error()).toBeNull();
   });
 
   it('clears the ticks when the tab changes and toggles all off again', () => {

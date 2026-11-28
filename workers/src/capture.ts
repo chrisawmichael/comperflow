@@ -105,9 +105,10 @@ Rules:
 - For "forum", return one item per distinct competition mentioned, using that competition's own
   entry URL when the thread gives one. Never reuse the thread URL for more than one item.
 - For "other", competitions must be an empty array.
-- labels: choose from ${LABEL_SLUGS.join(', ')}. Give the ONE label that best describes the main prize. Add a second only when the prize clearly
-  belongs to two categories (for example a theme park holiday: holidays, tickets). Never label incidental items, and use the
-  prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
+- labels: choose from ${LABEL_SLUGS.join(', ')}. Give every label that clearly describes the main prize, as many as fit and no more (for example a theme park holiday: holidays, tickets).
+  Never label incidental items, and use the prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
+  A holiday, hotel stay or break always gets holidays, plus uk-holidays when the destination is in the UK (England, Scotland, Wales, Northern Ireland, including the Scottish islands),
+  or foreign-holidays when it is abroad. Add neither when the page names no destination, and never both unless the prize offers both.
 - promoter is the brand or organisation running the competition (e.g. "Tesco"), or null when the page does not say. Never use the forum poster's username.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
 - prizeDescription names the prize itself in a short phrase, as the page describes it (for example "A Bates saddle of your choice" or "£1,000 cash"), or null when the page does not say.

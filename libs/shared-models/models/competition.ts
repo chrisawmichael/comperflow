@@ -16,6 +16,8 @@ export type CompetitionCategory =
   | 'cash'
   | 'cars'
   | 'holidays'
+  | 'uk-holidays'
+  | 'foreign-holidays'
   | 'tech'
   | 'gaming'
   | 'food-drink'
@@ -34,6 +36,8 @@ export const COMPETITION_LABELS: readonly CategoryOption[] = [
   { value: 'cash', label: 'Cash' },
   { value: 'cars', label: 'Cars' },
   { value: 'holidays', label: 'Holidays' },
+  { value: 'uk-holidays', label: 'UK Holidays' },
+  { value: 'foreign-holidays', label: 'Foreign Holidays' },
   { value: 'tech', label: 'Tech' },
   { value: 'gaming', label: 'Gaming' },
   { value: 'food-drink', label: 'Food & Drink' },

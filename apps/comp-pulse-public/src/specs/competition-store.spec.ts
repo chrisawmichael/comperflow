@@ -239,7 +239,7 @@ describe('CompetitionStore', () => {
       ),
     };
     load();
-    expect(store.labelOptions().map((option) => option.value)).toEqual(['cars', 'tech', 'food-drink']);
+    expect(store.labelOptions().map((option) => option.value)).toEqual(['cars', 'food-drink', 'tech']);
     expect(store.routeOptions()).toEqual([{ value: 'instagram', label: 'Instagram', count: 1, state: null }]);
     store.toggleChip('routes', 'instagram', 'exclude');
     expect(store.routeOptions()[0].state).toBe('exclude');

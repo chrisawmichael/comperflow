@@ -142,6 +142,8 @@ describe('books label', () => {
     const values = COMPETITION_LABELS.map((label) => label.value);
     assert.equal(COMPETITION_LABELS.find((label) => label.value === 'books')?.label, 'Books & Entertainment');
     assert.equal(values.at(-1), 'other');
+    const names = COMPETITION_LABELS.slice(0, -1).map((label) => label.label);
+    assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en-GB')), 'labels are alphabetical by name');
     for (const slug of ['health-beauty', 'fashion', 'pets', 'sports-outdoors', 'hobbies-crafts']) {
       assert.equal(isCompetitionCategory(slug), true);
     }

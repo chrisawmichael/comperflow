@@ -38,7 +38,7 @@ export interface CategoryOption {
   readonly label: string;
 }
 
-export const COMPETITION_LABELS: readonly CategoryOption[] = [
+const LABEL_OPTIONS: readonly CategoryOption[] = [
   { value: 'cash', label: 'Cash' },
   { value: 'cars', label: 'Cars & Transport' },
   { value: 'holidays', label: 'Holidays' },
@@ -59,6 +59,13 @@ export const COMPETITION_LABELS: readonly CategoryOption[] = [
   { value: 'hobbies-crafts', label: 'Hobbies & Crafts' },
   { value: 'other', label: 'Other' },
 ] as const;
+/**
+ * Every prize label, in the order users see them (editor checkboxes, public filter chips):
+ * alphabetical by name, with Other always last. Sorted here so a new label needs no placing.
+ */
+export const COMPETITION_LABELS: readonly CategoryOption[] = [...LABEL_OPTIONS].sort((a, b) =>
+  a.value === 'other' ? 1 : b.value === 'other' ? -1 : a.label.localeCompare(b.label, 'en-GB'),
+);
 
 export type EntryFrequency = 'one-off' | 'daily' | 'weekly' | 'monthly' | 'instant';
 /** Entry frequencies with display names, in the order the backoffice editor lists them. */

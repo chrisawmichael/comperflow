@@ -1096,6 +1096,27 @@ describe('channel merge reason', () => {
     assert.equal((await channels(first.competitionId)).length, 2);
   });
 });
+describe('books label', () => {
+  it('is seeded with display order 14 and listed', async () => {
+    const row = await db.query<{ name: string; display_order: number }>(`SELECT name, display_order FROM labels WHERE slug = 'books'`);
+    assert.equal(row.rows.length, 1);
+    assert.equal(row.rows[0].name, 'Books');
+    assert.equal(row.rows[0].display_order, 14);
+    const labels = await call<Array<{ slug: string }>>('api_list_labels');
+    assert.ok(labels.some((label) => label.slug === 'books'));
+  });
+  it('attaches to an ingested listing', async () => {
+    const result = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ labels: ['tech', 'books'], url: 'https://dbtest.example.com/books-label' }),
+    });
+    const attached = await db.query<{ slug: string }>(
+      `SELECT l.slug FROM competition_labels cl JOIN labels l ON l.id = cl.label_id WHERE cl.competition_id = $1`,
+      [result.competitionId],
+    );
+    assert.deepEqual(attached.rows.map((r) => r.slug).sort(), ['books', 'tech']);
+  });
+});
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }

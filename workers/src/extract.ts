@@ -79,7 +79,7 @@ Return ONLY a JSON object with this exact shape:
 }
 
 Rules:
-- labels: one or more of "cash", "cars", "holidays", "uk-holidays", "foreign-holidays", "tech", "gaming", "food-drink", "vouchers", "tickets", "home-garden", "family", "other". Use as many as genuinely fit. A holiday also gets "uk-holidays" when the destination is in the UK, or "foreign-holidays" when it is abroad.</string>
+- labels: one or more of "cash", "cars", "holidays", "uk-holidays", "foreign-holidays", "tech", "gaming", "food-drink", "vouchers", "tickets", "home-garden", "family", "books", "other". Use as many as genuinely fit. A holiday also gets "uk-holidays" when the destination is in the UK, or "foreign-holidays" when it is abroad.</string>
 - promoter is the brand or organisation running the competition, or null when not stated.
 - endDate must be an ISO date (YYYY-MM-DD). Use null when no closing date is stated.
 - drawDate is the ISO date (YYYY-MM-DD) the winner is drawn or announced, or null when not stated. Never copy the closing date into it.

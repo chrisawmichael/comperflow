@@ -25,6 +25,7 @@ export type CompetitionCategory =
   | 'tickets'
   | 'home-garden'
   | 'family'
+  | 'books'
   | 'other';
 
 export interface CategoryOption {
@@ -45,6 +46,7 @@ export const COMPETITION_LABELS: readonly CategoryOption[] = [
   { value: 'tickets', label: 'Tickets' },
   { value: 'home-garden', label: 'Home & Garden' },
   { value: 'family', label: 'Family' },
+  { value: 'books', label: 'Books' },
   { value: 'other', label: 'Other' },
 ] as const;
 

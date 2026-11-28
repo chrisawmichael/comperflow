@@ -170,6 +170,14 @@ export interface DashboardStats {
   readonly totalComments: number;
 }
 
+/** One suggested label name and how many listings carry it. */
+export interface LabelSuggestionCount {
+  readonly name: string;
+  readonly count: number;
+}
+export interface LabelSuggestionsResponse {
+  readonly items: LabelSuggestionCount[];
+}
 export interface ApiErrorBody {
   readonly error: {
     readonly code: string;

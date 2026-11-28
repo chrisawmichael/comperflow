@@ -180,6 +180,8 @@ export interface Competition {
   readonly entryFrequency: EntryFrequency | null;
   readonly prizeValue: number | null;
   readonly prizeDescription: string | null;
+  /** Category name the capture model proposed when no label fitted; set only on an `other` listing. */
+  readonly suggestedLabel?: string | null;
   /** In page order. The first `question` entry is what the public directory shows. */
   readonly entryQuestions: readonly EntryQuestion[];
   readonly status: CompetitionStatus;

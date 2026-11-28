@@ -1096,6 +1096,99 @@ describe('channel merge reason', () => {
     assert.equal((await channels(first.competitionId)).length, 2);
   });
 });
+describe('suggested label', () => {
+  async function ingest(overrides: Partial<ExtractedCompetitionDraft>, slug: string): Promise<IngestCompetitionResponse> {
+    return call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      draft: draft({ url: `https://dbtest.example.com/suggest-${slug}`, title: `DBTest suggest ${slug}`, ...overrides }),
+    });
+  }
+  async function review(id: string, action: string, overrides: Record<string, unknown>) {
+    return call<{ competition: Competition }>('api_review_competition', { competitionId: id, action, overrides });
+  }
+  async function counts(): Promise<Map<string, number>> {
+    const result = await call<{ items: Array<{ name: string; count: number }> }>('api_label_suggestions');
+    return new Map(result.items.map((item) => [item.name, item.count]));
+  }
+  it('stores a suggestion with other and returns it from competition_json', async () => {
+    const inserted = await ingest({ labels: ['other'], suggestedLabel: 'Beauty' }, 'store');
+    assert.equal(inserted.competition.suggestedLabel, 'Beauty');
+    const fetched = await call<{ competition: Competition }>('api_get_competition', { competitionId: inserted.competitionId });
+    assert.equal(fetched.competition.suggestedLabel, 'Beauty');
+  });
+  it('stores null when the labels lack other, and cuts a long value to 60', async () => {
+    const fixed = await ingest({ labels: ['cash'], suggestedLabel: 'Beauty' }, 'not-other');
+    assert.equal(fixed.competition.suggestedLabel ?? null, null);
+    const long = await ingest({ labels: ['other'], suggestedLabel: 'x'.repeat(80) }, 'long');
+    assert.equal(long.competition.suggestedLabel?.length, 60);
+  });
+  it('fills a missing suggestion only, and never overwrites one', async () => {
+    const first = await ingest({ labels: ['other'] }, 'fill');
+    const id = first.competitionId;
+    const filled = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: id,
+      draft: draft({ suggestedLabel: 'Pet supplies' }),
+    });
+    assert.ok(filled.filled.includes('suggestedLabel'));
+    assert.equal(filled.competition.suggestedLabel, 'Pet supplies');
+    const again = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: id,
+      draft: draft({ suggestedLabel: 'Garden' }),
+    });
+    assert.ok(!again.filled.includes('suggestedLabel'));
+    assert.equal(again.competition.suggestedLabel, 'Pet supplies');
+  });
+  it('does not fill a suggestion on a listing that is no longer other', async () => {
+    const first = await ingest({ labels: ['cash'] }, 'fill-fixed');
+    const filled = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: first.competitionId,
+      draft: draft({ suggestedLabel: 'Beauty' }),
+    });
+    assert.ok(!filled.filled.includes('suggestedLabel'));
+    assert.equal(filled.competition.suggestedLabel ?? null, null);
+  });
+  it('sets, replaces and clears the suggestion through review overrides', async () => {
+    const id = (await ingest({ labels: ['other'], suggestedLabel: 'Beauty' }, 'review')).competitionId;
+    assert.equal((await review(id, 'save', { suggestedLabel: 'Pets' })).competition.suggestedLabel, 'Pets');
+    assert.equal((await review(id, 'save', { title: 'DBTest suggest review 2' })).competition.suggestedLabel, 'Pets');
+    assert.equal((await review(id, 'save', { suggestedLabel: null })).competition.suggestedLabel ?? null, null);
+  });
+  it('clears the suggestion when labels lack other and no key is sent, and keeps an explicit one', async () => {
+    const a = (await ingest({ labels: ['other'], suggestedLabel: 'Beauty' }, 'auto-clear')).competitionId;
+    const cleared = await review(a, 'save', { labels: ['books'] });
+    assert.equal(cleared.competition.suggestedLabel ?? null, null);
+    const b = (await ingest({ labels: ['other'], suggestedLabel: 'Beauty' }, 'keep-other')).competitionId;
+    assert.equal((await review(b, 'save', { labels: ['other', 'books'] })).competition.suggestedLabel, 'Beauty');
+    const c = (await ingest({ labels: ['other'], suggestedLabel: 'Beauty' }, 'explicit')).competitionId;
+    const explicit = await review(c, 'save', { labels: ['books'], suggestedLabel: 'Beauty' });
+    assert.equal(explicit.competition.suggestedLabel, 'Beauty');
+  });
+  it('counts suggestions case-insensitively, excludes rejected listings and orders by count', async () => {
+    await ingest({ labels: ['other'], suggestedLabel: 'Zzcount' }, 'count-1');
+    await ingest({ labels: ['other'], suggestedLabel: ' zzcount ' }, 'count-2');
+    await ingest({ labels: ['other'], suggestedLabel: 'Zzcount' }, 'count-3');
+    await ingest({ labels: ['other'], suggestedLabel: 'ZZCOUNT' }, 'count-4');
+    const rejected = await ingest({ labels: ['other'], suggestedLabel: 'ZZCOUNT' }, 'count-5');
+    await review(rejected.competitionId, 'reject', {});
+    await ingest({ labels: ['other'], suggestedLabel: 'Zzsingle' }, 'count-6');
+    const map = await counts();
+    assert.equal(map.get('Zzcount'), 4);
+    assert.equal(map.get('Zzsingle'), 1);
+    assert.equal(map.size, new Set([...map.keys()].map((name) => name.toLowerCase())).size);
+    const result = await call<{ items: Array<{ name: string; count: number }> }>('api_label_suggestions');
+    const sorted = [...result.items].sort((x, y) => y.count - x.count);
+    assert.deepEqual(result.items.map((item) => item.count), sorted.map((item) => item.count));
+  });
+  it('anon and authenticated cannot execute api_label_suggestions', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      const result = await db.query<{ allowed: boolean }>(
+        "SELECT has_function_privilege($1, 'api_label_suggestions(jsonb)', 'EXECUTE') AS allowed",
+        [role],
+      );
+      assert.equal(result.rows[0].allowed, false, role);
+    }
+  });
+});
 describe('books label', () => {
   it('is seeded with display order 14 and listed', async () => {
     const row = await db.query<{ name: string; display_order: number }>(`SELECT name, display_order FROM labels WHERE slug = 'books'`);

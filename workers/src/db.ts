@@ -37,6 +37,7 @@ export const SQL_FUNCTIONS = [
   'api_delete_competition',
   'api_fill_competition_gaps',
   'api_dashboard_stats',
+  'api_label_suggestions',
   'api_add_comment',
   'api_list_labels',
   'api_list_competition_types',

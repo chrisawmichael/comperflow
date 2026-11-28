@@ -243,6 +243,12 @@ export function createApiServer(options: ApiServerOptions): Server {
         return;
       }
 
+      if (method === 'GET' && path === '/api/label-suggestions') {
+        await requireAdmin(req);
+        sendJson(res, 200, await options.call('api_label_suggestions', {}), corsOrigin);
+        return;
+      }
+
       if (method === 'GET' && path === '/api/labels') {
         sendJson(res, 200, await options.call('api_list_labels', {}), corsOrigin);
         return;
@@ -527,6 +533,7 @@ function isKnownPath(path: string): boolean {
       path === '/api/extension/capture' ||
       path === '/api/extension/enter' ||
       path === '/api/stats' ||
+      path === '/api/label-suggestions' ||
       path === '/api/me' ||
       path === '/api/me/export' ||
       path === '/api/me/delete' ||

@@ -166,6 +166,8 @@ describe('API server', () => {
 
     const wrongMethod = await fetch(`${baseUrl}/api/stats`, { method: 'POST', headers: bearer('admin-token') });
     assert.equal(wrongMethod.status, 405);
+    const wrongSuggestions = await fetch(`${baseUrl}/api/label-suggestions`, { method: 'POST', headers: bearer('admin-token') });
+    assert.equal(wrongSuggestions.status, 405);
   });
 
   it('maps database validation errors to 400 responses', async () => {
@@ -307,6 +309,7 @@ describe('API authentication', () => {
       ['POST', '/api/review/action', JSON.stringify({ competitionId: COMPETITION_ID, action: 'approve' })],
       ['POST', '/api/review/delete', JSON.stringify({ competitionId: COMPETITION_ID })],
       ['GET', '/api/stats', ''],
+      ['GET', '/api/label-suggestions', ''],
     ];
     for (const [method, path, body] of routes) {
       const init = (token?: string): RequestInit => ({
@@ -319,6 +322,9 @@ describe('API authentication', () => {
       assert.equal(captured.length, 0);
       assert.equal((await fetch(`${baseUrl}${path}`, init('user-token'))).status, 403, `${path} non-admin`);
       assert.equal((await fetch(`${baseUrl}${path}`, init('admin-token'))).status, 200, `${path} admin`);
+      if (path === '/api/label-suggestions') {
+        assert.equal(captured[0].fn, 'api_label_suggestions');
+      }
     }
   });
 
@@ -372,6 +378,7 @@ describe('API authentication', () => {
       assert.equal(tracking.status, 503);
       assert.equal(((await tracking.json()) as { error: { code: string } }).error.code, 'auth_unavailable');
       assert.equal((await fetch(`${url}/api/stats`, { headers: bearer('admin-token') })).status, 503);
+      assert.equal((await fetch(`${url}/api/label-suggestions`, { headers: bearer('admin-token') })).status, 503);
       assert.equal((await fetch(`${url}/api/config`)).status, 503);
       const list = await fetch(`${url}/api/competitions/list`, {
         method: 'POST',

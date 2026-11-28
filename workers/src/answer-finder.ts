@@ -72,21 +72,21 @@ export function buildAnswerFinderPrompt(
 ): string {
   const list = questions.map((item) => `${item.number}. ${item.question}`).join('\n');
   return `A competition titled "${clean(listingTitle)}" asks the quiz questions below. The page that asks them usually contains a sentence
-that answers each one, without saying it is the answer (for example a question about what a hotel overlooks is answered by the sentence describing the hotel).
+that answers each one, without saying it is the answer (for example a question about which river a gin is distilled beside is answered by the sentence describing the distillery).
 For each question, read the whole page and find that sentence.
 Rules:
 - evidence is that sentence, copied exactly from the page, word for word.
-- evidenceSays is what the evidence states, in a few plain words (for example "the restaurant is on the shores of Loch Dunvegan").
-- answersQuestion is true only when evidenceSays is the fact the question asks about. Compare them: a question about when a place opened is not answered by a sentence
-  saying when an offer launches, and a question about the owner is not answered by a sentence naming the head chef. The role, event or thing must be the same one.
+- evidenceSays is what the evidence states, in a few plain words (for example "the distillery stands on the banks of the river it names").
+- answersQuestion is true only when evidenceSays is the fact the question asks about. Compare them: a question about when a shop was founded is not answered by a sentence
+  saying when a sale starts, and a question about who designed a product is not answered by a sentence naming the brand's chief executive. The role, event or thing must be the same one.
   When it is false, answer is null.
 - answer is the answer, copied from inside the evidence, as short as the question needs. It must be the kind of thing the question asks for: a number for
   "how many", a person for "who", a place for "where", a date or year for "when", one of the options when options are listed. A name of something else is not an answer.
-- The page may mention several similar things (two lochs, two dates, two brands). Pick the one that answers what the question actually asks.
+- The page may mention several similar things (two rivers, two dates, two brands). Pick the one that answers what the question actually asks.
 - When the question lists options, the answer is one of the options.
 - The evidence must state the very fact the question asks about. A sentence that mentions the same place, person or product and contains a value of the
-  right kind (a year, a name, a number) but says something else does not count: a question about when a hotel opened is not answered by a sentence about when
-  an offer launches or the competition closes. Before you give an answer, check that the evidence, read on its own, tells you the answer to the question.
+  right kind (a year, a name, a number) but says something else does not count: a question about when a shop was founded is not answered by a sentence about when
+  a sale starts or the competition closes. Before you give an answer, check that the evidence, read on its own, tells you the answer to the question.
 - Use only the page. Never answer from general knowledge, even when you are certain. When no sentence on the page answers a question, give evidence null and answer null.
   That is the right result for many questions: it is better to return null than a wrong answer.
 - Return one item per question, using its number.

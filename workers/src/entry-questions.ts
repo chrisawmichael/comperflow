@@ -48,12 +48,12 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
   A page often has only form fields and no quiz. Then entryQuestions is [].
   Each item has question, answer and kind.
   - question is the question copied as written, with the wording and punctuation left as they are. When the page lists answer options, put them in the same string after the question,
-    for example "Does the PRO 3 work with sparkling water? Options: Yes / No / Only when its cold". Leave markers such as emojis out of the options. Use null when only the answer is known.
+    for example "Which colour is the car? Options: Red / Blue / Green". Leave markers such as emojis out of the options. Use null when only the answer is known.
   - answer is the correct answer, copied as the option text without any marker. Pages mark the correct answer in many ways, so infer it from the cues the page gives:
     emojis or ticks beside one option, one option in bold, a note such as "correct answer" or "this one", the poster saying which they picked, or other emphasis.
     Also fill it when the page states it ("Answer: X").
     The answer may also sit in the page's own prose, with no label or marker. Before using null, read the rest of the page text (description, prize details, terms) for a sentence that directly answers the question.
-    Example: the question "What sea loch does The Three Chimneys overlook?" is answered by the description line "sit on the shores of Loch Dunvegan", so the answer is "Loch Dunvegan". Copy the answer's words from the page.
+    For instance, a question asking which river a hotel stands beside is answered by a description line saying the hotel "sits on the banks of the" river it names. Copy the answer's words from the page.
     Use the answer only when the page text itself gives it. Never answer from your own general knowledge, even when you are certain, and never guess or infer something the page does not say. When the page text does not give the answer, use null.
     A forum post may give the answer without the question: then fill answer and leave question null. Never put an "Answer: ..." line in question.
     Posters write such a line in many ways: "Answer: X", "Answer- X", "Answer - X", "Ans: X", "A: X", "Answers: X, Y", in bold, in a quote or spoiler block, or with the answer on the next line.

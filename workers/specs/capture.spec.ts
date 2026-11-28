@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   PAGE_ANALYSIS_SCHEMA,
@@ -102,7 +103,7 @@ describe('capture quiz questions', () => {
     assert.match(prompt, /infer it from the cues/);
     assert.match(prompt, /answer without the question/);
     assert.match(prompt, /emojis or ticks beside one option/);
-    assert.match(prompt, /Options: Yes \/ No/);
+    assert.match(prompt, /Options: Red \/ Blue \/ Green/);
     assert.match(prompt, /\*\*bold\*\* is bold text/);
     assert.doesNotMatch(prompt, /only when the page states the question and its answer/);
     assert.doesNotMatch(prompt, /entryQuestion\b|entryAnswer/);
@@ -598,5 +599,42 @@ describe('label rules for what the prize is', () => {
     assert.match(prompt, /Never label what the winner might also do, need or spend the prize on/);
     assert.match(prompt, /holidays only when the page says the prize includes travel or at least one overnight stay/);
     assert.match(prompt, /tickets covers tickets, days out, events, shows, attractions and experiences/);
+  });
+});
+describe('a post listing several competitions (TV Choice issue 49)', () => {
+  const tvChoice = JSON.parse(
+    readFileSync(new URL('./fixtures/mse-tv-choice-49.json', import.meta.url), 'utf8'),
+  ) as { url: string; title: string; text: string };
+  const LINK = 'https://www.tvchoicemagazine.co.uk/competitions/latest-competitions/tv-choice-issue-49-2026/';
+  const item = (title: string, answer: string) => ({
+    title, promoter: 'TV Choice', description: 'A magazine competition.', url: LINK, endDate: '2026-12-14', labels: ['cash'],
+    entryFrequency: 'one-off', prizeValue: null, prizeDescription: title, entryQuestions: [{ question: null, answer, kind: 'question' }],
+  });
+  it('gives each competition its unlabelled bold answer in the fixture', () => {
+    assert.match(tvChoice.text, /£300 Prize Crosword - \*\*THE RAPTURE\*\*/);
+    assert.match(tvChoice.text, /£100 Iceland gift card - \*\*c\) SEVENTIES\*\*/);
+  });
+  it('tells the model not to copy examples, and no example comes from a test page', () => {
+    const prompt = buildPageAnalysisPrompt(tvChoice);
+    assert.match(prompt, /never copy an example's words into the output/);
+    assert.doesNotMatch(prompt, /Dunvegan|Three Chimneys/);
+    assert.doesNotMatch(prompt, /PRO 3 work with sparkling water/);
+  });
+  it('keeps the first of several competitions sharing one link and says why the rest were left out', async () => {
+    const reply = JSON.stringify({
+      pageType: 'forum', reason: 'thread', forum: null,
+      competitions: [item('Win £300 Prize Crossword', 'THE RAPTURE'), item('Win £25 Sudoku', '1'), item('Win £100 Iceland gift card', 'c) SEVENTIES')],
+    });
+    const parsed = parsePageAnalysis(reply, tvChoice);
+    assert.equal(parsed.competitions.length, 1);
+    assert.equal(parsed.skipped, 0);
+    assert.equal(parsed.sharedLink, 2);
+    const result = await capturePage(tvChoice, {
+      llm: { complete: async () => reply, embed: async () => [] },
+      ingest: async () => ({ decision: 'inserted', competitionId: 'c', tier: null, similarity: null, channelAppended: false, status: 'pending' }),
+    } as never);
+    assert.deepEqual(result.warnings, [
+      '2 more competitions on this page had the same entry link as one already kept, so they were left out: listings are matched by their link.',
+    ]);
   });
 });

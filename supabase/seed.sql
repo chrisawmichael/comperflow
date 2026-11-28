@@ -9,7 +9,7 @@
 -- 2. Labels
 INSERT INTO labels (id, slug, name, icon, display_order) VALUES
   ('00000000-0000-4000-a000-000000000001', 'cash', 'Cash & Currency', 'banknotes', 1),
-  ('00000000-0000-4000-a000-000000000002', 'cars', 'Cars & Automotive', 'car', 2),
+  ('00000000-0000-4000-a000-000000000002', 'cars', 'Cars & Transport', 'car', 2),
   ('00000000-0000-4000-a000-000000000003', 'holidays', 'Holidays & Travel', 'plane', 3),
   ('00000000-0000-4000-a000-000000000004', 'tech', 'Tech & Gadgets', 'device-phone', 4),
   ('00000000-0000-4000-a000-000000000005', 'gaming', 'Gaming & Consoles', 'puzzle-piece', 5),
@@ -21,7 +21,12 @@ INSERT INTO labels (id, slug, name, icon, display_order) VALUES
   ('00000000-0000-4000-a000-000000000011', 'other', 'Other', 'sparkles', 11),
   ('00000000-0000-4000-a000-000000000012', 'uk-holidays', 'UK Holidays', 'plane', 12),
   ('00000000-0000-4000-a000-000000000013', 'foreign-holidays', 'Foreign Holidays', 'plane', 13),
-  ('00000000-0000-4000-a000-000000000014', 'books', 'Books', 'book-open', 14)
+  ('00000000-0000-4000-a000-000000000014', 'books', 'Books & Entertainment', 'book-open', 14),
+  ('00000000-0000-4000-a000-000000000015', 'health-beauty', 'Health & Beauty', 'heart', 15),
+  ('00000000-0000-4000-a000-000000000016', 'fashion', 'Fashion & Jewellery', 'shopping-bag', 16),
+  ('00000000-0000-4000-a000-000000000017', 'pets', 'Pets', 'paw', 17),
+  ('00000000-0000-4000-a000-000000000018', 'sports-outdoors', 'Sports & Outdoors', 'trophy', 18),
+  ('00000000-0000-4000-a000-000000000019', 'hobbies-crafts', 'Hobbies & Crafts', 'scissors', 19)
 ON CONFLICT (slug) DO NOTHING;
 
 -- 3. Competition Types

@@ -259,7 +259,7 @@ describe('Three-state filter chips', () => {
     fixture.detectChanges();
     expect(chip('tech').dataset['state']).toBe('exclude');
     click('cars');
-    expect(element('[data-testid="chip-summary"]').textContent?.replace(/\s+/g, ' ')).toContain('Showing Cars · Hiding Tech');
+    expect(element('[data-testid="chip-summary"]').textContent?.replace(/\s+/g, ' ')).toContain('Showing Cars & Transport · Hiding Tech');
     element<HTMLButtonElement>('[data-testid="chip-clear"]').click();
     fixture.detectChanges();
     expect(chip('cars').dataset['state']).toBe('none');

@@ -114,8 +114,9 @@ Rules:
   Never label incidental items, and use the prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
   A holiday, hotel stay or break always gets holidays, plus uk-holidays when the destination is in the UK (England, Scotland, Wales, Northern Ireland, including the Scottish islands),
   or foreign-holidays when it is abroad. Add neither when the page names no destination, and never both unless the prize offers both.
+  cars also covers bikes, scooters and other transport; books also covers films, music and magazine subscriptions; fashion covers clothing, accessories and jewellery.
   When no label fits the main prize, use other. Never pick a label because it is the closest; a label that does not describe the prize is wrong.
-- suggestedLabel: only when labels includes other, a short category name (one to three words, for example Beauty or Pet supplies) that would have fitted the prize; otherwise null. Do not repeat a name already in the label list.
+- suggestedLabel: only when labels includes other, a short category name (one to three words, for example Weddings or Property) that would have fitted the prize; otherwise null. Do not repeat a name already in the label list.
 - promoter is the brand or organisation running the competition (e.g. "Tesco"), or null when the page does not say. Never use the forum poster's username.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
 - prizeDescription names the prize itself in a short phrase, as the page describes it (for example "A Bates saddle of your choice" or "£1,000 cash"), or null when the page does not say.

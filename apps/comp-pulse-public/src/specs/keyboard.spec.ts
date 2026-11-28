@@ -127,6 +127,6 @@ describe('Page meta', () => {
     TestBed.inject(CompetitionStore).toggleChip('labels', 'cars', 'cycle');
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(title.getTitle()).toBe(directoryMeta(['Cars']).title);
+    expect(title.getTitle()).toBe(directoryMeta(['Cars & Transport']).title);
   });
 });

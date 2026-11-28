@@ -504,3 +504,14 @@ describe('Secret Escapes form (real page text)', () => {
     assert.equal(secretEscapesPage().url, SECRET_ESCAPES_URL);
   });
 });
+describe('prize labels offered to the model', () => {
+  it('lists the new labels and says what the widened ones cover', () => {
+    const prompt = buildPageAnalysisPrompt({ url: 'https://example.com', title: 'Win', text: 'Win a prize' });
+    for (const slug of ['health-beauty', 'fashion', 'pets', 'sports-outdoors', 'hobbies-crafts', 'books', 'cars']) {
+      assert.match(prompt, new RegExp(`\\b${slug}\\b`));
+    }
+    assert.match(prompt, /cars also covers bikes, scooters and other transport/);
+    assert.match(prompt, /books also covers films, music and magazine subscriptions/);
+    assert.match(prompt, /for example Weddings or Property/);
+  });
+});

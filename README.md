@@ -82,7 +82,8 @@ comp-pulse/
 │   │   ├── 20250101001500_holiday_labels.sql # uk-holidays and foreign-holidays labels
 │   │   ├── 20250101001600_optional_end_date.sql # closing date no longer required to publish
 │   │   ├── 20250101001700_books_label.sql # books label
-│   │   └── 20250101001800_suggested_label.sql # suggested_label column and api_label_suggestions
+│   │   ├── 20250101001800_suggested_label.sql # suggested_label column and api_label_suggestions
+│   │   └── 20250101001900_more_labels.sql    # five more labels; cars and books widened
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -208,7 +209,7 @@ The script reads the same `LM_STUDIO_*` variables as the API and leaves already-
 - **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. `npm run llm:up` does this for you. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
 - **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
-- **Structured output is enforced with `json_schema`.** Labels are constrained to the fourteen category slugs, so the model cannot invent categories. When no label fits the prize it must pick `other`, and may then put a short category name in `suggestedLabel` for the reviewer to consider.
+- **Structured output is enforced with `json_schema`.** Labels are constrained to the nineteen category slugs, so the model cannot invent categories. When no label fits the prize it must pick `other`, and may then put a short category name in `suggestedLabel` for the reviewer to consider.
 - `LLM_PROVIDER=ollama` switches every role back to Ollama (`OLLAMA_HOST`, `OLLAMA_CHAT_MODEL`, `OLLAMA_AGENT_MODEL`, `OLLAMA_EMBEDDING_MODEL`). Ollama has no schema grammar, so it uses `format: "json"` and the same tolerant parser.
 
 ### Health check
@@ -697,7 +698,9 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds the `books` label (display order 14) to databases seeded before it existed.
 19. **`supabase/migrations/20250101001800_suggested_label.sql`**
    * **Purpose:** Adds `competitions.suggested_label` (1 to 60 characters) and redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` for it. A suggestion is kept only on a listing labelled `other`. Adds `api_label_suggestions`, which counts suggested names (case-insensitive) over pending, live and archived listings. Run `npm run db:reset` to apply it to the dev database.
-20. **`supabase/seed.sql`**
+20. **`supabase/migrations/20250101001900_more_labels.sql`**
+   * **Purpose:** Adds the `health-beauty`, `fashion` (Fashion & Jewellery), `pets`, `sports-outdoors` and `hobbies-crafts` labels (display order 15 to 19), and renames `cars` to Cars & Transport and `books` to Books & Entertainment (slugs unchanged). The set was chosen by comparing two UK comping directories.
+21. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
 Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 14, `competition_json`, `api_review_competition` and `api_fill_competition_gaps`. `api_ingest_competition` and `api_get_competition` are current in file 15. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions. File 19 redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` (these are current there; `api_get_competition` calls `competition_json`) and adds `api_label_suggestions`, making eighteen.

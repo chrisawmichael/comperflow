@@ -229,7 +229,7 @@ describe('CompetitionStore', () => {
       ),
     };
     load();
-    expect(store.labelOptions().find((option) => option.value === 'books')).toMatchObject({ label: 'Books', count: 1 });
+    expect(store.labelOptions().find((option) => option.value === 'books')).toMatchObject({ label: 'Books & Entertainment', count: 1 });
   });
   it('offers chips only for prize types and routes in the catalogue', () => {
     api.response = {

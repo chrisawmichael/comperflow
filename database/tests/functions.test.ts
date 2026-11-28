@@ -1189,11 +1189,41 @@ describe('suggested label', () => {
     }
   });
 });
+describe('more prize labels', () => {
+  it('adds five labels and widens cars and books by name only', async () => {
+    const rows = await db.query<{ slug: string; name: string; display_order: number }>(
+      `SELECT slug, name, display_order FROM labels WHERE display_order >= 15 OR slug IN ('cars', 'books') ORDER BY display_order`,
+    );
+    assert.deepEqual(
+      rows.rows.map((r) => `${r.display_order} ${r.slug} ${r.name}`),
+      [
+        '2 cars Cars & Transport',
+        '14 books Books & Entertainment',
+        '15 health-beauty Health & Beauty',
+        '16 fashion Fashion & Jewellery',
+        '17 pets Pets',
+        '18 sports-outdoors Sports & Outdoors',
+        '19 hobbies-crafts Hobbies & Crafts',
+      ],
+    );
+  });
+  it('attaches a new label on ingest', async () => {
+    const result = await call<{ competitionId: string }>('api_ingest_competition', {
+      source: 'test',
+      draft: draft({ labels: ['health-beauty', 'pets'], url: 'https://dbtest.example.com/more-labels' }),
+    });
+    const attached = await db.query<{ slug: string }>(
+      `SELECT l.slug FROM competition_labels cl JOIN labels l ON l.id = cl.label_id WHERE cl.competition_id = $1`,
+      [result.competitionId],
+    );
+    assert.deepEqual(attached.rows.map((r) => r.slug).sort(), ['health-beauty', 'pets']);
+  });
+});
 describe('books label', () => {
   it('is seeded with display order 14 and listed', async () => {
     const row = await db.query<{ name: string; display_order: number }>(`SELECT name, display_order FROM labels WHERE slug = 'books'`);
     assert.equal(row.rows.length, 1);
-    assert.equal(row.rows[0].name, 'Books');
+    assert.equal(row.rows[0].name, 'Books & Entertainment');
     assert.equal(row.rows[0].display_order, 14);
     const labels = await call<Array<{ slug: string }>>('api_list_labels');
     assert.ok(labels.some((label) => label.slug === 'books'));

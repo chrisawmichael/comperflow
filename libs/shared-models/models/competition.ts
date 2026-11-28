@@ -26,6 +26,11 @@ export type CompetitionCategory =
   | 'home-garden'
   | 'family'
   | 'books'
+  | 'health-beauty'
+  | 'fashion'
+  | 'pets'
+  | 'sports-outdoors'
+  | 'hobbies-crafts'
   | 'other';
 
 export interface CategoryOption {
@@ -35,7 +40,7 @@ export interface CategoryOption {
 
 export const COMPETITION_LABELS: readonly CategoryOption[] = [
   { value: 'cash', label: 'Cash' },
-  { value: 'cars', label: 'Cars' },
+  { value: 'cars', label: 'Cars & Transport' },
   { value: 'holidays', label: 'Holidays' },
   { value: 'uk-holidays', label: 'UK Holidays' },
   { value: 'foreign-holidays', label: 'Foreign Holidays' },
@@ -46,7 +51,12 @@ export const COMPETITION_LABELS: readonly CategoryOption[] = [
   { value: 'tickets', label: 'Tickets' },
   { value: 'home-garden', label: 'Home & Garden' },
   { value: 'family', label: 'Family' },
-  { value: 'books', label: 'Books' },
+  { value: 'books', label: 'Books & Entertainment' },
+  { value: 'health-beauty', label: 'Health & Beauty' },
+  { value: 'fashion', label: 'Fashion & Jewellery' },
+  { value: 'pets', label: 'Pets' },
+  { value: 'sports-outdoors', label: 'Sports & Outdoors' },
+  { value: 'hobbies-crafts', label: 'Hobbies & Crafts' },
   { value: 'other', label: 'Other' },
 ] as const;
 

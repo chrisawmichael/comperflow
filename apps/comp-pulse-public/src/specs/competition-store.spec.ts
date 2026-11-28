@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { AuthStore } from '@comp-pulse/auth';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeAuthStore, FakeCompetitionApi } from './fixtures';
+import { FakeAuthStore, FakeCompetitionApi, makeLabel } from './fixtures';
 
 let api: FakeCompetitionApi;
 let auth: FakeAuthStore;
@@ -220,6 +220,16 @@ describe('CompetitionStore', () => {
     first.next({ ...api.response, items: [api.response.items[0]] });
     expect(store.competitions().map((item) => item.id)).toEqual(['car']);
     expect(store.loading()).toBe(false);
+  });
+  it('offers a Books chip for a listing labelled books', () => {
+    api.response = {
+      ...api.response,
+      items: api.response.items.map((item, index) =>
+        index === 0 ? { ...item, labels: [makeLabel('books', 'Books', 14)] } : item,
+      ),
+    };
+    load();
+    expect(store.labelOptions().find((option) => option.value === 'books')).toMatchObject({ label: 'Books', count: 1 });
   });
   it('offers chips only for prize types and routes in the catalogue', () => {
     api.response = {

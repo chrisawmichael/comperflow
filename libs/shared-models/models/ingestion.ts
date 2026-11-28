@@ -41,6 +41,8 @@ export interface ExtractedCompetitionDraft {
   readonly entryFrequency: EntryFrequency | null;
   readonly prizeValue: number | null;
   readonly prizeDescription: string | null;
+  /** Category name the model proposes when no label fits; only meaningful with the `other` label. */
+  readonly suggestedLabel?: string | null;
   readonly entryQuestions: readonly EntryQuestion[];
 }
 

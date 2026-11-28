@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListingTitle, parsePageAnalysis } from '../src/capture';
+import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListingTitle, parsePageAnalysis, parseSuggestedLabel } from '../src/capture';
 import { parseDraftExtras } from '../src/draft-fields';
 import { BOOM_RADIO_PAGE, BOOM_RADIO_QUESTIONS, BOOM_RADIO_REPLY } from './fixtures/boom-radio';
 import { FORUM_ANSWER_GLEAM_URL, FORUM_ANSWER_LINES, forumAnswerPage } from './fixtures/forum-answer-post';
@@ -103,6 +103,33 @@ describe('capture quiz questions', () => {
     assert.match(prompt, /"Entered", "Skipped", "Next" or "Submit", are page controls/);
     assert.match(prompt, /never put them in entryQuestions/);
     assert.match(prompt, /"tiebreaker" only when the page asks for a deciding sentence/);
+  });
+});
+describe('capture Other rule and suggested label', () => {
+  it('tells the model to use other instead of the closest label and to suggest a name', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /When no label fits the main prize, use other\. Never pick a label because it is the closest/);
+    assert.match(prompt, /suggestedLabel: only when labels includes other/);
+    assert.match(prompt, /books/);
+  });
+  it('requires suggestedLabel in the schema and offers books as a label', () => {
+    const properties = JSON.stringify(PAGE_ANALYSIS_SCHEMA);
+    assert.match(properties, /"required":\[[^\]]*"suggestedLabel"/);
+    assert.match(properties, /"enum":\[[^\]]*"books"/);
+  });
+  it('keeps the suggestion on an other listing and trims it', () => {
+    const parsed = parsePageAnalysis(reply({ labels: ['other'], suggestedLabel: '  Beauty  ' }), page);
+    assert.equal(parsed.competitions[0].suggestedLabel, 'Beauty');
+  });
+  it('drops the suggestion when labels lack other', () => {
+    const parsed = parsePageAnalysis(reply({ labels: ['cash'], suggestedLabel: 'Beauty' }), page);
+    assert.equal(parsed.competitions[0].suggestedLabel, null);
+  });
+  it('returns null for blank and non-string values and caps at 60', () => {
+    assert.equal(parseSuggestedLabel('   ', ['other']), null);
+    assert.equal(parseSuggestedLabel(42, ['other']), null);
+    assert.equal(parseSuggestedLabel(null, ['other']), null);
+    assert.equal(parseSuggestedLabel('x'.repeat(80), ['other'])?.length, 60);
   });
 });
 describe('capture of a multi-question page (Boom Radio)', () => {

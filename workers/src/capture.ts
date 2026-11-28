@@ -15,7 +15,7 @@ import {
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
 import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
-import { DRAFT_EXTRA_PROMPT_RULES, DRAFT_EXTRA_PROPERTIES, DRAFT_EXTRA_REQUIRED, parseDraftExtras } from './draft-fields';
+import { DRAFT_EXTRA_PROMPT_RULES, DRAFT_EXTRA_PROPERTIES, DRAFT_EXTRA_REQUIRED, parseDraftExtras, toShortText } from './draft-fields';
 import {
   buildEmbeddingInput,
   inferCategory,
@@ -31,6 +31,8 @@ const MAX_TERMS_READS = 10;
 const LABEL_SLUGS = COMPETITION_LABELS.map((option) => option.value);
 const FREQUENCIES: readonly EntryFrequency[] = ['one-off', 'daily', 'weekly', 'monthly', 'instant'];
 
+/** Longest suggested label name kept (matches the suggested_label column check). */
+const MAX_SUGGESTED_LABEL = 60;
 const nullable = (type: 'string' | 'number'): JsonSchema => ({ type: [type, 'null'] });
 
 const DRAFT_SCHEMA: JsonSchema = {
@@ -45,6 +47,7 @@ const DRAFT_SCHEMA: JsonSchema = {
     entryFrequency: { type: ['string', 'null'], enum: [...FREQUENCIES, null] },
     prizeValue: nullable('number'),
     prizeDescription: nullable('string'),
+    suggestedLabel: nullable('string'),
     ...DRAFT_EXTRA_PROPERTIES,
   },
   required: [
@@ -57,6 +60,7 @@ const DRAFT_SCHEMA: JsonSchema = {
     'entryFrequency',
     'prizeValue',
     'prizeDescription',
+    'suggestedLabel',
     ...DRAFT_EXTRA_REQUIRED,
   ],
   additionalProperties: false,
@@ -110,6 +114,8 @@ Rules:
   Never label incidental items, and use the prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
   A holiday, hotel stay or break always gets holidays, plus uk-holidays when the destination is in the UK (England, Scotland, Wales, Northern Ireland, including the Scottish islands),
   or foreign-holidays when it is abroad. Add neither when the page names no destination, and never both unless the prize offers both.
+  When no label fits the main prize, use other. Never pick a label because it is the closest; a label that does not describe the prize is wrong.
+- suggestedLabel: only when labels includes other, a short category name (one to three words, for example Beauty or Pet supplies) that would have fitted the prize; otherwise null. Do not repeat a name already in the label list.
 - promoter is the brand or organisation running the competition (e.g. "Tesco"), or null when the page does not say. Never use the forum poster's username.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
 - prizeDescription names the prize itself in a short phrase, as the page describes it (for example "A Bates saddle of your choice" or "£1,000 cash"), or null when the page does not say.
@@ -251,10 +257,15 @@ function toDraft(
     entryFrequency: frequency,
     prizeValue: parsePrizeValue(record['prizeValue']),
     prizeDescription: nullableText(record['prizeDescription']),
+    suggestedLabel: parseSuggestedLabel(record['suggestedLabel'], labels),
     ...parseDraftExtras(record),
   };
 }
 
+/** A suggestion only means something on an Other listing; the model judges the name, we only clamp it. */
+export function parseSuggestedLabel(raw: unknown, labels: readonly CompetitionCategory[]): string | null {
+  return labels.includes('other') ? toShortText(raw, MAX_SUGGESTED_LABEL) : null;
+}
 function toLabels(raw: unknown, text: string): CompetitionCategory[] {
   const labels = new Set<CompetitionCategory>();
   if (Array.isArray(raw)) {

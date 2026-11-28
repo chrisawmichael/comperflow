@@ -98,6 +98,8 @@ export interface ReviewOverrides {
   readonly entryFrequency?: Competition['entryFrequency'];
   readonly prizeValue?: number | null;
   readonly prizeDescription?: string | null;
+  /** Null clears the suggested label. */
+  readonly suggestedLabel?: string | null;
   readonly entryQuestions?: readonly EntryQuestion[];
 }
 

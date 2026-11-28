@@ -22,7 +22,7 @@
     "test": "npm run test:public && npm run test:backoffice",
     "test:public": "ng test comp-pulse-public --watch=false",
     "test:backoffice": "ng test comp-pulse-backoffice --watch=false",
-    "test:core": "node --import tsx --test \"libs/ingest-core/specs/*.spec.ts\" \"workers/specs/*.spec.ts\"",
+    "test:core": "node --import tsx --test \"libs/ingest-core/specs/*.spec.ts\" \"workers/specs/*.spec.ts\" \"apps/comp-pulse-extension/specs/*.spec.ts\"",
     "typecheck:workers": "npm run typecheck --workspace comp-pulse-workers",
     "test:db": "node --import tsx --test --test-concurrency=1 \"database/tests/*.test.ts\"",
     "e2e": "npm run e2e:public && npm run e2e:backoffice",

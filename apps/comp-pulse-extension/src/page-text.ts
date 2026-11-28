@@ -59,7 +59,9 @@ function serializePageText(root: HTMLElement, maxChars: number, skipId: string):
       return '';
     }
     const element = node as HTMLElement;
-    const tag = element.tagName;
+    // Upper-case: elements in the SVG namespace keep lower-case tag names ("svg", "style") even in an
+    // HTML page, so without this an inline icon's <style> CSS leaked into the text sent to the model.
+    const tag = element.tagName.toUpperCase();
     if (SKIP.has(tag) || element.id === skipId || element.hidden) {
       return '';
     }

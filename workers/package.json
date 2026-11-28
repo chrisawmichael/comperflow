@@ -9,7 +9,8 @@
     "api:once": "node --env-file-if-exists=../.env --import tsx src/server.ts",
     "ingest": "node --import tsx src/agent.ts",
     "test": "node --import tsx --test \"specs/*.spec.ts\"",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "eval:answers": "node --env-file-if-exists=../.env --import tsx evals/answer-finder.eval.ts"
   },
   "dependencies": {
     "@comp-pulse/ingest-core": "*",

@@ -121,7 +121,8 @@ export async function findMissingAnswers(
     schemaName: 'answer_finder',
     temperature: 0.1,
     maxTokens: options.maxTokens ?? ANSWER_FINDER_MAX_TOKENS,
-    timeoutMs: 240_000,
+    // qwen3.5-122b reasons first: in the eval, trap questions took up to 206 s and one hit a 240 s limit.
+    timeoutMs: 360_000,
   });
   const found = parseAnswerFinderReply(content, page.text, unanswered);
   return entryQuestions.map((entry, index) => {

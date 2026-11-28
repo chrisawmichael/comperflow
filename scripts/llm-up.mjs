@@ -23,6 +23,8 @@ const AGENT = process.env.LM_STUDIO_AGENT_MODEL || 'qwen3.5-122b-a10b';
 const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic-embed-text-v1.5';
 // A captured page is up to 24,000 characters (about 6,000 tokens) plus the schema and the reply.
 const CHAT_CONTEXT = process.env.LM_STUDIO_CHAT_CONTEXT || '32768';
+// The entry-agent model also runs the capture answer lookup, which sends the page and reasons at length.
+const AGENT_CONTEXT = process.env.LM_STUDIO_AGENT_CONTEXT || '32768';
 
 const args = new Set(process.argv.slice(2));
 
@@ -77,6 +79,6 @@ function ensureLoaded(model, extra = []) {
 ensureLoaded(CHAT, ['--context-length', CHAT_CONTEXT]);
 ensureLoaded(EMBEDDING);
 if (args.has('--entry')) {
-  ensureLoaded(AGENT);
+  ensureLoaded(AGENT, ['--context-length', AGENT_CONTEXT]);
 }
 console.log('[llm:up] ready');

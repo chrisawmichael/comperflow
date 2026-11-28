@@ -417,6 +417,7 @@ export function createApiServer(options: ApiServerOptions): Server {
             const job = jobs.start('capture', () =>
               capturePage(page, {
                 llm,
+                answerLlm: options.agentLlm,
                 ingest: (payload) =>
                   options.call<IngestCompetitionResponse>(
                     'api_ingest_competition',

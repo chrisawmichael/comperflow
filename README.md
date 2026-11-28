@@ -178,7 +178,7 @@ Four chat roles plus an embedding model are configured independently, so each lo
 | Role | Env var | Default | Used for |
 | --- | --- | --- | --- |
 | Page capture | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings |
-| Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form |
+| Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form, and the capture answer lookup |
 | Forum threads | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Parsing many listings out of one thread page |
 | Reasoning | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Optional escalation for hard pages |
 | Embeddings | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Tier-3 semantic dedup (embeds the normalised title only) |
@@ -196,10 +196,10 @@ LM_STUDIO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
 The LM Studio app needs to be running, or the background service started by `lms server start`. Then:
 ```sh
 npm run llm:up              # capture + embedding models
-npm run llm:up -- --entry   # also the entry-agent model (large; only needed for Enter competition)
+npm run llm:up -- --entry   # also the entry-agent model (large; for Enter competition and the capture answer lookup)
 npm run llm:down            # unload every model
 ```
-The script reads the same `LM_STUDIO_*` variables as the API and leaves already-loaded models alone. `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the capture model's context length.
+The script reads the same `LM_STUDIO_*` variables as the API and leaves already-loaded models alone. `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the capture model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the entry-agent model's. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for either job.
 
 ### Constraints worth knowing
 
@@ -302,6 +302,8 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 **Terms and conditions.** The extension only sends the page it is on, and the T&Cs are usually on another page. After a listing is created or merged, the capture job reads its terms link (`termsUrl`) on the server, asks the model for the dates and details the terms state, and fills only fields that are still empty through `api_fill_competition_gaps`. This covers the end date, draw date, start date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, entry frequency, prize value and promoter. It reads each distinct terms link once per capture and at most 10 per capture. A failure is logged as a warning and never fails the capture. The job result names the fields set in `filled`, and the panel logs "Read the terms and conditions". A terms link that is a PDF cannot be read automatically; paste its text into the backoffice instead (see [POST /api/review/read-terms](#post-apireviewread-terms)).
 
 A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. Tier 1 is unchanged.
+
+**Answer lookup.** When the capture model returns a quiz question without an answer, a second, narrow call asks the entry-agent model (qwen3.5-122b-a10b) which sentence on the page answers it. Competition questions are usually answered by the page's own article or prize text without being labelled as the answer. The model must quote the sentence, say in its own words what the sentence states, and judge whether that is the fact asked about; an answer is kept only when it judges yes and the answer appears on the page inside the quoted sentence. It never answers from general knowledge, and a question the page does not answer stays empty. The lookup runs for at most 3 listings per capture and takes about two minutes each, because the model reasons first. It is skipped when the entry-agent model is not configured, and a failure (for example the model not loaded) leaves the question unanswered and logs a warning. The capture model is not used for it: on the test page it invented related answers to questions the page does not answer.
 
 When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as quiz questions and answers. Questions are matched by normalised text (case, punctuation and a trailing `Options: …` ignored), never by position: a matching question gets its answer only when that answer is empty, an unmatched question is appended while the listing has fewer than 10, and existing questions are never overwritten, reordered or deleted. Anything else already set, including backoffice edits, is kept. A question deleted in the backoffice returns on the next capture of the page. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.

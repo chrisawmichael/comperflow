@@ -24,6 +24,7 @@ import {
   toIsoDate,
 } from './extract';
 import type { JsonSchema, LlmProvider } from './llm-types';
+import { MAX_ANSWER_LOOKUPS, findMissingAnswers, unansweredQuestions } from './answer-finder';
 
 /** Most distinct terms pages read during one capture. */
 const MAX_TERMS_READS = 10;
@@ -327,6 +328,11 @@ export function extractJsonObject(content: string): Record<string, unknown> {
 
 export interface CaptureDependencies {
   readonly llm: LlmProvider;
+  /**
+   * Model for the second-pass answer lookup (the entry-agent model). When absent, the lookup is
+   * skipped: the capture model is not used for it, because it invents answers the page lacks.
+   */
+  readonly answerLlm?: LlmProvider;
   readonly ingest: (payload: IngestCompetitionPayload) => Promise<IngestCompetitionResponse>;
   readonly attachForum?: (payload: {
     competitionId: string;
@@ -378,8 +384,21 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
   const errors: string[] = [];
   const source = analysis.pageType === 'forum' ? 'extension-forum' : 'extension';
   const readTermsUrls = new Set<string>();
+  let answerLookups = 0;
 
-  for (const draft of analysis.competitions) {
+  for (const extracted of analysis.competitions) {
+    let draft = extracted;
+    // Second pass, only for quiz questions the capture call left without an answer.
+    if (deps.answerLlm && unansweredQuestions(draft.entryQuestions).length > 0 && answerLookups < MAX_ANSWER_LOOKUPS) {
+      answerLookups += 1;
+      try {
+        draft = { ...draft, entryQuestions: await findMissingAnswers(deps.answerLlm, page, draft.title, draft.entryQuestions) };
+      } catch (error) {
+        deps.onWarning?.(
+          `Could not look up answers for "${draft.title}": ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     try {
       let embedding: readonly number[] | null = null;
       try {

@@ -836,17 +836,17 @@ describe('terms reading routes', () => {
         }
         return { filled: ['endDate', 'drawDate', 'minAge'] } as T;
       };
-    async function runCapture(url: string) {
+    async function runCapture(url: string, request: Record<string, unknown> = {}) {
       const started = await fetch(`${url}/api/extension/capture`, {
         method: 'POST',
         headers: json(),
-        body: JSON.stringify({ url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car' }),
+        body: JSON.stringify({ url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car', ...request }),
       });
       const { jobId } = (await started.json()) as { jobId: string };
       for (let attempt = 0; attempt < 100; attempt += 1) {
         const job = (await (await fetch(`${url}/api/extension/jobs/${jobId}`)).json()) as {
           status: string;
-          result?: { captured: { status: string; filled: string[]; termsRead: boolean }[]; errors: string[] };
+          result?: { captured: { status: string; filled: string[]; termsRead: boolean }[]; errors: string[]; warnings: string[] };
         };
         if (job.status !== 'running' && job.status !== 'queued') {
           return job;
@@ -856,6 +856,19 @@ describe('terms reading routes', () => {
       throw new Error('capture job did not finish');
     }
 
+    it('warns when the page text was cut, whether the extension says so or the text is too long', async () => {
+      await withTermsServer(
+        async (url) => {
+          const plain = await runCapture(url);
+          assert.deepEqual(plain.result?.warnings, []);
+          const flagged = await runCapture(url, { textTruncated: true });
+          assert.match(flagged.result?.warnings.join(' ') ?? '', /longer than the 60,000 characters/);
+          const long = await runCapture(url, { text: `Win a car. ${'x'.repeat(60_001)}` });
+          assert.match(long.result?.warnings.join(' ') ?? '', /longer than the 60,000 characters/);
+        },
+        { call: captureCall(false), llm: captureLlm },
+      );
+    });
     it('reads the terms and fills gaps only through api_fill_competition_gaps', async () => {
       await withTermsServer(
         async (url) => {

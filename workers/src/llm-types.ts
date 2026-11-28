@@ -36,6 +36,17 @@ export class LlmError extends Error {
   }
 }
 
+/** The model stopped because it reached the reply's token limit, so its answer is incomplete. */
+export class LlmTruncatedError extends LlmError {
+  constructor(
+    message: string,
+    readonly maxTokens: number,
+  ) {
+    super(message);
+    this.name = 'LlmTruncatedError';
+  }
+}
+
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

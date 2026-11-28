@@ -413,6 +413,8 @@ export function createApiServer(options: ApiServerOptions): Server {
               url: body['url'] as string,
               title: (body['title'] as string).slice(0, 300),
               text: text.slice(0, MAX_CAPTURE_TEXT_CHARS),
+              // The extension cuts the text before sending and says so; another caller may send more than the limit.
+              textTruncated: body['textTruncated'] === true || text.length > MAX_CAPTURE_TEXT_CHARS,
               html:
                 typeof body['html'] === 'string'
                   ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS)

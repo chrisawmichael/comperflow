@@ -23,7 +23,7 @@ import {
   parsePrizeValue,
   toIsoDate,
 } from './extract';
-import type { JsonSchema, LlmProvider } from './llm-types';
+import { LlmTruncatedError, type JsonSchema, type LlmProvider } from './llm-types';
 import { MAX_ANSWER_LOOKUPS, findMissingAnswers, unansweredQuestions } from './answer-finder';
 
 /** Most distinct terms pages read during one capture. */
@@ -151,6 +151,8 @@ export interface ParsedPageAnalysis {
   readonly forum: CaptureForum | null;
   readonly competitions: readonly ExtractedCompetitionDraft[];
   readonly skipped: number;
+  /** Valid listings left out because the page had more than maxCompetitions. */
+  readonly overLimit: number;
 }
 
 /** Validates model output rather than trusting it: bad items are dropped, never coerced. */
@@ -168,10 +170,11 @@ export function parsePageAnalysis(
   const drafts: ExtractedCompetitionDraft[] = [];
   const seen = new Set<string>();
   let skipped = 0;
+  let overLimit = 0;
 
   for (const raw of rawItems) {
     if (drafts.length >= maxCompetitions) {
-      skipped += 1;
+      overLimit += 1;
       continue;
     }
     const draft = toDraft(raw, page, pageType);
@@ -188,7 +191,7 @@ export function parsePageAnalysis(
     drafts.push(draft);
   }
 
-  return { pageType, reason, forum, competitions: drafts, skipped };
+  return { pageType, reason, forum, competitions: drafts, skipped, overLimit };
 }
 
 /** Tags forum posters add to thread titles to say how often a competition can be entered. */
@@ -381,17 +384,27 @@ export interface CaptureDependencies {
  * existing dedup funnel. A single bad listing never aborts the capture.
  */
 export async function capturePage(page: CapturedPage, deps: CaptureDependencies): Promise<CaptureResult> {
-  const content = await deps.llm.complete({
-    system: SYSTEM_PROMPT,
-    user: buildPageAnalysisPrompt(page),
-    schema: PAGE_ANALYSIS_SCHEMA,
-    schemaName: 'page_analysis',
-    temperature: 0.1,
-    maxTokens: 4000,
-    timeoutMs: 240_000,
-  });
+  let content: string;
+  try {
+    content = await deps.llm.complete({
+      system: SYSTEM_PROMPT,
+      user: buildPageAnalysisPrompt(page),
+      schema: PAGE_ANALYSIS_SCHEMA,
+      schemaName: 'page_analysis',
+      temperature: 0.1,
+      maxTokens: CAPTURE_MAX_TOKENS,
+      timeoutMs: 240_000,
+    });
+  } catch (error) {
+    if (error instanceof LlmTruncatedError) {
+      throw new Error(TRUNCATED_REPLY_MESSAGE);
+    }
+    throw error;
+  }
 
-  const analysis = parsePageAnalysis(content, page, deps.maxCompetitions ?? MAX_CAPTURED_LISTINGS);
+  const maxCompetitions = deps.maxCompetitions ?? MAX_CAPTURED_LISTINGS;
+  const analysis = parsePageAnalysis(content, page, maxCompetitions);
+  const warnings = captureWarnings(page, analysis, maxCompetitions);
   const captured: CapturedListing[] = [];
   const errors: string[] = [];
   const source = analysis.pageType === 'forum' ? 'extension-forum' : 'extension';
@@ -501,5 +514,36 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
     captured,
     skipped: analysis.skipped,
     errors,
+    warnings,
   };
+}
+
+/** Reply budget for the capture call. A page whose listings do not fit is reported, not half-saved. */
+export const CAPTURE_MAX_TOKENS = 4000;
+
+/** Shown when the model's reply was cut off: nothing is saved, and the user is told why. */
+export const TRUNCATED_REPLY_MESSAGE =
+  "The model's reply was cut off before it finished, so nothing was saved. This usually means the page lists more " +
+  'competitions than one capture can handle. Capture a page with fewer listings, or the page of a single competition.';
+
+/** Plain-language notices for anything on the page that this capture did not take in. */
+export function captureWarnings(
+  page: CapturedPage,
+  analysis: Pick<ParsedPageAnalysis, 'overLimit'>,
+  maxCompetitions: number,
+): string[] {
+  const warnings: string[] = [];
+  if (page.textTruncated) {
+    warnings.push(
+      `This page is longer than the ${MAX_CAPTURE_TEXT_CHARS.toLocaleString('en-GB')} characters one capture reads, ` +
+        'so anything after that point was not read.',
+    );
+  }
+  if (analysis.overLimit > 0) {
+    warnings.push(
+      `This page lists more competitions than one capture keeps: only the first ${maxCompetitions} were captured, ` +
+        `and ${analysis.overLimit} more were left out.`,
+    );
+  }
+  return warnings;
 }

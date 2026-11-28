@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PAGE_ANALYSIS_SCHEMA, buildPageAnalysisPrompt, capturePage, cleanListingTitle, parsePageAnalysis, parseSuggestedLabel } from '../src/capture';
+import {
+  PAGE_ANALYSIS_SCHEMA,
+  TRUNCATED_REPLY_MESSAGE,
+  buildPageAnalysisPrompt,
+  capturePage,
+  cleanListingTitle,
+  parsePageAnalysis,
+  parseSuggestedLabel,
+} from '../src/capture';
+import { LlmTruncatedError } from '../src/llm-types';
 import { parseDraftExtras } from '../src/draft-fields';
 import { BOOM_RADIO_PAGE, BOOM_RADIO_QUESTIONS, BOOM_RADIO_REPLY } from './fixtures/boom-radio';
 import { FORUM_ANSWER_GLEAM_URL, FORUM_ANSWER_LINES, forumAnswerPage } from './fixtures/forum-answer-post';
@@ -513,5 +522,72 @@ describe('prize labels offered to the model', () => {
     assert.match(prompt, /cars also covers bikes, scooters and other transport/);
     assert.match(prompt, /books also covers films, music and magazine subscriptions/);
     assert.match(prompt, /for example Weddings or Property/);
+  });
+});
+describe('capture tells the user what it could not take in', () => {
+  const listing = (n: number) => ({
+    title: `Win prize ${n}`,
+    promoter: 'Acme',
+    description: 'A prize.',
+    url: `https://acme.example/win-${n}`,
+    endDate: null,
+    labels: ['other'],
+    entryFrequency: null,
+    prizeValue: null,
+    prizeDescription: null,
+    entryQuestions: [],
+  });
+  const page = { url: 'https://forum.example/thread', title: 'Thread', text: 'Many competitions' };
+  function deps(content: string | Error, ingested: string[] = []) {
+    return {
+      llm: {
+        complete: async () => {
+          if (content instanceof Error) {
+            throw content;
+          }
+          return content;
+        },
+        embed: async () => [],
+      },
+      ingest: async (payload: { draft: { title: string } }) => {
+        ingested.push(payload.draft.title);
+        return { decision: 'inserted', competitionId: 'c', tier: null, similarity: null, channelAppended: false, status: 'pending' };
+      },
+      maxCompetitions: 2,
+    } as never;
+  }
+  it('reports a cut-off reply in plain words and saves nothing', async () => {
+    const ingested: string[] = [];
+    await assert.rejects(
+      capturePage(page, deps(new LlmTruncatedError('test-model stopped at its 4000-token reply limit before it finished.', 4000), ingested)),
+      (error: unknown) => {
+        assert.equal((error as Error).message, TRUNCATED_REPLY_MESSAGE);
+        return true;
+      },
+    );
+    assert.deepEqual(ingested, []);
+    assert.match(TRUNCATED_REPLY_MESSAGE, /nothing was saved/);
+    assert.match(TRUNCATED_REPLY_MESSAGE, /more competitions than one capture can handle/);
+  });
+  it('warns, with counts, when the page lists more competitions than one capture keeps', async () => {
+    const reply = JSON.stringify({ pageType: 'forum', reason: 'thread', forum: null, competitions: [1, 2, 3, 4, 5].map(listing) });
+    const ingested: string[] = [];
+    const result = await capturePage(page, deps(reply, ingested));
+    assert.deepEqual(ingested, ['Win prize 1', 'Win prize 2']);
+    assert.equal(result.skipped, 0);
+    assert.deepEqual(result.warnings, [
+      'This page lists more competitions than one capture keeps: only the first 2 were captured, and 3 more were left out.',
+    ]);
+  });
+  it('warns when the page text was cut at the character limit', async () => {
+    const reply = JSON.stringify({ pageType: 'forum', reason: 'thread', forum: null, competitions: [listing(1)] });
+    const result = await capturePage({ ...page, textTruncated: true }, deps(reply));
+    assert.deepEqual(result.warnings, [
+      'This page is longer than the 60,000 characters one capture reads, so anything after that point was not read.',
+    ]);
+  });
+  it('has no warnings when the whole page was taken in', async () => {
+    const reply = JSON.stringify({ pageType: 'forum', reason: 'thread', forum: null, competitions: [listing(1)] });
+    assert.deepEqual((await capturePage(page, deps(reply))).warnings, []);
   });
 });

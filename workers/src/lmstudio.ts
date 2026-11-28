@@ -5,7 +5,7 @@ import {
   EMBEDDING_DIMENSIONS,
   type Embedding,
 } from '@comp-pulse/shared-models';
-import { LlmError, describeError, type CompletionRequest, type LlmProvider } from './llm-types';
+import { LlmError, LlmTruncatedError, describeError, type CompletionRequest, type LlmProvider } from './llm-types';
 
 export interface LmStudioOptions {
   readonly host?: string;
@@ -160,6 +160,15 @@ export class LmStudioClient implements LlmProvider {
       );
     }
 
+    if (choice?.finish_reason === 'length') {
+      // The reply hit max_tokens mid-answer. Its JSON is incomplete, so say why rather than
+      // letting the caller fail on a parse error.
+      const maxTokens = request.maxTokens ?? 2048;
+      throw new LlmTruncatedError(
+        `${this.chatModel} stopped at its ${maxTokens}-token reply limit before it finished.`,
+        maxTokens,
+      );
+    }
     return content;
   }
 

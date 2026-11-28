@@ -16,6 +16,8 @@ export interface CapturedPage {
   /** Outer HTML, already capped by the content script. Used for page structure. */
   readonly html?: string;
   readonly capturedAt?: string;
+  /** True when the page text was longer than MAX_CAPTURE_TEXT_CHARS and the rest was not read. */
+  readonly textTruncated?: boolean;
 }
 
 export interface CaptureForum {
@@ -50,6 +52,11 @@ export interface CaptureResult {
   /** Listings the model proposed but that had no usable title or URL. */
   readonly skipped: number;
   readonly errors: readonly string[];
+  /**
+   * Plain-language notices that part of the page was not captured, and why (page text cut at the
+   * character limit, more competitions than one capture keeps). Empty when nothing was left out.
+   */
+  readonly warnings: readonly string[];
 }
 
 export type EntryStatus = 'ready-to-submit' | 'submitted' | 'blocked' | 'no-form' | 'failed';
@@ -87,6 +94,8 @@ export interface CaptureRequest {
   readonly title: string;
   readonly text: string;
   readonly html?: string;
+  /** Set by the extension when the page text was cut at MAX_CAPTURE_TEXT_CHARS. */
+  readonly textTruncated?: boolean;
 }
 
 export interface EnterRequest {

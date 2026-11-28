@@ -31,6 +31,7 @@ interface CaptureResultView {
   }[];
   readonly skipped?: number;
   readonly errors: readonly string[];
+  readonly warnings?: readonly string[];
 }
 
 interface EntryResultView {
@@ -201,19 +202,23 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     let text = '';
     try {
       // Text with the cues innerText drops: bold, ticked boxes, link addresses.
-      text = document.body ? serializePageText(document.body, MAX_TEXT, ROOT_ID) : '';
+      // One character over the limit, so a page that does not fit can be told apart from one that just does.
+      text = document.body ? serializePageText(document.body, MAX_TEXT + 1, ROOT_ID) : '';
     } catch {
       text = '';
     }
     if (!text.trim()) {
-      text = (document.body ? document.body.innerText : '').slice(0, MAX_TEXT);
+      text = document.body ? document.body.innerText : '';
     }
+    const textTruncated = text.length > MAX_TEXT;
+    text = text.slice(0, MAX_TEXT);
     // The raw HTML is no longer sent: the server never read it, and it is a
     // poor input for the model compared with the annotated text above.
     return {
       url: location.href,
       title: document.title || location.hostname,
       text,
+      textTruncated,
     };
   }
 
@@ -239,6 +244,7 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     const known = saved - created - merged;
     const skipped = result.skipped ?? 0;
     const failed = result.errors.length;
+    const warnings = result.warnings ?? [];
     const parsed = saved + skipped + failed;
 
     if (result.pageType === 'other') {
@@ -261,6 +267,13 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       setStatus(`Saved ${created} new listing${created === 1 ? '' : 's'} for review.`, 'ok');
     }
 
+    // Part of the page was left out: never let the status read as a clean success.
+    if (warnings.length > 0 && status.classList.contains('ok')) {
+      setStatus(`${status.textContent ?? ''} Part of the page was not captured.`, 'busy');
+    }
+    for (const warning of warnings) {
+      addLog(`! ${warning}`);
+    }
     addLog(`Page type: ${label(result.pageType)}`);
     if (result.reason) {
       addLog(result.reason);

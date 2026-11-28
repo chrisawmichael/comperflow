@@ -317,6 +317,8 @@ No new environment variables were added for T&Cs reading. It uses the capture mo
 
 A forum item with no entry link is skipped rather than given a synthetic URL, and the count appears as `skipped` in the result.
 
+**When a page is too big.** Capture never fails silently. If the page text was longer than one capture reads, or the page lists more competitions than one capture keeps, the panel says what was left out and why, and the status line notes that part of the page was not captured. If the model's reply is cut off (a page with many listings, such as an email digest of a hundred competitions), the capture fails with that explanation and nothing is saved. Capture such pages in parts, or the page of each competition.
+
 ### Enter competition
 
 The agent opens the URL in a real Chrome window driven over the DevTools Protocol through glassbox, then loops:
@@ -499,9 +501,12 @@ Capture result:
     }
   ],
   "skipped": 0,
-  "errors": []
+  "errors": [],
+  "warnings": []
 }
 ```
+
+`warnings` lists, in plain words, anything on the page this capture did not take in: page text cut at the 60,000-character limit (the extension sends `textTruncated: true`, and the API also sets it when it has to cut longer text itself), or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit, the job fails with a message saying so and nothing is saved, rather than storing part of the page or failing on broken JSON.
 
 `decision` is `inserted`, `merged` or `duplicate`. Each captured entry also carries a `filled` array (empty on `inserted`). `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then `api_fill_competition_gaps` copies in details the existing listing lacks (named in `filled` on each captured entry). It never overwrites a value that is already set. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
 

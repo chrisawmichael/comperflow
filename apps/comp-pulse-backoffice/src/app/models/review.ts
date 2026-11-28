@@ -40,6 +40,8 @@ export interface ReviewDraft {
   readonly labels: readonly CompetitionCategory[];
   readonly prizeValue: string;
   readonly prizeDescription: string;
+  /** The model's suggested new label name; shown only while the draft carries the other label. */
+  readonly suggestedLabel: string;
   readonly entryQuestions: readonly DraftQuestion[];
 }
 
@@ -78,6 +80,7 @@ export function draftFromCompetition(competition: Competition): ReviewDraft {
     labels: competition.labels.map((label) => label.slug).filter(isCompetitionCategory),
     prizeValue: competition.prizeValue === null ? '' : String(competition.prizeValue),
     prizeDescription: competition.prizeDescription ?? '',
+    suggestedLabel: competition.suggestedLabel ?? '',
     entryQuestions: draftQuestions(competition.entryQuestions),
   };
 }
@@ -103,6 +106,7 @@ export function overridesFromDraft(draft: ReviewDraft): ReviewOverrides {
     labels: draft.labels,
     prizeValue: parsePrize(draft.prizeValue),
     prizeDescription: draft.prizeDescription.trim() || null,
+    suggestedLabel: draft.labels.includes('other') ? draft.suggestedLabel.trim() || null : null,
     entryQuestions: questionsFromDraft(draft.entryQuestions),
   };
 }

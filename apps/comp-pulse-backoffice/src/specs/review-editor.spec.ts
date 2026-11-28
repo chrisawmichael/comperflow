@@ -5,7 +5,7 @@ import { ReviewEditor } from '../app/components/review-editor';
 import { ReviewQueue } from '../app/components/review-queue';
 import { BackofficeApiService } from '../app/services/backoffice-api.service';
 import { ReviewStore } from '../app/store/review-store';
-import { FakeBackofficeApi, NO_FINDINGS, makeCompetition } from './fixtures';
+import { FakeBackofficeApi, NO_FINDINGS, makeCompetition, makeLabel } from './fixtures';
 
 let api: FakeBackofficeApi;
 let store: ReviewStore;
@@ -285,5 +285,51 @@ describe('ReviewQueue', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('2 known URLs');
     expect(text).not.toContain('entry routes');
+  });
+});
+describe('ReviewEditor suggested label', () => {
+  function click(root: HTMLElement, id: string): void {
+    (byId(root, id) as HTMLButtonElement).click();
+  }
+  async function openOther(suggestedLabel: string | null, slug = 'other'): Promise<{ fixture: ComponentFixture<ReviewEditor>; root: HTMLElement }> {
+    api.queueResponse = {
+      items: [makeCompetition({ labels: [makeLabel(slug, slug, 13)], suggestedLabel })],
+      total: 1,
+    };
+    return openEditor();
+  }
+  it('renders a Books checkbox', async () => {
+    const { root } = await openEditor();
+    expect(byId(root, 'draft-label-books')).not.toBeNull();
+  });
+  it('shows the suggestion on an Other listing', async () => {
+    const { root } = await openOther('Beauty');
+    expect(byId(root, 'draft-suggested-label')?.textContent).toContain('Suggested label: Beauty');
+  });
+  it('hides the suggestion when the listing is not Other, and when there is none', async () => {
+    const notOther = await openOther('Beauty', 'cars');
+    expect(byId(notOther.root, 'draft-suggested-label')).toBeNull();
+  });
+  it('hides the row when no suggestion is held', async () => {
+    const { root } = await openOther(null);
+    expect(byId(root, 'draft-suggested-label')).toBeNull();
+  });
+  it('sends a null suggestion after Dismiss and Save', async () => {
+    const { fixture, root } = await openOther('Beauty');
+    click(root, 'draft-suggested-label-dismiss');
+    fixture.detectChanges();
+    expect(byId(root, 'draft-suggested-label')).toBeNull();
+    store.saveEdits();
+    expect(api.reviewCalls[0]).toMatchObject({ action: 'save', overrides: { suggestedLabel: null } });
+  });
+  it('sends a null suggestion after Other is unchecked', async () => {
+    const { fixture, root } = await openOther('Beauty');
+    const box = byId(root, 'draft-label-other') as HTMLInputElement;
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(byId(root, 'draft-suggested-label')).toBeNull();
+    store.saveEdits();
+    expect(api.reviewCalls[0]).toMatchObject({ overrides: { suggestedLabel: null } });
   });
 });

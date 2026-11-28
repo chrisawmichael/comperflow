@@ -22,6 +22,7 @@ import { filterQueue } from '../signals/queue-view';
 import { withBulkReview, withBulkSelection } from './features/bulk-selection';
 import { withCompetitionDelete } from './features/with-competition-delete';
 import { withCompetitionDraftEditing } from './features/with-competition-draft-editing';
+import { LabelSuggestionsStore } from './label-suggestions-store';
 import { StatsStore } from './stats-store';
 
 /** State for the Review screen: the queue, the selected listing's draft, and bulk actions. */
@@ -66,6 +67,7 @@ export const ReviewStore = signalStore(
   withMethods((store) => {
     const api = inject(BackofficeApiService);
     const statsStore = inject(StatsStore);
+    const labelSuggestionsStore = inject(LabelSuggestionsStore);
     /** After a review action, the listing to open next once the queue reloads. */
     let advanceTo: string | null = null;
 
@@ -75,10 +77,13 @@ export const ReviewStore = signalStore(
           forkJoin({
             queue: api.reviewQueue({ status: store.queueFilter(), limit: 100 }),
             stats: api.stats(),
+            // The panel is advisory: a failed request must not fail the queue load.
+            suggestions: api.labelSuggestions().pipe(catchError(() => of({ items: [] }))),
           }).pipe(
-            tap(({ queue, stats }) => {
+            tap(({ queue, stats, suggestions }) => {
               patchState(store, setAllEntities(queue.items), { loading: false });
               statsStore.set(stats);
+              labelSuggestionsStore.set(suggestions.items);
               store.retainChecked(queue.items);
               const current = store.selectedId();
               const target = advanceTo;

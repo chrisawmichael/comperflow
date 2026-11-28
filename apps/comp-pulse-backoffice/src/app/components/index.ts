@@ -1,3 +1,4 @@
+export { LabelSuggestions } from './label-suggestions';
 export { ReviewEditor } from './review-editor';
 export { ReviewQueue } from './review-queue';
 export { EntryQuestionsEditor } from './entry-questions-editor';

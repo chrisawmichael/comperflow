@@ -99,6 +99,12 @@
               </label>
             }
           </div>
+          @if (draft.labels.includes('other') && draft.suggestedLabel) {
+            <div class="suggested-label">
+              <p data-testid="draft-suggested-label">Suggested label: {{ draft.suggestedLabel }}</p>
+              <button type="button" data-testid="draft-suggested-label-dismiss" (click)="dismissSuggestedLabel()">Dismiss</button>
+            </div>
+          }
         </fieldset>
 
         <div class="field field--wide">

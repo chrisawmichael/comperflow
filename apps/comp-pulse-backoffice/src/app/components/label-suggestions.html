@@ -1,0 +1,11 @@
+@if (store.items().length > 0) {
+  <section class="suggestions" aria-label="Suggested labels" data-testid="label-suggestions">
+    <h2>Suggested labels</h2>
+    <ul>
+      @for (item of store.items(); track item.name) {
+        <li data-testid="label-suggestion">{{ item.name }} ({{ item.count }})</li>
+      }
+    </ul>
+    <p class="suggestions__note">Ask for a real label to add one.</p>
+  </section>
+}

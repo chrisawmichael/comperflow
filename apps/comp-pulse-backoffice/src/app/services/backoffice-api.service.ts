@@ -5,6 +5,7 @@ import type {
   DashboardStats,
   DeleteCompetitionRequest,
   DeleteCompetitionResponse,
+  LabelSuggestionsResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -38,6 +39,9 @@ export class BackofficeApiService {
     return this.http.get<DashboardStats>('/api/stats');
   }
 
+  labelSuggestions(): Observable<LabelSuggestionsResponse> {
+    return this.http.get<LabelSuggestionsResponse>('/api/label-suggestions');
+  }
   competitionDetail(competitionId: string): Observable<CompetitionDetailResponse> {
     return this.http.get<CompetitionDetailResponse>(`/api/competitions/${competitionId}`);
   }

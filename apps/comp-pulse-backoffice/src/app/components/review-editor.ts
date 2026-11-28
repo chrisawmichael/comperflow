@@ -65,6 +65,9 @@ export class ReviewEditor {
     this.store.updateDraft(field, target.value);
   }
 
+  protected dismissSuggestedLabel(): void {
+    this.store.updateDraft('suggestedLabel', '');
+  }
   protected hasLabel(slug: CompetitionCategory): boolean {
     return this.store.draft()?.labels.includes(slug) ?? false;
   }

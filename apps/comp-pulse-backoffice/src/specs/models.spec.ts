@@ -42,6 +42,7 @@ const draft: ReviewDraft = {
   labels: ['cars'],
   prizeValue: '32,000',
   prizeDescription: ' An electric car ',
+  suggestedLabel: '',
   entryQuestions: [
     { kind: 'question', question: ' What colour? ', answer: ' Blue ' },
     { kind: 'tiebreaker', question: '  ', answer: '' },
@@ -72,8 +73,13 @@ describe('draftFromCompetition', () => {
       labels: ['vouchers'],
       prizeValue: '1000',
       prizeDescription: '£1,000 John Lewis gift card',
+      suggestedLabel: '',
       entryQuestions: [],
     });
+  });
+  it('maps a suggested label, and none to an empty string', () => {
+    expect(draftFromCompetition(makeCompetition({ suggestedLabel: 'Beauty' })).suggestedLabel).toBe('Beauty');
+    expect(draftFromCompetition(makeCompetition({ suggestedLabel: null })).suggestedLabel).toBe('');
   });
 
   it('maps questions onto strings', () => {
@@ -95,6 +101,12 @@ describe('draftFromCompetition', () => {
 });
 
 describe('overridesFromDraft', () => {
+  it('sends the trimmed suggested label only while the draft carries other', () => {
+    const withOther = { ...draft, labels: ['other' as const], suggestedLabel: ' Beauty ' };
+    expect(overridesFromDraft(withOther).suggestedLabel).toBe('Beauty');
+    expect(overridesFromDraft({ ...withOther, suggestedLabel: '  ' }).suggestedLabel).toBeNull();
+    expect(overridesFromDraft({ ...withOther, labels: ['cars'] }).suggestedLabel).toBeNull();
+  });
   it('trims text and converts empty values to null', () => {
     expect(overridesFromDraft(draft)).toEqual({
       title: 'Win a car',
@@ -116,6 +128,7 @@ describe('overridesFromDraft', () => {
       labels: ['cars'],
       prizeValue: 32000,
       prizeDescription: 'An electric car',
+      suggestedLabel: null,
       entryQuestions: [
         { kind: 'question', question: 'What colour?', answer: 'Blue' },
         { kind: 'tiebreaker', question: 'In 10 words', answer: null },

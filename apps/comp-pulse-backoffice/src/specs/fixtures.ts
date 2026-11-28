@@ -7,6 +7,7 @@ import type {
   DashboardStats,
   DeleteCompetitionRequest,
   DeleteCompetitionResponse,
+  LabelSuggestionsResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -77,6 +78,8 @@ export class FakeBackofficeApi {
   termsResponse: TermsReadResponse = { source: 'url', findings: NO_FINDINGS };
   readonly termsCalls: TermsReadRequest[] = [];
   failDelete = false;
+  failSuggestions = false;
+  suggestionsResponse: LabelSuggestionsResponse = { items: [] };
   readonly reviewCalls: ReviewCompetitionRequest[] = [];
   readonly deleteCalls: string[] = [];
   readonly requestedStatuses: string[] = [];
@@ -145,6 +148,7 @@ export class FakeBackofficeApi {
       entryFrequency: overrides.entryFrequency === undefined ? base.entryFrequency : overrides.entryFrequency,
       prizeValue: overrides.prizeValue === undefined ? base.prizeValue : overrides.prizeValue,
       prizeDescription: overrides.prizeDescription === undefined ? base.prizeDescription : overrides.prizeDescription,
+      suggestedLabel: overrides.suggestedLabel === undefined ? base.suggestedLabel : overrides.suggestedLabel,
       entryQuestions: overrides.entryQuestions ?? base.entryQuestions,
       status,
     };
@@ -191,6 +195,9 @@ export class FakeBackofficeApi {
       return throwError(() => ({ error: { error: { code: 'terms_unsupported', message: this.termsError } } }));
     }
     return of(this.termsResponse);
+  }
+  labelSuggestions() {
+    return this.failSuggestions ? throwError(() => new Error('suggestions failed')) : of(this.suggestionsResponse);
   }
   stats() {
     return of(this.statsResponse);

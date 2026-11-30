@@ -83,7 +83,8 @@ comp-pulse/
 │   │   ├── 20250101001600_optional_end_date.sql # closing date no longer required to publish
 │   │   ├── 20250101001700_books_label.sql # books label
 │   │   ├── 20250101001800_suggested_label.sql # suggested_label column and api_label_suggestions
-│   │   └── 20250101001900_more_labels.sql    # five more labels; cars and books widened
+│   │   ├── 20250101001900_more_labels.sql    # five more labels; cars and books widened
+│   │   └── 20250101002000_mailto_entry_urls.sql # canonicalize_url accepts mailto: entry links
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -168,7 +169,9 @@ Day to day, three things need to be running. Only the last is started by `npm ru
 | LM Studio server and models | `npm run llm:up` (add `-- --entry` for the entry-agent model) | `lms ps` |
 | API, public app, backoffice | `npm run dev` | Output lines are prefixed `[api]`, `[web]`, `[admin]` |
 
-`npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. Stop everything with Ctrl+C. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
+`npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. Stop everything with Ctrl+C.
+
+`npm run restart` resets and restarts the whole stack in one go, for example after new migrations. It stops anything on :3000, :4200 and :4300, starts Supabase if needed, runs `db:reset` (this deletes all dev data) and `db:apply`, loads the models (`llm:up`, a warning only if that fails), rebuilds the extension, then runs `npm run dev`. Press the extension's reload button in `chrome://extensions` afterwards. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
 
 ## Local AI Configuration
 
@@ -293,6 +296,14 @@ The classifier returns one of three page types:
 | `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
+
+**Description length.** The model writes one factual sentence of at most 240 characters. Crossword answers (below) are added by code, so a description can be up to 1,200 characters. If an answer list does not fit, it is cut after a whole answer and the panel warns that the last answers were left out.
+
+**Competitions entered by email.** A competition entered by sending an email has no web entry page, so its entry URL is a `mailto:` link: the address plus the subject line the page requires, for example `mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049`. The subject makes each week's competition a separate listing. The model is asked to build the link; capture accepts `mailto:` on forum and competition pages and still skips a forum item whose link is neither `http(s)` nor a valid `mailto:` address. What to put in the email (answers, name, address) stays in the description, never in the link. Dedup canonicalization (TypeScript and `canonicalize_url`) lower-cases the address, keeps the subject (decoded, whitespace collapsed, re-encoded) and drops every other `mailto:` field such as `body` or `cc`. A `mailto:` link is never fetched as terms (terms links stay `http(s)`), **Enter competition** returns `blocked` with the address and subject instead of opening Chrome, and the public app and backoffice open it in the mail app.
+
+**Crossword answers.** Numbered `ACROSS` and `DOWN` solution lists in the page text are detected by code (`workers/src/crossword.ts`), not by the model, and appended to the listing description after a blank line, one answer per line under an `Across` and a `Down` heading (`Across\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE`). The public app keeps those line breaks when it shows the description, and the backoffice edits them in the Description box They are never `entryQuestions`. On a page with one listing and one crossword the answers go to that listing. On a forum thread with several listings, a crossword belongs to the listing whose `mailto:` address appears in the text after the crossword and before the next one (a post gives its entry instructions after its solutions); when several listings share the address, the one whose subject also appears wins. A crossword no listing claims is left out rather than attached to the wrong competition.
+
+**Copied examples.** Small models sometimes copy the example questions in the prompt ("Which planet is closest to the Sun?", "Is Paris the capital of France?", "Which colour is the car?") into `entryQuestions`. An item with one of those questions is dropped unless the page text contains the same question.
 
 Every listing goes through the normal dedup funnel, so the panel reports one of:
 
@@ -623,7 +634,7 @@ Every finding is nullable (`entryRequirements` is `[]` when none), and findings 
 | 502 | `terms_fetch_failed` | The page could not be fetched (timeout, size, redirects, network) |
 | 503 | `llm_unavailable` | No model is configured |
 
-Fetch limits (SSRF protection): http and https only, ports 80 and 443 only, no `user:pass@`. The host is resolved and every address must be public: loopback, private, link-local (including the 169.254.169.254 metadata address), carrier-grade NAT, multicast and reserved ranges are refused, as are IPv6 equivalents and IPv4-mapped IPv6. Every redirect hop (at most 5) is checked again, and the connection is pinned to the checked address so DNS cannot change between check and connect. The body is capped at 2 MB and the whole fetch at 15 seconds. No PDF parsing is done and no dependency was added.
+Fetch limits (SSRF protection; a `mailto:` link is not a web page and is refused): http and https only, ports 80 and 443 only, no `user:pass@`. The host is resolved and every address must be public: loopback, private, link-local (including the 169.254.169.254 metadata address), carrier-grade NAT, multicast and reserved ranges are refused, as are IPv6 equivalents and IPv4-mapped IPv6. Every redirect hop (at most 5) is checked again, and the connection is pinned to the checked address so DNS cannot change between check and connect. The body is capped at 2 MB and the whole fetch at 15 seconds. No PDF parsing is done and no dependency was added.
 
 ### GET /api/me and GET /api/config
 
@@ -795,6 +806,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm start` / `start:public` | Serve the public app on :4200 |
 | `npm run start:backoffice` | Serve the backoffice on :4300 |
 | `npm run dev` | Start the API, public app and backoffice together, after warning about a missing Supabase or LM Studio |
+| `npm run restart` | Stop the API and apps, reset the dev database (deletes dev data), re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comp-pulse-extension/dist` |
 | `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` because libs have no test target and lib spec globs were not picked up |

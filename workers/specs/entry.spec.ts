@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildEntryPrompt } from '../src/entry';
+import { buildEntryPrompt, enterCompetition } from '../src/entry';
+import type { LlmProvider } from '../src/llm-types';
 
 const snapshot = { title: 'Win cash', url: 'https://boom.example/win', text: 'Quiz', fields: [] };
 const target = { url: 'https://boom.example/win' };
@@ -50,5 +51,27 @@ describe('buildEntryPrompt', () => {
       const prompt = buildEntryPrompt({ ...target, questions }, snapshot, {}, false, []);
       assert.doesNotMatch(prompt, /Quiz question|Tie-breaker|Quiz questions and known answers/);
     }
+  });
+});
+
+describe('enterCompetition with an email entry link', () => {
+  it('reports how to enter by email and does not launch a browser', async () => {
+    let browserLaunched = false;
+    const llm = {
+      complete: async () => {
+        browserLaunched = true;
+        return '{}';
+      },
+    } as unknown as LlmProvider;
+    const result = await enterCompetition(
+      { url: 'mailto:Crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049', title: 'Xword', questions: [] },
+      llm,
+      { browserPath: '/nonexistent/chrome' },
+    );
+    assert.equal(result.status, 'blocked');
+    assert.match(result.message, /entered by email/);
+    assert.match(result.message, /crossword@radiotimes\.com with the subject "CROSSWORD WEEK 49"/);
+    assert.equal(result.finalUrl, null);
+    assert.equal(browserLaunched, false);
   });
 });

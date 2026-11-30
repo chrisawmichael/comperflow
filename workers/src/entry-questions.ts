@@ -35,9 +35,18 @@ export const ENTRY_QUESTIONS_SCHEMA: JsonSchema = {
   },
 };
 
+/**
+ * Questions the prompt rules use as examples. A small model sometimes copies one into its reply
+ * when the page has no quiz; dropCopiedExampleQuestions removes those.
+ */
+const EXAMPLE_PLANET = 'Which planet is closest to the Sun?';
+const EXAMPLE_PARIS = 'Is Paris the capital of France?';
+const EXAMPLE_COLOUR = 'Which colour is the car?';
+export const PROMPT_EXAMPLE_QUESTIONS: readonly string[] = [EXAMPLE_PLANET, EXAMPLE_PARIS, EXAMPLE_COLOUR];
+
 /** Prompt rules for the list. Appended to the capture prompt with the other extra-field rules. */
 export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz or skill question an entrant must answer to enter, in the order the page shows them (at most ${MAX_ENTRY_QUESTIONS}). Use [] when the page asks none.
-  A quiz question has a factually correct answer that the entrant must know or work out ("Which planet is closest to the Sun?", "Is Paris the capital of France?"). Only those, and tie-breakers, go in entryQuestions.
+  A quiz question has a factually correct answer that the entrant must know or work out ("${EXAMPLE_PLANET}", "${EXAMPLE_PARIS}"). Only those, and tie-breakers, go in entryQuestions.
   A question about the entrant themselves has no correct answer: every honest entrant may answer it either way. That is a form field, never a quiz question, even when it is worded as a question
   and shown as a tick-box or as Yes / No radio buttons, and even when the page also has a real quiz question next to it. Never put these in entryQuestions:
   - eligibility or status: "Are you over 18 and a UK resident?", "I confirm I am 18 or over", "Do you live in the UK?". Put what they state in minAge and eligibility instead.
@@ -48,7 +57,7 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
   A page often has only form fields and no quiz. Then entryQuestions is [].
   Each item has question, answer and kind.
   - question is the question copied as written, with the wording and punctuation left as they are. When the page lists answer options, put them in the same string after the question,
-    for example "Which colour is the car? Options: Red / Blue / Green". Leave markers such as emojis out of the options. Use null when only the answer is known.
+    for example "${EXAMPLE_COLOUR} Options: Red / Blue / Green". Leave markers such as emojis out of the options. Use null when only the answer is known.
   - answer is the correct answer, copied as the option text without any marker. Pages mark the correct answer in many ways, so infer it from the cues the page gives:
     emojis or ticks beside one option, one option in bold, a note such as "correct answer" or "this one", the poster saying which they picked, or other emphasis.
     Also fill it when the page states it ("Answer: X").
@@ -63,6 +72,22 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
   - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". A quiz question, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.
   - Buttons and status words on the page, such as "Entered", "Skipped", "Next" or "Submit", are page controls. They are not questions and not answers: never put them in entryQuestions.`;
+
+/**
+ * Removes items whose question is one of the prompt's own examples and does not appear in the
+ * page text. A page that really asks the same question keeps it. Answer-only items stay.
+ */
+export function dropCopiedExampleQuestions(questions: readonly EntryQuestion[], pageText: string): EntryQuestion[] {
+  const examples = new Set(PROMPT_EXAMPLE_QUESTIONS.map(questionKey));
+  const haystack = ` ${pageText.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  return questions.filter((item) => {
+    if (item.question === null) {
+      return true;
+    }
+    const key = questionKey(item.question);
+    return !examples.has(key) || haystack.includes(` ${key} `);
+  });
+}
 
 /** Validates a model or request value into a clean list: trimmed, de-duplicated, capped. */
 export function parseEntryQuestions(value: unknown): EntryQuestion[] {

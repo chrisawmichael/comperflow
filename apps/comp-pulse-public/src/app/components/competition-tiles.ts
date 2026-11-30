@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import type { Competition } from '@comp-pulse/shared-models';
+import { entryLinkTarget, type Competition } from '@comp-pulse/shared-models';
 import { EntryQuestion } from './entry-question';
 import { SiblingRoutes } from './sibling-routes';
 import { TrackingToggle } from './tracking-toggle';
@@ -16,6 +16,7 @@ export class CompetitionTiles {
   readonly competitions = input.required<readonly Competition[]>();
   readonly trackingRequested = output<string>();
 
+  protected readonly linkTarget = entryLinkTarget;
   protected readonly cards = computed(() =>
     this.competitions().map((competition) => {
       const remaining = daysRemaining(competition.endDate);

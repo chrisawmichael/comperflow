@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   canonicalizeUrl,
   hashCanonicalUrl,
+  isMailtoUrl,
   isTrackingParam,
   normalizeTitle,
   tryCanonicalizeUrl,
@@ -24,9 +25,10 @@ describe('canonicalizeUrl', () => {
     }
   });
 
-  it('rejects empty and non-http URLs', () => {
+  it('rejects empty URLs and schemes other than http, https and mailto', () => {
     assert.throws(() => canonicalizeUrl('   '), /empty URL/);
-    assert.throws(() => canonicalizeUrl('mailto:hello@example.com'), /Invalid URL|Unsupported/);
+    assert.throws(() => canonicalizeUrl('ftp://example.com/x'), /Invalid URL|Unsupported/);
+    assert.throws(() => canonicalizeUrl('javascript:alert(1)'), /Invalid URL|Unsupported/);
     assert.equal(tryCanonicalizeUrl('not a url with spaces'), null);
   });
 
@@ -34,6 +36,34 @@ describe('canonicalizeUrl', () => {
     assert.equal(isTrackingParam('UTM_Source'), true);
     assert.equal(isTrackingParam('gclid'), true);
     assert.equal(isTrackingParam('page'), false);
+  });
+});
+
+describe('mailto entry links', () => {
+  it('rejects a mailto link without one plain address', () => {
+    assert.equal(tryCanonicalizeUrl('mailto:'), null);
+    assert.equal(tryCanonicalizeUrl('mailto:not-an-address'), null);
+    assert.equal(tryCanonicalizeUrl('mailto:a@b.com,c@d.com'), null);
+    assert.equal(tryCanonicalizeUrl('mailto:a@b.com?subject=%E0%A4%A'), null);
+  });
+
+  it('hashes the same address and subject together, whatever its spelling', () => {
+    assert.equal(
+      hashCanonicalUrl('mailto:Crossword@radiotimes.com?subject=CROSSWORD WEEK 49'),
+      hashCanonicalUrl('mailto:crossword@RADIOTIMES.com?subject=CROSSWORD%20WEEK%2049&body=x'),
+    );
+  });
+
+  it('keeps one address entered in different weeks as different listings', () => {
+    assert.notEqual(
+      hashCanonicalUrl('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049'),
+      hashCanonicalUrl('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2050'),
+    );
+  });
+
+  it('recognises a mailto link', () => {
+    assert.equal(isMailtoUrl(' MAILTO:a@b.co'), true);
+    assert.equal(isMailtoUrl('https://example.com'), false);
   });
 });
 

@@ -65,6 +65,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
+  white-space: pre-line;
   color: var(--color-text-secondary);
   font-size: 0.8rem;
   line-height: 1.45;

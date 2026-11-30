@@ -14,7 +14,9 @@ import {
   type IngestCompetitionPayload,
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
-import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { isMailtoUrl, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { MAX_MODEL_DESCRIPTION_CHARS, appendAnswers, crosswordOwner, findCrosswords, formatAnswers } from './crossword';
+import { dropCopiedExampleQuestions } from './entry-questions';
 import { DRAFT_EXTRA_PROMPT_RULES, DRAFT_EXTRA_PROPERTIES, DRAFT_EXTRA_REQUIRED, parseDraftExtras, toShortText } from './draft-fields';
 import {
   buildEmbeddingInput,
@@ -110,6 +112,9 @@ Rules:
 - For "forum", return one item per distinct competition mentioned, using that competition's own
   entry URL when the thread gives one. Never reuse the thread URL for more than one item.
 - For "other", competitions must be an empty array.
+- url is where to enter. When the competition is entered by sending an email, url is a mailto: link: the address, then the subject line the page requires,
+  with spaces written as %20, for example "mailto:win@example.com?subject=PRIZE%20DRAW%2012". When the page requires no subject, url is "mailto:" and the address alone.
+  Never put the entrant's answers, name, address or any other message text in the link.
 - labels: choose from ${LABEL_SLUGS.join(', ')}. Label what the prize itself is, as the page states it: one label for each kind of thing the winner receives.
   Never label what the winner might also do, need or spend the prize on, and never guess at what the page does not say. Most prizes need one or two labels.
   Use the prize itself rather than the shop or brand it comes from (a Boots voucher is vouchers, not food-drink).
@@ -126,7 +131,7 @@ Rules:
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
 - prizeDescription names the prize itself in a short phrase, as the page describes it (for example "A Bates saddle of your choice" or "£1,000 cash"), or null when the page does not say.
 - prizeValue is the prize's value in GBP as a number, only when the page states it (for example "worth £1,500", "RRP £299" or "£500 cash"). Otherwise null. Never estimate a value from the prize, and never put prize text or anything other than a stated amount here.
-- description is one factual sentence of at most 240 characters. No marketing language.
+- description is one factual sentence of at most ${MAX_MODEL_DESCRIPTION_CHARS} characters. No marketing language.
 ${DRAFT_EXTRA_PROMPT_RULES}
 - forum is the forum name and slug (lower-case, hyphenated) for "forum" pages, otherwise null.
 - Never invent a prize, date or URL. Copy what the page says.
@@ -161,6 +166,8 @@ export interface ParsedPageAnalysis {
   readonly overLimit: number;
   /** Listings left out because an earlier listing on the page has the same entry link. */
   readonly sharedLink: number;
+  /** Crossword answer lists cut short to fit the description limit. */
+  readonly answersTruncated: number;
 }
 
 /** Validates model output rather than trusting it: bad items are dropped, never coerced. */
@@ -205,7 +212,41 @@ export function parsePageAnalysis(
     drafts.push(draft);
   }
 
-  return { pageType, reason, forum, competitions: drafts, skipped, overLimit, sharedLink };
+  const withAnswers = attachCrosswordAnswers(drafts, page);
+  return {
+    pageType,
+    reason,
+    forum,
+    competitions: withAnswers.drafts,
+    skipped,
+    overLimit,
+    sharedLink,
+    answersTruncated: withAnswers.truncated,
+  };
+}
+
+/**
+ * Appends the page's numbered ACROSS / DOWN crossword solutions to the description of the listing
+ * they belong to (see crosswordOwner). The model never writes them: it would drop or invent some.
+ */
+function attachCrosswordAnswers(
+  drafts: readonly ExtractedCompetitionDraft[],
+  page: CapturedPage,
+): { drafts: ExtractedCompetitionDraft[]; truncated: number } {
+  const text = page.text.slice(0, MAX_CAPTURE_TEXT_CHARS);
+  const blocks = findCrosswords(text);
+  const out = [...drafts];
+  let truncated = 0;
+  blocks.forEach((block, index) => {
+    const owner = crosswordOwner(text, blocks, index, out.map((draft) => draft.url));
+    if (owner === null) {
+      return;
+    }
+    const appended = appendAnswers(out[owner].description, formatAnswers(block));
+    out[owner] = { ...out[owner], description: appended.description };
+    truncated += appended.truncated ? 1 : 0;
+  });
+  return { drafts: out, truncated };
 }
 
 /** Tags forum posters add to thread titles to say how often a competition can be entered. */
@@ -253,14 +294,15 @@ function toDraft(
   }
 
   const rawUrl = typeof record['url'] === 'string' ? record['url'].trim() : '';
-  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : pageType === 'competition' ? page.url : '';
+  const url = isEntryUrl(rawUrl) ? rawUrl : pageType === 'competition' ? page.url : '';
   if (!url) {
     // A forum item with no entry link cannot be identified without inventing a URL.
     return null;
   }
 
-  const description = typeof record['description'] === 'string' ? record['description'].trim().slice(0, 240) : '';
+  const description = typeof record['description'] === 'string' ? record['description'].trim().slice(0, MAX_MODEL_DESCRIPTION_CHARS) : '';
   const labels = toLabels(record['labels'], `${title} ${description}`);
+  const extras = parseDraftExtras(record);
   const frequency = normalizeFrequency(
     typeof record['entryFrequency'] === 'string' ? record['entryFrequency'] : '',
   );
@@ -276,8 +318,14 @@ function toDraft(
     prizeValue: parsePrizeValue(record['prizeValue']),
     prizeDescription: nullableText(record['prizeDescription']),
     suggestedLabel: parseSuggestedLabel(record['suggestedLabel'], labels),
-    ...parseDraftExtras(record),
+    ...extras,
+    entryQuestions: dropCopiedExampleQuestions(extras.entryQuestions, page.text),
   };
+}
+
+/** An entry link: a web address, or a mailto: link for a competition entered by email. */
+function isEntryUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value) || (isMailtoUrl(value) && tryCanonicalizeUrl(value) !== null);
 }
 
 /** A suggestion only means something on an Other listing; the model judges the name, we only clamp it. */
@@ -543,7 +591,7 @@ export const TRUNCATED_REPLY_MESSAGE =
 /** Plain-language notices for anything on the page that this capture did not take in. */
 export function captureWarnings(
   page: CapturedPage,
-  analysis: Pick<ParsedPageAnalysis, 'overLimit' | 'sharedLink'>,
+  analysis: Pick<ParsedPageAnalysis, 'overLimit' | 'sharedLink'> & { readonly answersTruncated?: number },
   maxCompetitions: number,
 ): string[] {
   const warnings: string[] = [];
@@ -564,6 +612,11 @@ export function captureWarnings(
     warnings.push(
       `${n} more competition${n === 1 ? '' : 's'} on this page had the same entry link as one already kept, so ${n === 1 ? 'it was' : 'they were'} ` +
         'left out: listings are matched by their link.',
+    );
+  }
+  if ((analysis.answersTruncated ?? 0) > 0) {
+    warnings.push(
+      'The crossword answers on this page are too long for a listing description, so the last answers were left out.',
     );
   }
   return warnings;

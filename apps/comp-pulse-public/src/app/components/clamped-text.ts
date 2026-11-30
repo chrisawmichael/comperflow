@@ -18,9 +18,7 @@ import {
   selector: 'cp-clamped-text',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p #text class="text" [class.is-clamped]="!expanded()" [style.--lines]="lines()" data-testid="description">
-      {{ value() }}
-    </p>
+    <p #text class="text" [class.is-clamped]="!expanded()" [style.--lines]="lines()" data-testid="description">{{ value() }}</p>
     @if (overflowing() || expanded()) {
       <button type="button" class="more" data-testid="description-toggle" [attr.aria-expanded]="expanded()" (click)="toggle()">
         {{ expanded() ? 'View less' : 'View more…' }}

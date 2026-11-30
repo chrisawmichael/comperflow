@@ -4,7 +4,9 @@ import {
   COMPETITION_TYPE_OPTIONS,
   COMPETITION_TYPE_SLUGS,
   ENTRY_FREQUENCY_OPTIONS,
+  entryLinkTarget,
   isCompetitionCategory,
+  isMailtoLink,
   type CompetitionCategory,
 } from '@comp-pulse/shared-models';
 import { reviewKeyAction } from '../keyboard/review-keys';
@@ -44,6 +46,8 @@ export class ReviewEditor {
   protected readonly formatPrize = formatPrize;
   protected readonly channelOrigin = channelOrigin;
   protected readonly isWebUrl = isWebUrl;
+  protected readonly isMailtoLink = isMailtoLink;
+  protected readonly linkTarget = entryLinkTarget;
   protected readonly typeOptions = COMPETITION_TYPE_SLUGS.map((slug) => ({
     value: slug,
     label: COMPETITION_TYPE_OPTIONS[slug],

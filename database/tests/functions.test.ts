@@ -129,6 +129,34 @@ describe('canonicalize_url (SQL) matches the TypeScript implementation', () => {
   it('rejects unsupported protocols', async () => {
     await assert.rejects(db.query("SELECT canonicalize_url('ftp://example.com/x')"), /Unsupported URL protocol/);
   });
+  it('rejects a mailto link without one plain address or with a broken subject', async () => {
+    for (const bad of ['mailto:', 'mailto:nope', 'mailto:a@b.com,c@d.com', 'mailto:a@b.com?subject=%E0%A4%A']) {
+      await assert.rejects(db.query('SELECT canonicalize_url($1)', [bad]), /Invalid URL/, bad);
+    }
+  });
+  it('lists the same competition once for one mailto address and subject, and apart for another week', async () => {
+    const week49 = draft({ url: 'mailto:Crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049' });
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-mailto-1',
+      draft: week49,
+    });
+    assert.equal(first.decision, 'inserted');
+    assert.equal(first.competition?.url, week49.url);
+    const again = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-mailto-2',
+      draft: { ...week49, title: 'DBTest crossword again', url: 'mailto:crossword@radiotimes.com?subject=CROSSWORD+WEEK+49' },
+    });
+    assert.equal(again.decision, 'duplicate');
+    assert.equal(again.tier, 1);
+    const next = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-mailto-3',
+      draft: { ...week49, title: 'DBTest crossword next week', url: 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2050' },
+    });
+    assert.equal(next.decision, 'inserted');
+  });
 });
 
 describe('api_ingest_competition — dedup funnel', () => {

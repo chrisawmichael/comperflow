@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
-import type { Competition, CompetitionSort, SortDirection, TrackingState } from '@comp-pulse/shared-models';
+import { entryLinkTarget, isMailtoLink, type Competition, type CompetitionSort, type SortDirection, type TrackingState } from '@comp-pulse/shared-models';
 import { tableKeyAction } from '../keyboard/table-keys';
 import { ClampedText } from './clamped-text';
 import { EntryQuestion } from './entry-question';
@@ -29,6 +29,7 @@ export class CompetitionTable {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /** The row keyboard shortcuts act on; also the one row in the tab order. */
   protected readonly activeIndex = signal(0);
+  protected readonly linkTarget = entryLinkTarget;
 
   constructor() {
     // Keep the active row inside the list when filters or a reload shrink it.
@@ -101,7 +102,11 @@ export class CompetitionTable {
       }
       case 'open':
         if (competition) {
-          window.open(competition.url, '_blank', 'noopener,noreferrer');
+          if (isMailtoLink(competition.url)) {
+            window.location.href = competition.url;
+          } else {
+            window.open(competition.url, '_blank', 'noopener,noreferrer');
+          }
         }
         return;
       case 'track':

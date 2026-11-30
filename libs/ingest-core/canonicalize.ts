@@ -89,6 +89,54 @@ export function isTrackingParam(key: string): boolean {
   return normalized.startsWith('utm_') || TRACKING_PARAMS.has(normalized);
 }
 
+/** One plain address: no list, no display name, no query. */
+const EMAIL_ADDRESS = /^[^\s@<>,;?:%"()[\]\\]+@[^\s@<>,;?:%"()[\]\\]+\.[^\s@<>,;?:%"()[\]\\]+$/;
+const MAILTO = /^mailto:/i;
+
+/** True for a mailto: link, the entry route for competitions that are entered by email. */
+export function isMailtoUrl(raw: string): boolean {
+  return MAILTO.test(raw.trim());
+}
+
+/** Percent-encodes everything except unreserved characters, so one subject has one spelling. */
+function encodeSubject(subject: string): string {
+  return [...Buffer.from(subject, 'utf8')]
+    .map((byte) => {
+      const char = String.fromCharCode(byte);
+      return /[A-Za-z0-9\-_.~]/.test(char) ? char : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+    })
+    .join('');
+}
+
+/**
+ * Canonical form of a mailto: entry link: `mailto:address[?subject=...]`. The address is
+ * lower-cased. The subject is kept (it tells one week's email entry from the next) with its
+ * whitespace collapsed and its spelling normalised; any other mailto field (body, cc) is dropped.
+ * Mirrors canonicalize_url in the database.
+ */
+function canonicalizeMailto(raw: string): string {
+  const rest = raw.trim().replace(MAILTO, '').replace(/#.*$/, '');
+  const queryAt = rest.indexOf('?');
+  const address = (queryAt === -1 ? rest : rest.slice(0, queryAt)).trim();
+  const query = queryAt === -1 ? '' : rest.slice(queryAt + 1);
+  if (!EMAIL_ADDRESS.test(address)) {
+    throw new Error(`Invalid URL: ${raw}`);
+  }
+  let subject = '';
+  for (const param of query.split('&')) {
+    const eq = param.indexOf('=');
+    if (eq !== -1 && param.slice(0, eq).toLowerCase() === 'subject') {
+      try {
+        subject = decodeURIComponent(param.slice(eq + 1).replace(/\+/g, ' ')).replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '');
+      } catch {
+        throw new Error(`Invalid URL: ${raw}`);
+      }
+      break;
+    }
+  }
+  return `mailto:${address.toLowerCase()}${subject ? `?subject=${encodeSubject(subject)}` : ''}`;
+}
+
 function ensureScheme(raw: string): string {
   const trimmed = raw.trim();
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed);
@@ -102,7 +150,8 @@ function ensureScheme(raw: string): string {
 }
 
 /**
- * Reduces any raw entry URL to a stable canonical form:
+ * Reduces any raw entry URL (http, https or mailto) to a stable canonical form.
+ * For web links:
  * lower-cased scheme/host, `www.` and default ports removed, fragment dropped,
  * tracking parameters deleted, remaining parameters sorted, trailing slash removed.
  */
@@ -111,6 +160,9 @@ export function canonicalizeUrl(raw: string): string {
     throw new Error('Cannot canonicalize an empty URL');
   }
 
+  if (isMailtoUrl(raw)) {
+    return canonicalizeMailto(raw);
+  }
   let url: URL;
   try {
     url = new URL(ensureScheme(raw));

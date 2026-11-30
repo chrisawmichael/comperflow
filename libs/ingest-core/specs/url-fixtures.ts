@@ -36,4 +36,20 @@ export const URL_FIXTURES: readonly UrlFixture[] = [
     input: 'https://example.com:443/comp/?utm_id=1&utm_term=free&srsltid=xyz',
     canonical: 'https://example.com/comp',
   },
+  {
+    input: 'mailto:Crossword@RadioTimes.com?subject=CROSSWORD%20WEEK%2049',
+    canonical: 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049',
+  },
+  {
+    input: 'MAILTO:crossword@radiotimes.com?body=hello&subject=CROSSWORD+WEEK++49#x',
+    canonical: 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049',
+  },
+  {
+    input: 'mailto:Win@Example.co.uk',
+    canonical: 'mailto:win@example.co.uk',
+  },
+  {
+    input: 'mailto:win@example.co.uk?subject=Caf%C3%A9%20%26%20more&cc=x@y.com',
+    canonical: 'mailto:win@example.co.uk?subject=Caf%C3%A9%20%26%20more',
+  },
 ];

@@ -1,4 +1,5 @@
 import type { EntryQuestion, EntryResult, EntryStatus, EntryStep } from '@comp-pulse/shared-models';
+import { isMailtoUrl, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
 import type { JsonSchema, LlmProvider } from './llm-types';
 
 export interface EntryProfile {
@@ -267,6 +268,17 @@ function isSubmitField(snapshot: PageSnapshot, idx: string): boolean {
   return snapshot.fields.some((field) => field.idx === idx && field.submit);
 }
 
+/** What to tell the user when a competition is entered by email, not through a form. */
+export function mailtoEntryMessage(url: string): string {
+  const canonical = tryCanonicalizeUrl(url) ?? url;
+  const [address, query] = canonical.replace(/^mailto:/i, '').split('?subject=');
+  const subject = query ? ` with the subject "${decodeURIComponent(query)}"` : '';
+  return (
+    `This competition is entered by email, so there is no web form to fill in and no browser was opened. ` +
+    `Send an email to ${address}${subject}. The listing description has what to include.`
+  );
+}
+
 /**
  * Opens a competition in a real Chrome session and fills it in.
  *
@@ -279,6 +291,10 @@ export async function enterCompetition(
   options: EntryAgentOptions = {},
 ): Promise<EntryResult> {
   const steps: EntryStep[] = [];
+  if (isMailtoUrl(target.url)) {
+    // An email entry has no web form: opening a browser on it would do nothing useful.
+    return { status: 'blocked', message: mailtoEntryMessage(target.url), steps, finalUrl: null };
+  }
   const maxSteps = options.maxSteps ?? 20;
   const allowSubmit = options.allowSubmit === true;
   const settleMs = options.settleMs ?? 500;

@@ -4,6 +4,8 @@
 }
 .text {
   margin: 0;
+  /* Keeps line breaks stored in the text, such as a crossword answer list. */
+  white-space: pre-line;
   color: var(--color-text-secondary);
   font-size: 0.8rem;
   line-height: 1.45;

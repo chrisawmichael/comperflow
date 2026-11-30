@@ -5,6 +5,7 @@ import {
   PAGE_ANALYSIS_SCHEMA,
   TRUNCATED_REPLY_MESSAGE,
   buildPageAnalysisPrompt,
+  captureWarnings,
   capturePage,
   cleanListingTitle,
   parsePageAnalysis,
@@ -115,6 +116,191 @@ describe('capture quiz questions', () => {
     assert.match(prompt, /"tiebreaker" only when the page asks for a deciding sentence/);
   });
 });
+describe('capture crossword answers', () => {
+  const across = ['06. POMPADOUR', '08. CHORE', '10. BLOC'];
+  const down = ['01. JOULE', '02. SPECIALISE', '03. CURSORY'];
+  const crosswordText = (address: string, subject: string): string =>
+    ['ACROSS', ...across, 'DOWN', ...down, `Enter by email to **${address}** putting ${subject} in the subject line.`].join('\n');
+  const forumReply = (items: Record<string, unknown>[]): string =>
+    JSON.stringify({ pageType: 'forum', reason: 'thread', forum: { name: 'MSE', slug: 'mse' }, competitions: items });
+  const item = (url: string, title = 'Win theatre tokens'): Record<string, unknown> => ({
+    title,
+    promoter: 'Radio Times',
+    description: 'Win £100 of theatre tokens.',
+    url,
+    endDate: null,
+    labels: ['tickets'],
+    entryFrequency: 'one-off',
+    prizeValue: 100,
+    prizeDescription: 'Theatre tokens',
+    suggestedLabel: null,
+    entryQuestions: [],
+  });
+
+  it('does not ask the model to write crossword answers', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.doesNotMatch(prompt, /Crossword exception/);
+    assert.match(prompt, /at most 240 characters/);
+  });
+
+  it('appends every across and down answer to the description in page order', () => {
+    const text = crosswordText('crossword@radiotimes.com', 'CROSSWORD WEEK 49');
+    const parsed = parsePageAnalysis(
+      forumReply([item('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049')]),
+      { url: 'https://forum.example/t', title: 'Xword', text },
+    );
+    assert.equal(
+      parsed.competitions[0].description,
+      'Win £100 of theatre tokens.\n\nAcross\n6 POMPADOUR\n8 CHORE\n10 BLOC\n\nDown\n1 JOULE\n2 SPECIALISE\n3 CURSORY',
+    );
+  });
+
+  it('reads lists that are separated by blank lines, as the extension captures them', () => {
+    const text = 'Intro\n\nACROSS\n\n06. POMPADOUR\n08. CHORE\n\nDOWN\n\n01. JOULE\n02. SPECIALISE\n\nEmail crossword@radiotimes.com with CROSSWORD WEEK 49.';
+    const parsed = parsePageAnalysis(
+      forumReply([item('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049')]),
+      { url: 'https://forum.example/t', title: 'Xword', text },
+    );
+    assert.match(parsed.competitions[0].description, /\n\nAcross\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE\n2 SPECIALISE$/);
+  });
+
+  it('still caps the model sentence at 240 characters', () => {
+    const parsed = parsePageAnalysis(reply({ description: 'x'.repeat(2000) }), page);
+    assert.equal(parsed.competitions[0].description.length, 240);
+  });
+
+  it('attaches each crossword only to the competition whose email address follows it', () => {
+    const text = [
+      crosswordText('crossword@radiotimes.com', 'CROSSWORD WEEK 49'),
+      'A different post',
+      'ACROSS',
+      '01. ALPHA',
+      '02. BETA',
+      'DOWN',
+      '03. GAMMA',
+      '04. DELTA',
+      'Email puzzles@other.example with PUZZLE 7 as the subject.',
+    ].join('\n');
+    const parsed = parsePageAnalysis(
+      forumReply([
+        item('mailto:puzzles@other.example?subject=PUZZLE%207', 'Win a puzzle book'),
+        item('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049'),
+      ]),
+      { url: 'https://forum.example/t', title: 'Xwords', text },
+    );
+    const [puzzles, radioTimes] = parsed.competitions;
+    assert.match(puzzles.description, /Across\n1 ALPHA\n2 BETA\n\nDown\n3 GAMMA\n4 DELTA/);
+    assert.doesNotMatch(puzzles.description, /POMPADOUR/);
+    assert.match(radioTimes.description, /Across\n6 POMPADOUR/);
+    assert.doesNotMatch(radioTimes.description, /ALPHA/);
+  });
+
+  it('uses the subject to choose between listings that share an email address', () => {
+    const text = crosswordText('crossword@radiotimes.com', 'CROSSWORD WEEK 50');
+    const parsed = parsePageAnalysis(
+      forumReply([
+        item('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049', 'Week 49'),
+        item('mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2050', 'Week 50'),
+      ]),
+      { url: 'https://forum.example/t', title: 'Xwords', text },
+    );
+    assert.doesNotMatch(parsed.competitions[0].description, /POMPADOUR/);
+    assert.match(parsed.competitions[1].description, /POMPADOUR/);
+  });
+
+  it('leaves a crossword unattached when no competition on a multi-listing page claims it', () => {
+    const text = crosswordText('crossword@radiotimes.com', 'CROSSWORD WEEK 49');
+    const parsed = parsePageAnalysis(
+      forumReply([item('https://a.example/win', 'Win A'), item('https://b.example/win', 'Win B')]),
+      { url: 'https://forum.example/t', title: 'Xwords', text },
+    );
+    assert.ok(parsed.competitions.every((c) => !c.description.includes('POMPADOUR')));
+  });
+
+  it('cuts an over-long answer list at a whole answer and reports it', () => {
+    const entries = Array.from({ length: 99 }, (_, i) => `${String(i + 1).padStart(2, '0')}. LONGSOLUTION${i}`);
+    const text = ['ACROSS', ...entries, 'DOWN', '01. ONE', '02. TWO'].join('\n');
+    const parsed = parsePageAnalysis(reply({}), { ...page, text });
+    const description = parsed.competitions[0].description;
+    assert.ok(description.length <= 1200);
+    assert.match(description, /\n\d+ LONGSOLUTION\d+$/);
+    assert.equal(parsed.answersTruncated, 1);
+    assert.match(captureWarnings(page, parsed, 5).join(' '), /crossword answers/);
+  });
+});
+
+describe('capture drops example questions copied from the prompt', () => {
+  const copied = [
+    { question: 'Which colour is the car? Options: Red / Blue / Green', answer: null, kind: 'question' },
+    { question: 'Which planet is closest to the Sun?', answer: null, kind: 'question' },
+  ];
+
+  it('removes example questions that are not on the page', () => {
+    const parsed = parsePageAnalysis(reply({ entryQuestions: copied }), page);
+    assert.deepEqual(parsed.competitions[0].entryQuestions, []);
+  });
+
+  it('keeps an example question the page really asks', () => {
+    const asking = { ...page, text: 'Question: Which planet is closest to the Sun? Mercury, Venus or Mars.' };
+    const parsed = parsePageAnalysis(reply({ entryQuestions: copied }), asking);
+    assert.deepEqual(
+      parsed.competitions[0].entryQuestions.map((q) => q.question),
+      ['Which planet is closest to the Sun?'],
+    );
+  });
+
+  it('keeps other questions and answer-only items', () => {
+    const kept = [
+      { question: 'Which city is the capital of France?', answer: null, kind: 'question' },
+      { question: null, answer: 'Blue', kind: 'question' },
+    ];
+    const parsed = parsePageAnalysis(reply({ entryQuestions: [...copied, ...kept] }), page);
+    assert.deepEqual(parsed.competitions[0].entryQuestions, kept);
+  });
+});
+
+describe('capture of competitions entered by email', () => {
+  const mailtoUrl = 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049';
+
+  it('asks the model for a mailto link with the required subject', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /mailto:win@example\.com\?subject=PRIZE%20DRAW%2012/);
+    assert.match(prompt, /Never put the entrant's answers, name, address/);
+  });
+
+  it('keeps a forum listing whose entry link is a mailto link', () => {
+    const forum = JSON.stringify({
+      pageType: 'forum',
+      reason: 'thread',
+      forum: { name: 'MSE', slug: 'mse' },
+      competitions: [{ ...JSON.parse(reply({})).competitions[0], url: mailtoUrl }],
+    });
+    const parsed = parsePageAnalysis(forum, { url: 'https://forum.example/t', title: 'T', text: 'x' });
+    assert.equal(parsed.skipped, 0);
+    assert.equal(parsed.competitions[0].url, mailtoUrl);
+  });
+
+  it('keeps a competition page whose entry link is a mailto link', () => {
+    const parsed = parsePageAnalysis(reply({ url: mailtoUrl }), page);
+    assert.equal(parsed.competitions[0].url, mailtoUrl);
+  });
+
+  it('skips a forum listing whose mailto link has no valid address', () => {
+    const forum = JSON.stringify({
+      pageType: 'forum',
+      reason: 'thread',
+      forum: null,
+      competitions: [{ ...JSON.parse(reply({})).competitions[0], url: 'mailto:nobody' }],
+    });
+    const parsed = parsePageAnalysis(forum, { url: 'https://forum.example/t', title: 'T', text: 'x' });
+    assert.equal(parsed.skipped, 1);
+  });
+
+  it('never offers a mailto link as the terms link', () => {
+    assert.equal(parseDraftExtras({ termsUrl: 'mailto:a@b.co' }).termsUrl, null);
+  });
+});
+
 describe('capture Other rule and suggested label', () => {
   it('tells the model to use other instead of the closest label and to suggest a name', () => {
     const prompt = buildPageAnalysisPrompt(page);

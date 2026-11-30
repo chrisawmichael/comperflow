@@ -30,7 +30,7 @@
             <a
               class="title"
               [href]="row.competition.url"
-              target="_blank"
+              [attr.target]="linkTarget(row.competition.url)"
               rel="noopener noreferrer nofollow"
               [attr.data-testid]="'competition-title-' + row.competition.id"
               >{{ row.competition.title }}</a

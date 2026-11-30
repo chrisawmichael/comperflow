@@ -10,7 +10,7 @@
       <a
         class="tile__title"
         [href]="card.competition.url"
-        target="_blank"
+        [attr.target]="linkTarget(card.competition.url)"
         rel="noopener noreferrer nofollow"
         [attr.data-testid]="'competition-title-' + card.competition.id"
         >{{ card.competition.title }}</a

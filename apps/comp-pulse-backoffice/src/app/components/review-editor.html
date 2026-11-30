@@ -10,8 +10,8 @@
           <code>{{ selected.id }}</code>
         </p>
       </div>
-      <a class="open" [href]="selected.url" target="_blank" rel="noopener noreferrer nofollow" data-testid="open-listing">
-        Open entry page ↗
+      <a class="open" [href]="selected.url" [attr.target]="linkTarget(selected.url)" rel="noopener noreferrer nofollow" data-testid="open-listing">
+        {{ isMailtoLink(selected.url) ? 'Open email ↗' : 'Open entry page ↗' }}
       </a>
     </header>
 
@@ -46,7 +46,7 @@
             <li>
               <span class="source">{{ channel.source }}</span>
               <span class="origin" data-testid="channel-origin">{{ channelOrigin(channel) }}</span>
-              <a [href]="channel.url" target="_blank" rel="noopener noreferrer nofollow">{{ channel.canonicalUrl }}</a>
+              <a [href]="channel.url" [attr.target]="linkTarget(channel.url)" rel="noopener noreferrer nofollow">{{ channel.canonicalUrl }}</a>
             </li>
           }
         </ul>
@@ -117,12 +117,12 @@
               [value]="draft.url"
               (input)="setText('url', $event)"
             />
-            @if (isWebUrl(draft.url)) {
+            @if (isWebUrl(draft.url) || isMailtoLink(draft.url)) {
               <a
                 class="open"
                 data-testid="entry-link"
                 [href]="draft.url.trim()"
-                target="_blank"
+                [attr.target]="linkTarget(draft.url.trim())"
                 rel="noopener noreferrer nofollow"
               >
                 Open ↗

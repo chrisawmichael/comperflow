@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import type { CompetitionSibling } from '@comp-pulse/shared-models';
+import { entryLinkTarget, isMailtoLink, type CompetitionSibling } from '@comp-pulse/shared-models';
 
 /**
  * "Also on Instagram · Facebook": the same prize listed under other entry routes. Each route
@@ -15,7 +15,7 @@ import type { CompetitionSibling } from '@comp-pulse/shared-models';
         @for (route of routes(); track route.id; let last = $last) {
           <a
             [href]="route.url"
-            target="_blank"
+            [attr.target]="linkTarget(route.url)"
             rel="noopener noreferrer nofollow"
             [title]="route.title"
             [attr.data-testid]="'sibling-' + route.id"
@@ -31,6 +31,7 @@ import type { CompetitionSibling } from '@comp-pulse/shared-models';
   styleUrl: './sibling-routes.css',
 })
 export class SiblingRoutes {
+  protected readonly linkTarget = entryLinkTarget;
   readonly siblings = input<readonly CompetitionSibling[] | undefined>([]);
   protected readonly routes = computed(() =>
     (this.siblings() ?? []).map((sibling) => ({ ...sibling, name: routeName(sibling) })),
@@ -41,6 +42,9 @@ export class SiblingRoutes {
 export function routeName(sibling: Pick<CompetitionSibling, 'competitionTypeName' | 'url'>): string {
   if (sibling.competitionTypeName) {
     return sibling.competitionTypeName;
+  }
+  if (isMailtoLink(sibling.url)) {
+    return 'Email';
   }
   try {
     return new URL(sibling.url).hostname.replace(/^www\./, '');

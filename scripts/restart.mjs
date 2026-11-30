@@ -5,7 +5,7 @@
  *   npm run restart
  *
  * Steps, in order:
- *   1. Stops whatever listens on the API and app ports (3000, 4200, 4300), such as an
+ *   1. Stops whatever listens on the API and app ports (3000, 3100, 3200, 3300, 4200, 4300), such as an
  *      earlier `npm run dev` in another terminal.
  *   2. Starts Supabase if it is not running (needs Docker).
  *   3. Resets the dev database: migrations + seed. This DELETES all dev data.
@@ -13,13 +13,13 @@
  *   5. Loads the LM Studio models (already-loaded models are left alone). A failure here
  *      only warns, because the apps still run without the models.
  *   6. Rebuilds the Chrome extension. Chrome still needs its reload button pressed.
- *   7. Runs `npm run dev` (API, public app, backoffice) in this terminal.
+ *   7. Runs `npm run dev` (read, ingest and capture APIs, public app, backoffice) in this terminal.
  *
  * A failure in steps 2 to 4 or 6 stops the script before anything is started.
  */
 import { spawn, spawnSync } from 'node:child_process';
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-const PORTS = [3000, 4200, 4300];
+const PORTS = [3000, 3100, 3200, 3300, 4200, 4300];
 function log(message) {
   console.log(`[restart] ${message}`);
 }
@@ -77,7 +77,7 @@ if (!run(NPM, ['run', 'llm:up'])) {
 }
 must('building the Chrome extension', NPM, ['run', 'build:extension']);
 log('extension rebuilt: press its reload button in chrome://extensions');
-log('starting the API, public app and backoffice');
+log('starting the APIs, public app and backoffice');
 const dev = spawn(NPM, ['run', 'dev'], { stdio: 'inherit', env: process.env });
 for (const signal of ['SIGINT', 'SIGTERM']) {
   // npm run dev shares this terminal and gets Ctrl+C itself; just wait for it to exit.

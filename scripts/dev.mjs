@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Runs the API, the public app and the backoffice together.
+ * Runs the read, ingest and capture APIs, the public app and the backoffice together.
  *
  *   npm run dev
  *
- * Each process is prefixed in the output ([api], [web], [admin]). Ctrl+C stops
+ * Each process is prefixed in the output ([read], [ingest], [capture], [web], [admin]). Ctrl+C stops
  * all of them, and if any one dies on its own the others are taken down with it
  * so no orphan keeps a port.
  *
@@ -17,13 +17,22 @@
  * The schema is applied with `npm run db:reset`; this script does not check it.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const TASKS = [
-  { name: 'api', script: 'api' },
+  { name: 'read', script: 'api:read' },
+  { name: 'ingest', script: 'api:ingest' },
+  { name: 'capture', script: 'api:capture' },
   { name: 'web', script: 'start' },
   { name: 'admin', script: 'start:backoffice' },
 ];
+// ingest-api only accepts /api/ingest/* calls that carry this key. Generate one for this run
+// when the environment has none, so `npm run dev` works with no setup.
+if (!process.env.INGEST_SERVICE_KEY) {
+  process.env.INGEST_SERVICE_KEY = randomBytes(32).toString('hex');
+  console.log('[dev] INGEST_SERVICE_KEY not set; generated a random one for this run');
+}
 const CHAT = process.env.LM_STUDIO_CHAT_MODEL || 'gemma-3-27b-it-qat';
 const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic-embed-text-v1.5';
 
@@ -45,7 +54,7 @@ async function preflight() {
     warnings.push('Supabase Postgres is not reachable on :54322. Run: npm run db:up');
   }
   if (!(await portOpen(1234))) {
-    warnings.push('LM Studio server is not reachable on :1234. Capture and entry will fail. Run: npm run llm:up');
+    warnings.push('LM Studio server is not reachable on :1234. Capture and entry (capture-api) will fail. Run: npm run llm:up');
   } else {
     const ps = spawnSync('lms', ['ps', '--json'], { encoding: 'utf8' });
     if (!ps.error && ps.status === 0) {
@@ -143,4 +152,4 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => shutdown(0));
 }
 
-console.log('[dev] starting api, web and admin (Ctrl+C stops all)');
+console.log('[dev] starting read-api, ingest-api, capture-api, web and admin (Ctrl+C stops all)');

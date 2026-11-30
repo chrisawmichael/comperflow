@@ -82,7 +82,7 @@ async function poll(path: string): Promise<unknown> {
 function unreachable(): { ok: false; error: string } {
   return {
     ok: false,
-    error: `Could not reach Comp-Pulse at ${API_BASE}. Is the API running (npm run api)?`,
+    error: `Could not reach Comp-Pulse at ${API_BASE}. Is capture-api running (npm run capture-api, or npm run dev)?`,
   };
 }
 

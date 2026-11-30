@@ -241,7 +241,8 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     const saved = result.captured.length;
     const created = result.captured.filter((item) => item.decision === 'inserted').length;
     const merged = result.captured.filter((item) => item.decision === 'merged').length;
-    const known = saved - created - merged;
+    const queued = result.captured.filter((item) => item.decision === 'queued').length;
+    const known = saved - created - merged - queued;
     const skipped = result.skipped ?? 0;
     const failed = result.errors.length;
     const warnings = result.warnings ?? [];
@@ -255,6 +256,8 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       setStatus(`Found ${parsed} but none were saved.`, 'error');
     } else if (failed > 0 || skipped > 0) {
       setStatus(`Saved ${saved} of ${parsed} found.`, 'busy');
+    } else if (queued > 0 && created === 0 && merged === 0) {
+      setStatus(`Queued ${queued} listing${queued === 1 ? '' : 's'}; the ingest service is unreachable, so they will be retried.`, 'busy');
     } else if (created === 0) {
       const added = result.captured.filter((item) => (item.filled ?? []).length > 0).length;
       setStatus(
@@ -285,6 +288,7 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
       const parts = [
         created > 0 ? `${created} new` : '',
         merged > 0 ? `${merged} merged into existing` : '',
+        queued > 0 ? `${queued} queued, will retry` : '',
         known > 0 ? `${known} already known` : '',
       ].filter((part) => part !== '');
       addLog(`Saved: ${parts.join(', ')}`);
@@ -299,7 +303,9 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
           ? 'Created'
           : item.decision === 'merged'
             ? `Merged (tier ${item.tier ?? '?'})`
-            : 'Already known';
+            : item.decision === 'queued'
+              ? 'Queued, will retry'
+              : 'Already known';
       addLog(`${decision}: ${item.title}`);
       if (item.filled && item.filled.length > 0) {
         addLog(`Filled in on the existing listing: ${item.filled.map(fieldName).join(', ')}`);

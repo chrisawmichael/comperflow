@@ -67,11 +67,14 @@ comp-pulse/
 ├── workers/                     # Local AI Processing Hub & JSON API
 │   ├── src/
 │   │   ├── agent.ts             # CLI ingestion pipeline
-│   │   ├── api.ts               # HTTP routes, validation, extension jobs
+│   │   ├── capture-api.ts       # capture-api (:3100): extension jobs, read-terms, outbox depth; no database
+│   │   ├── ingest-api.ts        # ingest-api (:3200): the only writer
+│   │   ├── read-api.ts          # read-api (:3300): queries only
+│   │   ├── outbox.ts            # Durable file outbox for undelivered drafts (+ outbox-flusher.ts)
 │   │   ├── capture.ts           # Page classification & capture service
 │   │   ├── draft-fields.ts      # Entry-detail schema, prompt rules & validation
 │   │   ├── db.ts                # JSON-in / JSON-out Postgres function bridge
-│   │   ├── server.ts            # Process wiring (pool, providers, entry settings)
+│   │   ├── capture-server.ts    # Process wiring per service (+ ingest-server.ts, read-server.ts)
 │   │   ├── extract.ts / pipeline.ts # CLI extraction & batch ingest
 │   │   ├── entry.ts             # glassbox entry agent (fills, never submits)
 │   │   ├── llm.ts / llm-types.ts # Provider factory, model roles, LlmProvider contract
@@ -114,7 +117,7 @@ To keep data pristine, the automated ingestion script inserts raw AI extractions
 
 ### Capture & Entry Pipeline (Chrome Extension)
 
-Today the extension talks to one process, the workers API on port 3000, which also writes to the database; the split described in `architecture.md` is not built yet.
+The extension talks only to capture-api on port 3100, which holds no database connection. It sends drafts to ingest-api (:3200, the only writer) with a service key, and keeps them in a file outbox (`.data/outbox`) when ingest-api is unreachable. read-api (:3300) serves queries. See `architecture.md`.
 
 A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, draw date, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus every quiz question, tie-breaker and answer on the page as an ordered `entryQuestions` list (page controls such as "Entered" or "Skipped" are ignored). When no label fits the prize the model uses `other` and may add a short `suggestedLabel`, which the backoffice shows for review and counts in a panel. Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
 

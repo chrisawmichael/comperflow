@@ -93,8 +93,15 @@ comp-pulse/
 │       └── auth-stub.sql           # Minimal auth schema and roles for the test database
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
-│   │   ├── api.ts                  # HTTP routes, validation, job endpoints
-│   │   ├── server.ts               # Wiring: pool, providers, entry settings
+│   │   ├── capture-api.ts          # capture-api routes (:3100): extension jobs, read-terms, outbox depth
+│   │   ├── capture-server.ts       # capture-api wiring: providers, entry settings, outbox flusher (no database)
+│   │   ├── ingest-api.ts           # ingest-api routes (:3200): the only writer
+│   │   ├── ingest-server.ts        # ingest-api wiring: pool, INGEST_FUNCTIONS allowlist
+│   │   ├── read-api.ts             # read-api routes (:3300): queries only
+│   │   ├── read-server.ts          # read-api wiring: pool, READ_FUNCTIONS allowlist
+│   │   ├── http-kit.ts / auth-guards.ts / service-key.ts / ingest-validate.ts  # Shared HTTP helpers, auth, service key, ingest validation
+│   │   ├── ingest-client.ts / read-client.ts   # capture-api's HTTP clients for the other two services
+│   │   ├── outbox.ts / outbox-flusher.ts       # Durable file outbox and retry loop
 │   │   ├── db.ts                   # JSON-in / JSON-out Postgres function bridge
 │   │   ├── llm.ts                  # Provider factory & model roles
 │   │   ├── llm-types.ts            # LlmProvider contract
@@ -153,9 +160,9 @@ comp-pulse/
    ```
 7. Start everything:
    ```sh
-   npm run dev             # API :3000, public app :4200, backoffice :4300
+   npm run dev             # read-api :3300, ingest-api :3200, capture-api :3100, public app :4200, backoffice :4300
    ```
-   `npm run dev` does not start Supabase or the models. It checks for them first and prints a warning for anything missing (see [Running the stack](#running-the-stack)). To run one piece at a time use `npm run api`, `npm start` or `npm run start:backoffice`.
+   `npm run dev` does not start Supabase or the models. It checks for them first and prints a warning for anything missing (see [Running the stack](#running-the-stack)). To run one piece at a time use `npm run api:read`, `npm run api:ingest`, `npm run api:capture`, `npm start` or `npm run start:backoffice`.
 8. Build and load the Chrome extension (see [Chrome Extension](#chrome-extension)):
    ```sh
    npm run build:extension
@@ -172,7 +179,7 @@ Day to day, three things need to be running. Only the last is started by `npm ru
 
 `npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. Stop everything with Ctrl+C.
 
-`npm run restart` resets and restarts the whole stack in one go, for example after new migrations. It stops anything on :3000, :4200 and :4300, starts Supabase if needed, runs `db:reset` (this deletes all dev data) and `db:apply`, loads the models (`llm:up`, a warning only if that fails), rebuilds the extension, then runs `npm run dev`. Press the extension's reload button in `chrome://extensions` afterwards. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
+`npm run restart` resets and restarts the whole stack in one go, for example after new migrations. It stops anything on :3000, :3100, :3200, :3300, :4200 and :4300, starts Supabase if needed, runs `db:reset` (this deletes all dev data) and `db:apply`, loads the models (`llm:up`, a warning only if that fails), rebuilds the extension, then runs `npm run dev`. Press the extension's reload button in `chrome://extensions` afterwards. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
 
 ## Local AI Configuration
 
@@ -236,7 +243,12 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | (no service-role key) | n/a | Account deletion needs no `service_role` key. The API deletes through its `DATABASE_URL` connection. Never put a service-role key in a browser app |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google OAuth credentials read by `supabase/config.toml` |
 | `HOST` | `127.0.0.1` | API bind address |
-| `COMP_PULSE_API_PORT` / `PORT` | `3000` | API port |
+| `CAPTURE_API_PORT` | `3100` | capture-api port |
+| `INGEST_API_PORT` | `3200` | ingest-api port |
+| `READ_API_PORT` | `3300` | read-api port |
+| `INGEST_SERVICE_KEY` | none | Shared secret for `POST /api/ingest/*` (header `x-service-key`). Unset means ingest-api answers `503 service_key_unconfigured`. `npm run dev` generates one when it is unset. Never give it to the extension or a browser app |
+| `INGEST_API_URL` / `READ_API_URL` | `http://127.0.0.1:3200` / `:3300` | Where capture-api finds the other services; also the targets of the dev proxy `apps/proxy.conf.cjs` (which also reads `CAPTURE_API_URL`, default `:3100`) |
+| `OUTBOX_DIR` | `<repo>/.data/outbox` | Where capture-api keeps drafts it could not deliver to ingest-api yet |
 | `LLM_PROVIDER` | `lmstudio` | `lmstudio` or `ollama` |
 | `LM_STUDIO_HOST` | `http://127.0.0.1:1234/v1` | LM Studio base URL |
 | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Capture / classification |
@@ -272,7 +284,7 @@ npm run build:extension   # compiles into apps/comp-pulse-extension/dist
 
 The toolbar icon opens a popup that turns the panel off everywhere or on the current site only (stored in `chrome.storage.local`, applied without a page reload).
 
-The extension needs the API running (`npm run api`) and a model server. It has host permission for `http://127.0.0.1:3000/*` and `http://localhost:3000/*`; if you move the API, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
+The extension needs capture-api running (`npm run capture-api`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the panel shows "queued, will retry". It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
 
 ### The panel
 
@@ -341,7 +353,7 @@ The agent opens the URL in a real Chrome window driven over the DevTools Protoco
 
 The model picks a tagged id rather than writing a selector, and any id outside the `cp-agent-N` pattern is rejected before it reaches the browser.
 
-**It does not submit.** `allowSubmit` is hard-off in `server.ts`, and the agent additionally refuses to click anything that looks like a submit control. When everything is filled in it stops and reports `ready-to-submit` with the full transcript, so you can review and press the button yourself.
+**It does not submit.** `allowSubmit` is hard-off in `capture-server.ts`, and the agent additionally refuses to click anything that looks like a submit control. When everything is filled in it stops and reports `ready-to-submit` with the full transcript, so you can review and press the button yourself.
 
 It also stops and reports `blocked` when it meets a login wall, account creation, CAPTCHA or age/ID check, and `no-form` when the page shows no entry form (some competitions only reveal one after navigating).
 
@@ -407,7 +419,7 @@ Shortcuts never fire while focus is in a text field, and never with Alt held.
 Permanent delete has no shortcut. Use the Delete button in the editor, available for a listing in any status; it asks for confirmation first.
 
 ## HTTP API
-Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge — the API layer holds no SQL.
+Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-terms, no database), **ingest-api** `http://127.0.0.1:3200` (the only writer) and **read-api** `http://127.0.0.1:3300` (queries). In dev the Angular proxy (`apps/proxy.conf.cjs`) sends each `/api/...` path to its owner, so the apps use relative URLs. Every route is JSON in, JSON out, and each data route maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge, with a per-service allowlist. The API layer holds no SQL.
 
 ### Conventions
 
@@ -425,7 +437,8 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 
 | Access | Routes |
 | --- | --- |
-| Open | `GET /api/health`, `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`, `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id` |
+| Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
+| Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/forum-source`, `POST /api/ingest/gaps`. Drafts also need an `Idempotency-Key` header equal to the draft's `url_sha256` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
 | Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
@@ -433,6 +446,7 @@ Base URL `http://127.0.0.1:3000`. Every route is JSON in, JSON out, and each one
 The extension routes stay open on purpose. The API binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If the API is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
+Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id and review/queue. ingest-api serves ingest/*, review/action, review/delete, tracking, comments and me/delete. capture-api serves extension/*, review/read-terms and health. Capture items report `decision: queued` when ingest-api was unreachable.
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
@@ -454,7 +468,11 @@ The extension routes stay open on purpose. The API binds to `127.0.0.1` and the 
 | POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen, or `save` to edit without changing status |
 | POST | `/api/review/delete` | `api_delete_competition` | Permanently delete a listing (`{ competitionId }`) |
 | POST | `/api/review/read-terms` | `api_get_competition` (read only) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
-| POST | `/api/extension/capture` | `api_ingest_competition`, `api_attach_forum_source` | Classify a captured page and create listings |
+| POST | `/api/extension/capture` | none (calls ingest-api) | Classify a captured page and queue or create listings |
+| GET | `/api/extension/outbox` | none | Outbox counts: queued, dead |
+| POST | `/api/ingest/drafts` | `api_ingest_competition` | ingest-api: store one draft as `PENDING` (service key) |
+| POST | `/api/ingest/forum-source` | `api_attach_forum_source` | ingest-api: link a listing to a forum thread (service key) |
+| POST | `/api/ingest/gaps` | `api_fill_competition_gaps` | ingest-api: fill empty fields on an existing listing (service key) |
 | POST | `/api/extension/enter` | `api_get_competition` | Start the entry agent |
 | GET | `/api/extension/jobs/:id` | — | Poll an extension job |
 
@@ -661,14 +679,15 @@ Needs a token. Body: `{ "confirmEmail": "you@example.com" }`, which must match t
 ### Example session
 
 ```sh
-curl -s http://127.0.0.1:3000/api/health
+curl -s http://127.0.0.1:3300/api/health
+curl -s -X POST http://127.0.0.1:3300/api/competitions/list -H 'content-type: application/json' -d '{}'
 
-JOB=$(curl -s -X POST http://127.0.0.1:3000/api/extension/capture \
+JOB=$(curl -s -X POST http://127.0.0.1:3100/api/extension/capture \
   -H 'content-type: application/json' \
   -d '{"url":"https://example.com/win","title":"Win a car","text":"Enter our free prize draw for a car. Closes 31 May 2027."}' \
   | python3 -c 'import sys,json; print(json.load(sys.stdin)["jobId"])')
 
-curl -s "http://127.0.0.1:3000/api/extension/jobs/$JOB"
+curl -s "http://127.0.0.1:3100/api/extension/jobs/$JOB"
 ```
 
 ## Database Management & SQL Execution
@@ -816,8 +835,8 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
 | `npm run e2e` | glassbox journeys for both apps |
-| `npm run api` | Start the HTTP API in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A restart drops in-flight capture and entry jobs (stored listings are kept) |
-| `npm run api:once --workspace comp-pulse-workers` | Start the HTTP API without watching |
+| `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture-api restart drops in-flight capture and entry jobs (stored listings and the outbox are kept) |
+| `npm run read-api:once` / `ingest-api:once` / `capture-api:once --workspace comp-pulse-workers` | Start one service without watching |
 | `npm run ingest` | Run the CLI ingestion pipeline |
 | `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --entry` adds the entry model) |
 | `npm run llm:down` | Unload all LM Studio models |

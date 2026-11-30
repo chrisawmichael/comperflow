@@ -56,7 +56,7 @@
           "builder": "@angular/build:dev-server",
           "options": {
             "port": 4200,
-            "proxyConfig": "apps/comp-pulse-public/proxy.conf.json"
+            "proxyConfig": "apps/proxy.conf.cjs"
           },
           "configurations": {
             "production": {
@@ -127,7 +127,7 @@
           "builder": "@angular/build:dev-server",
           "options": {
             "port": 4300,
-            "proxyConfig": "apps/comp-pulse-backoffice/proxy.conf.json"
+            "proxyConfig": "apps/proxy.conf.cjs"
           },
           "configurations": {
             "production": {

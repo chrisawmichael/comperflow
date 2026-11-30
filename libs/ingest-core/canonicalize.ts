@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isMailtoLink, parseMailto } from '@comp-pulse/shared-models';
 
 /**
  * Query parameters that never change which competition a URL points at.
@@ -91,12 +92,6 @@ export function isTrackingParam(key: string): boolean {
 
 /** One plain address: no list, no display name, no query. */
 const EMAIL_ADDRESS = /^[^\s@<>,;?:%"()[\]\\]+@[^\s@<>,;?:%"()[\]\\]+\.[^\s@<>,;?:%"()[\]\\]+$/;
-const MAILTO = /^mailto:/i;
-
-/** True for a mailto: link, the entry route for competitions that are entered by email. */
-export function isMailtoUrl(raw: string): boolean {
-  return MAILTO.test(raw.trim());
-}
 
 /** Percent-encodes everything except unreserved characters, so one subject has one spelling. */
 function encodeSubject(subject: string): string {
@@ -115,28 +110,20 @@ function encodeSubject(subject: string): string {
  * Mirrors canonicalize_url in the database.
  */
 function canonicalizeMailto(raw: string): string {
-  const rest = raw.trim().replace(MAILTO, '').replace(/#.*$/, '');
-  const queryAt = rest.indexOf('?');
-  const address = (queryAt === -1 ? rest : rest.slice(0, queryAt)).trim();
-  const query = queryAt === -1 ? '' : rest.slice(queryAt + 1);
-  if (!EMAIL_ADDRESS.test(address)) {
+  const parts = parseMailto(raw);
+  if (!parts || !EMAIL_ADDRESS.test(parts.address)) {
     throw new Error(`Invalid URL: ${raw}`);
   }
-  let subject = '';
-  for (const param of query.split('&')) {
-    const eq = param.indexOf('=');
-    if (eq !== -1 && param.slice(0, eq).toLowerCase() === 'subject') {
-      try {
-        subject = decodeURIComponent(param.slice(eq + 1).replace(/\+/g, ' ')).replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '');
-      } catch {
-        throw new Error(`Invalid URL: ${raw}`);
-      }
-      break;
-    }
+  // parseMailto tolerates bad percent-encoding; a canonical link must not.
+  const rawSubject = /[?&]subject=([^&#]*)/i.exec(raw)?.[1] ?? '';
+  try {
+    decodeURIComponent(rawSubject.replace(/\+/g, ' '));
+  } catch {
+    throw new Error(`Invalid URL: ${raw}`);
   }
+  const { address, subject } = parts;
   return `mailto:${address.toLowerCase()}${subject ? `?subject=${encodeSubject(subject)}` : ''}`;
 }
-
 function ensureScheme(raw: string): string {
   const trimmed = raw.trim();
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed);
@@ -160,7 +147,7 @@ export function canonicalizeUrl(raw: string): string {
     throw new Error('Cannot canonicalize an empty URL');
   }
 
-  if (isMailtoUrl(raw)) {
+  if (isMailtoLink(raw)) {
     return canonicalizeMailto(raw);
   }
   let url: URL;

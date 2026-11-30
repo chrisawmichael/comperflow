@@ -1,11 +1,12 @@
 import {
   isCompetitionCategory,
+  isMailtoLink,
   type CompetitionCategory,
   type EntryFrequency,
   type ExtractedCompetitionDraft,
   type RawCompetitionPost,
 } from '@comp-pulse/shared-models';
-import { isMailtoUrl, normalizeTitle, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { normalizeTitle, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
 import { parseEntryQuestions } from './entry-questions';
 
 const FREQUENCIES: readonly EntryFrequency[] = ['one-off', 'daily', 'weekly', 'monthly', 'instant'];
@@ -170,7 +171,7 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
 
 /** An entry link: a web address, or a mailto: link for a competition entered by email. */
 export function isEntryUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value) || (isMailtoUrl(value) && tryCanonicalizeUrl(value) !== null);
+  return /^https?:\/\//i.test(value) || (isMailtoLink(value) && tryCanonicalizeUrl(value) !== null);
 }
 
 function firstString(record: Record<string, unknown>, keys: readonly string[]): string {

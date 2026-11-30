@@ -3,11 +3,12 @@ import { describe, it } from 'node:test';
 import {
   canonicalizeUrl,
   hashCanonicalUrl,
-  isMailtoUrl,
   isTrackingParam,
   normalizeTitle,
   tryCanonicalizeUrl,
 } from '../index';
+import { isMailtoLink } from '@comp-pulse/shared-models';
+import { isMailtoLink } from '@comp-pulse/shared-models';
 import { classifySimilarity, describeDedup } from '../dedup';
 import { URL_FIXTURES } from './url-fixtures';
 
@@ -62,8 +63,8 @@ describe('mailto entry links', () => {
   });
 
   it('recognises a mailto link', () => {
-    assert.equal(isMailtoUrl(' MAILTO:a@b.co'), true);
-    assert.equal(isMailtoUrl('https://example.com'), false);
+    assert.equal(isMailtoLink(' MAILTO:a@b.co'), true);
+    assert.equal(isMailtoLink('https://example.com'), false);
   });
 });
 

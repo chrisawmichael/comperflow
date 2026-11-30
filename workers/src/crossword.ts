@@ -4,7 +4,7 @@
  * description (they are not quiz questions). The detection is plain code, not the model, so a
  * small model cannot drop or invent an answer.
  */
-import { isMailtoUrl } from '@comp-pulse/ingest-core';
+import { parseMailto } from '@comp-pulse/shared-models';
 
 /** Longest listing description: one sentence from the model plus a crossword answer list. */
 export const MAX_DESCRIPTION_CHARS = 1200;
@@ -105,23 +105,6 @@ function segmentAfter(text: string, blocks: readonly CrosswordBlock[], index: nu
   return text.slice(blocks[index].end, end);
 }
 
-/** The email address and subject of a mailto link, lower-cased for matching. */
-function mailtoParts(url: string): { address: string; subject: string } {
-  const body = url.trim().replace(/^mailto:/i, '');
-  const at = body.indexOf('?');
-  const address = (at === -1 ? body : body.slice(0, at)).toLowerCase();
-  let subject = '';
-  const match = /[?&]subject=([^&]*)/i.exec(body);
-  if (match) {
-    try {
-      subject = decodeURIComponent(match[1].replace(/\+/g, ' ')).toLowerCase();
-    } catch {
-      subject = '';
-    }
-  }
-  return { address, subject };
-}
-
 /**
  * Which listing a crossword belongs to.
  *  - A page with one listing and one crossword: that listing.
@@ -144,10 +127,12 @@ export function crosswordOwner(
   let found: number | null = null;
   let foundWithSubject = false;
   urls.forEach((url, position) => {
-    if (!isMailtoUrl(url)) {
+    const parts = parseMailto(url);
+    if (!parts) {
       return;
     }
-    const { address, subject } = mailtoParts(url);
+    const address = parts.address.toLowerCase();
+    const subject = parts.subject.toLowerCase();
     if (!address || !segment.includes(address)) {
       return;
     }

@@ -1,4 +1,4 @@
-import { isMailtoLink } from '@comp-pulse/shared-models';
+import { parseMailto } from '@comp-pulse/shared-models';
 /** What a copy icon copies, and the name screen readers hear ("Copy email address"). */
 export interface CopyTarget {
   readonly value: string;
@@ -43,10 +43,11 @@ export function descriptionSegments(description: string, url: string): Descripti
 }
 /** Where the mailto address and subject end in the text, in text order. */
 function mailtoMarks(text: string, url: string): { end: number; copy: CopyTarget }[] {
-  if (!isMailtoLink(url)) {
+  const parts = parseMailto(url);
+  if (!parts) {
     return [];
   }
-  const { address, subject } = mailtoParts(url);
+  const { address, subject } = parts;
   const lower = text.toLowerCase();
   const marks: { end: number; copy: CopyTarget }[] = [];
   const addressAt = address ? lower.indexOf(address.toLowerCase()) : -1;
@@ -60,19 +61,4 @@ function mailtoMarks(text: string, url: string): { end: number; copy: CopyTarget
     marks.push({ end: subjectAt + subject.length, copy: { value: subject, label: 'subject' } });
   }
   return marks.sort((a, b) => a.end - b.end);
-}
-function mailtoParts(url: string): { address: string; subject: string } {
-  const body = url.trim().replace(/^mailto:/i, '');
-  const query = body.indexOf('?');
-  const address = safeDecode(query === -1 ? body : body.slice(0, query)).trim();
-  const match = /[?&]subject=([^&]*)/i.exec(body);
-  const subject = match ? safeDecode(match[1].replace(/\+/g, ' ')).trim() : '';
-  return { address, subject };
-}
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
 }

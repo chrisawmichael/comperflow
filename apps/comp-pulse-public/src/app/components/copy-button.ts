@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { createCopyState } from './copy-state';
 /** A small copy icon (two squares). Copies `value` as plain text, line breaks included. */
 @Component({
   selector: 'cp-copy-button',
@@ -62,28 +63,11 @@ export class CopyButton {
   readonly value = input.required<string>();
   /** What is copied, as read out: "email address", "subject", "answers". */
   readonly label = input.required<string>();
-  protected readonly copied = signal(false);
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  constructor() {
-    inject(DestroyRef).onDestroy(() => this.clearTimer());
-  }
+  private readonly state = createCopyState();
+  protected readonly copied = this.state.copied;
   protected async copy(event: Event): Promise<void> {
     // Copying must never count as a click on the row or card around it.
     event.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(this.value());
-    } catch {
-      // Clipboard needs a secure context and permission; without it the text stays selectable.
-      return;
-    }
-    this.copied.set(true);
-    this.clearTimer();
-    this.timer = setTimeout(() => this.copied.set(false), 1500);
-  }
-  private clearTimer(): void {
-    if (this.timer !== null) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    await this.state.copy(this.value());
   }
 }

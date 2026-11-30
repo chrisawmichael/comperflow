@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { INGEST_FUNCTIONS, READ_FUNCTIONS, SQL_FUNCTIONS, createFunctionCaller, type SqlFunction } from '../src/db';
+import { INGEST_FUNCTIONS, READ_FUNCTIONS, createFunctionCaller, type SqlFunction } from '../src/db';
 
 function fakePool() {
   const queries: string[] = [];
@@ -35,19 +35,11 @@ describe('function allowlists', () => {
   it('rejects names outside the union and malformed names', async () => {
     const { pool } = fakePool();
     for (const caller of [
-      createFunctionCaller(pool),
       createFunctionCaller(pool, READ_FUNCTIONS),
       createFunctionCaller(pool, INGEST_FUNCTIONS),
     ]) {
       await assert.rejects(caller.call('api_drop_everything' as SqlFunction, {}));
       await assert.rejects(caller.call('api_list_labels; DROP TABLE x' as SqlFunction, {}));
     }
-  });
-
-  it('keeps SQL_FUNCTIONS as the union of both lists', () => {
-    assert.deepEqual(
-      [...SQL_FUNCTIONS].sort(),
-      [...new Set([...READ_FUNCTIONS, ...INGEST_FUNCTIONS])].sort(),
-    );
   });
 });

@@ -258,7 +258,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- |
 | Extension panel | `apps/comp-pulse-extension/src/content.ts` | Shadow-DOM UI, two buttons, status line, log; `popup.ts` toggles it per site | `background.ts` via messages | Panel gone; page unaffected |
 | Extension worker | `background.ts`, `config.ts`, `manifest.json` | All network calls, `API_BASE`, host permissions | capture-api | "Could not reach Comp-Pulse" |
-| capture-api | `workers/src/capture-api.ts` (`node:http`, no framework) | Routing, CORS, body caps, 202 + job id, error codes | jobs, LLM, ingest-api, read-api | No capture or entry at all |
+| capture-api | `workers/src/capture-api.ts` (route list on `http-kit.ts` `createJsonService`, `node:http`, no framework) | Routing (405/404 come from the route table), CORS, body caps, 202 + job id, error codes | jobs, LLM, ingest-api, read-api | No capture or entry at all |
 | Job registry | `workers/src/jobs.ts` | Status snapshots, background execution | in-process only | Job status lost; rows already written survive |
 | Terms reader | `workers/src/terms.ts`, `safe-fetch.ts`, `terms-text.ts` | SSRF-safe fetch of a terms link and one model call for dates and details. Capture uses it to fill empty fields; `POST /api/review/read-terms` uses it for suggestions only | LLM, public web | Terms not read; capture still succeeds |
 | Classifier | `workers/src/capture.ts` | Page type, draft extraction, per-draft error isolation | LLM, ingest-api | Capture fails per page, not per batch |
@@ -267,8 +267,8 @@ stateDiagram-v2
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |
 | LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | API starts, extension routes answer `503 llm_unavailable` |
-| ingest-api | `workers/src/ingest-api.ts`, `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (8 functions) | db.ts | Captures queue in the outbox but do not land |
-| read-api | `workers/src/read-api.ts` | Public and admin queries, no write surface (10 functions) | db.ts | Directory and review queue down; capture still queues |
+| ingest-api | `workers/src/ingest-api.ts` (route list), `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (8 functions) | db.ts | Captures queue in the outbox but do not land |
+| read-api | `workers/src/read-api.ts` (route list) | Public and admin queries, no write surface (10 functions) | db.ts | Directory and review queue down; capture still queues |
 | Outbox | `workers/src/outbox.ts`, `outbox-flusher.ts` | One JSON file per undelivered draft, retry with backoff, dead files for permanent errors | ingest-api | Queued drafts wait on disk; none lost |
 | Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`, 18-function allowlist split into read and ingest lists | Postgres | Every data route 5xx |
 | Postgres | `database/` | Dedup funnel, constraints, status rules | — | Everything data-side down |

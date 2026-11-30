@@ -622,7 +622,7 @@ export const TRUNCATED_REPLY_MESSAGE =
 /** Plain-language notices for anything on the page that this capture did not take in. */
 export function captureWarnings(
   page: CapturedPage,
-  analysis: Pick<ParsedPageAnalysis, 'overLimit' | 'sharedLink'> & { readonly answersTruncated?: number },
+  analysis: Pick<ParsedPageAnalysis, 'overLimit' | 'sharedLink' | 'answersTruncated'>,
   maxCompetitions: number,
 ): string[] {
   const warnings: string[] = [];
@@ -645,7 +645,7 @@ export function captureWarnings(
         'left out: listings are matched by their link.',
     );
   }
-  if ((analysis.answersTruncated ?? 0) > 0) {
+  if (analysis.answersTruncated > 0) {
     warnings.push(
       'The crossword answers on this page are too long for a listing description, so the last answers were left out.',
     );

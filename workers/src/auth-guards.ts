@@ -18,7 +18,16 @@ export interface AuthGuards {
   optionalUser(req: IncomingMessage): Promise<AuthUser | null>;
   requireAdmin(req: IncomingMessage): Promise<AuthUser>;
   isAdmin(user: AuthUser): Promise<boolean>;
-  enforceRateLimit(limiter: RateLimiter, userId: string): void;
+}
+
+/** Takes one token for `key` from `limiter`; throws 429 with Retry-After when the window is spent. */
+export function enforceRateLimit(limiter: RateLimiter, key: string): void {
+  const result = limiter.take(key);
+  if (!result.allowed) {
+    throw new ApiHttpError(429, 'rate_limited', 'Too many requests, try again later', {
+      'retry-after': String(result.retryAfterSeconds),
+    });
+  }
 }
 
 export function createAuthGuards(options: {
@@ -76,14 +85,5 @@ export function createAuthGuards(options: {
     return user;
   }
 
-  function enforceRateLimit(limiter: RateLimiter, userId: string): void {
-    const result = limiter.take(userId);
-    if (!result.allowed) {
-      throw new ApiHttpError(429, 'rate_limited', 'Too many requests, try again later', {
-        'retry-after': String(result.retryAfterSeconds),
-      });
-    }
-  }
-
-  return { requireUser, optionalUser, requireAdmin, isAdmin, enforceRateLimit };
+  return { requireUser, optionalUser, requireAdmin, isAdmin };
 }

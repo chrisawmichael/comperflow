@@ -1,15 +1,6 @@
 /** HTTP client for the few reads capture-api needs from read-api. */
-import type { EntryQuestion } from '@comp-pulse/shared-models';
+import type { CompetitionDetailResponse } from '@comp-pulse/shared-models';
 import { ApiHttpError } from './http-kit';
-
-export interface CompetitionDetail {
-  readonly competition?: {
-    readonly title?: string;
-    readonly promoter?: string | null;
-    readonly termsUrl?: string | null;
-    readonly entryQuestions?: readonly EntryQuestion[];
-  };
-}
 
 export interface ReadClientUser {
   readonly id: string;
@@ -18,7 +9,7 @@ export interface ReadClientUser {
 }
 
 export interface ReadClient {
-  getCompetition(competitionId: string): Promise<CompetitionDetail | null>;
+  getCompetition(competitionId: string): Promise<CompetitionDetailResponse | null>;
   /** Resolves the caller from their bearer token. Throws ApiHttpError 401, 403 or 503. */
   me(authorization: string | undefined): Promise<ReadClientUser>;
 }
@@ -58,7 +49,7 @@ export function createReadClient(options: ReadClientOptions): ReadClient {
       if (!response.ok) {
         throw new ApiHttpError(503, 'read_api_unavailable', `read-api answered ${response.status}`);
       }
-      return (await response.json()) as CompetitionDetail;
+      return (await response.json()) as CompetitionDetailResponse;
     },
     async me(authorization) {
       if (!authorization) {

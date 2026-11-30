@@ -3,7 +3,7 @@
  * connection: drafts go to ingest-api through the outbox, reads go to read-api.
  * Admin identity for read-terms is resolved by read-api's GET /api/me.
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
 import {
   MAX_CAPTURE_HTML_CHARS,
   MAX_CAPTURE_TEXT_CHARS,
@@ -17,17 +17,14 @@ import {
 import { capturePage, type EnrichFromTerms } from './capture';
 import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
+import { enforceRateLimit } from './auth-guards';
 import {
   ApiHttpError,
-  DEFAULT_ALLOWED_ORIGINS,
-  corsHeaders,
-  describe,
-  isAllowedOrigin,
+  createJsonService,
   readJson,
   requireString,
   requireUuid,
-  sendJson,
-  toHttpError,
+  type Route,
 } from './http-kit';
 import type { IngestClient } from './ingest-client';
 import { JobRegistry } from './jobs';
@@ -66,22 +63,20 @@ const CAPTURE_BODY_LIMIT = 2_000_000;
 /** Body ceiling for pasted terms. */
 const TERMS_BODY_LIMIT = 512 * 1024;
 
+function requireLlm(llm: LlmProvider | undefined): LlmProvider {
+  if (!llm) {
+    throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
+  }
+  return llm;
+}
+
 const TERMS_ERRORS = {
   blocked: { status: 400, code: 'terms_url_blocked' },
   unsupported: { status: 422, code: 'terms_unsupported' },
   failed: { status: 502, code: 'terms_fetch_failed' },
 } as const;
 
-const KNOWN_PATHS = new Set([
-  '/api/health',
-  '/api/extension/capture',
-  '/api/extension/enter',
-  '/api/extension/outbox',
-  '/api/review/read-terms',
-]);
-
 export function createCaptureApiServer(options: CaptureApiServerOptions): Server {
-  const allowedOrigins = options.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS;
   const log = options.log ?? (() => undefined);
   const maxBodyBytes = options.maxBodyBytes ?? 1_000_000;
   const jobs = new JobRegistry();
@@ -107,193 +102,119 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
     }
   }
 
-  return createServer((req, res) => {
-    handle(req, res).catch((error: unknown) => {
-      log(`Unhandled request error: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
-      if (!res.headersSent) {
-        sendJson(res, 500, { error: { code: 'internal_error', message: 'Unexpected server error' } }, null);
-      } else {
-        res.end();
-      }
-    });
-  });
-
-  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-    const origin = req.headers.origin;
-    const corsOrigin = typeof origin === 'string' && isAllowedOrigin(origin, allowedOrigins, true) ? origin : null;
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, corsHeaders(corsOrigin));
-      res.end();
-      return;
+  async function readTermsRoute(req: IncomingMessage): Promise<TermsReadResponse> {
+    // read-api decides who is an admin; this service only forwards the caller's token.
+    const user = await options.reader.me(req.headers.authorization);
+    if (!user.isAdmin) {
+      throw new ApiHttpError(403, 'forbidden', 'Administrator access is required');
     }
+    const llm = requireLlm(options.llm);
+    const body = await readJson(req, TERMS_BODY_LIMIT);
+    const competitionId = requireString(body, 'competitionId');
+    requireUuid(competitionId, 'competitionId');
+    const pasted = typeof body['text'] === 'string' ? body['text'].trim() : '';
+    const bodyUrl = typeof body['termsUrl'] === 'string' ? body['termsUrl'].trim() : '';
+    const competition = (await options.reader.getCompetition(competitionId))?.competition;
+    if (!competition) {
+      throw new ApiHttpError(404, 'not_found', 'Competition not found');
+    }
+    const termsUrl = bodyUrl || competition.termsUrl?.trim() || '';
+    if (pasted === '' && termsUrl === '') {
+      throw new ApiHttpError(400, 'invalid_request', 'Paste the terms text or provide a terms URL');
+    }
+    enforceRateLimit(termsLimiter, user.id);
+    const findings = await readTermsOrThrow(
+      {
+        text: pasted === '' ? undefined : pasted.slice(0, MAX_TERMS_TEXT_CHARS),
+        url: termsUrl,
+        title: competition.title,
+        promoter: competition.promoter ?? null,
+      },
+      llm,
+    );
+    return { source: pasted === '' ? 'url' : 'text', findings };
+  }
 
-    try {
-      const method = req.method ?? 'GET';
-      const path = url.pathname;
+  async function captureRoute(req: IncomingMessage): Promise<{ jobId: string }> {
+    const llm = requireLlm(options.llm);
+    const body = await readJson(req, Math.max(maxBodyBytes, CAPTURE_BODY_LIMIT));
+    const url = requireString(body, 'url');
+    const title = requireString(body, 'title');
+    const text = typeof body['text'] === 'string' ? body['text'] : '';
+    if (text.trim() === '') {
+      throw new ApiHttpError(400, 'invalid_request', '"text" is required');
+    }
+    const page: CapturedPage = {
+      url,
+      title: title.slice(0, 300),
+      text: text.slice(0, MAX_CAPTURE_TEXT_CHARS),
+      // The extension cuts the text before sending and says so; another caller may send more than the limit.
+      textTruncated: body['textTruncated'] === true || text.length > MAX_CAPTURE_TEXT_CHARS,
+      html: typeof body['html'] === 'string' ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS) : undefined,
+      capturedAt: new Date().toISOString(),
+    };
+    const job = jobs.start('capture', () =>
+      capturePage(page, {
+        llm,
+        answerLlm: options.agentLlm,
+        ingest: (payload) => options.submitter.submit(payload),
+        enrichFromTerms: options.enrichFromTerms ?? createTermsEnricher({ llm, fetchText: fetchTerms, ingest: options.ingest }),
+        onWarning: (message) => log(`Capture warning: ${message}`),
+      }),
+    );
+    return { jobId: job.id };
+  }
 
-      if (method === 'GET' && path === '/api/health') {
-        sendJson(res, 200, { status: 'ok', outbox: await options.submitter.counts() }, corsOrigin);
-        return;
+  async function enterRoute(req: IncomingMessage): Promise<{ jobId: string }> {
+    const agentLlm = requireLlm(options.agentLlm ?? options.llm);
+    const body = await readJson(req, maxBodyBytes);
+    const url = requireString(body, 'url');
+    let title = typeof body['title'] === 'string' ? body['title'] : undefined;
+    let stored: readonly EntryQuestion[] = [];
+    const competitionId = typeof body['competitionId'] === 'string' ? body['competitionId'] : undefined;
+    if (competitionId) {
+      requireUuid(competitionId, 'competitionId');
+      const competition = (await options.reader.getCompetition(competitionId))?.competition;
+      if (competition) {
+        title = title ?? competition.title;
+        stored = parseEntryQuestions(competition.entryQuestions);
       }
+    }
+    const entryOptions: EntryAgentOptions = {
+      ...options.entry,
+      browserPath: options.entry?.browserPath ?? resolveEntryBrowserPath(),
+      // Submitting is opt-in: filling the form and stopping is the default.
+      allowSubmit: options.entry?.allowSubmit === true,
+    };
+    const job = jobs.start('enter', async () => {
+      const { enterCompetition } = await import('./entry');
+      return enterCompetition({ url, title, questions: resolveEntryQuestions(body, stored) }, agentLlm, entryOptions);
+    });
+    return { jobId: job.id };
+  }
 
-      if (method === 'GET' && path === '/api/extension/outbox') {
-        sendJson(res, 200, await options.submitter.counts(), corsOrigin);
-        return;
-      }
-
-      const jobMatch = /^\/api\/extension\/jobs\/([^/]+)$/.exec(path);
-      if (method === 'GET' && jobMatch) {
-        const job = jobs.get(decodeURIComponent(jobMatch[1]));
+  const routes: Route[] = [
+    {
+      method: 'GET',
+      path: '/api/health',
+      handle: async () => ({ status: 'ok', outbox: await options.submitter.counts() }),
+    },
+    { method: 'GET', path: '/api/extension/outbox', handle: () => options.submitter.counts() },
+    {
+      method: 'GET',
+      path: /^\/api\/extension\/jobs\/([^/]+)$/,
+      handle({ params: [jobId] }) {
+        const job = jobs.get(jobId);
         if (!job) {
           throw new ApiHttpError(404, 'not_found', 'Capture job not found');
         }
-        sendJson(res, 200, job, corsOrigin);
-        return;
-      }
+        return job;
+      },
+    },
+    { method: 'POST', path: '/api/review/read-terms', handle: ({ req }) => readTermsRoute(req) },
+    { method: 'POST', path: '/api/extension/capture', handle: async (ctx) => ctx.json(202, await captureRoute(ctx.req)) },
+    { method: 'POST', path: '/api/extension/enter', handle: async (ctx) => ctx.json(202, await enterRoute(ctx.req)) },
+  ];
 
-      if (method === 'POST') {
-        switch (path) {
-          case '/api/review/read-terms': {
-            // read-api decides who is an admin; this service only forwards the caller's token.
-            const user = await options.reader.me(req.headers.authorization);
-            if (!user.isAdmin) {
-              throw new ApiHttpError(403, 'forbidden', 'Administrator access is required');
-            }
-            const llm = options.llm;
-            if (!llm) {
-              throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
-            }
-            const body = await readJson(req, TERMS_BODY_LIMIT);
-            requireString(body, 'competitionId');
-            const competitionId = body['competitionId'] as string;
-            requireUuid(competitionId, 'competitionId');
-            const pasted = typeof body['text'] === 'string' ? body['text'].trim() : '';
-            const bodyUrl = typeof body['termsUrl'] === 'string' ? body['termsUrl'].trim() : '';
-            const competition = (await options.reader.getCompetition(competitionId))?.competition;
-            if (!competition) {
-              throw new ApiHttpError(404, 'not_found', 'Competition not found');
-            }
-            const termsUrl = bodyUrl || competition.termsUrl?.trim() || '';
-            if (pasted === '' && termsUrl === '') {
-              throw new ApiHttpError(400, 'invalid_request', 'Paste the terms text or provide a terms URL');
-            }
-            const limit = termsLimiter.take(user.id);
-            if (!limit.allowed) {
-              throw new ApiHttpError(429, 'rate_limited', 'Too many requests, try again later', {
-                'retry-after': String(limit.retryAfterSeconds),
-              });
-            }
-            const findings = await readTermsOrThrow(
-              {
-                text: pasted === '' ? undefined : pasted.slice(0, MAX_TERMS_TEXT_CHARS),
-                url: termsUrl,
-                title: competition.title ?? '',
-                promoter: competition.promoter ?? null,
-              },
-              llm,
-            );
-            const response: TermsReadResponse = { source: pasted === '' ? 'url' : 'text', findings };
-            sendJson(res, 200, response, corsOrigin);
-            return;
-          }
-          case '/api/extension/capture': {
-            const llm = options.llm;
-            if (!llm) {
-              throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
-            }
-            const body = await readJson(req, Math.max(maxBodyBytes, CAPTURE_BODY_LIMIT));
-            requireString(body, 'url');
-            requireString(body, 'title');
-            const text = typeof body['text'] === 'string' ? body['text'] : '';
-            if (text.trim() === '') {
-              throw new ApiHttpError(400, 'invalid_request', '"text" is required');
-            }
-
-            const page: CapturedPage = {
-              url: body['url'] as string,
-              title: (body['title'] as string).slice(0, 300),
-              text: text.slice(0, MAX_CAPTURE_TEXT_CHARS),
-              // The extension cuts the text before sending and says so; another caller may send more than the limit.
-              textTruncated: body['textTruncated'] === true || text.length > MAX_CAPTURE_TEXT_CHARS,
-              html:
-                typeof body['html'] === 'string'
-                  ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS)
-                  : undefined,
-              capturedAt: new Date().toISOString(),
-            };
-
-            const job = jobs.start('capture', () =>
-              capturePage(page, {
-                llm,
-                answerLlm: options.agentLlm,
-                ingest: (payload) => options.submitter.submit(payload),
-                enrichFromTerms: options.enrichFromTerms ?? createTermsEnricher({ llm, fetchText: fetchTerms, ingest: options.ingest }),
-                onWarning: (message) => log(`Capture warning: ${message}`),
-              }),
-            );
-
-            sendJson(res, 202, { jobId: job.id }, corsOrigin);
-            return;
-          }
-          case '/api/extension/enter': {
-            const agentLlm = options.agentLlm ?? options.llm;
-            if (!agentLlm) {
-              throw new ApiHttpError(503, 'llm_unavailable', 'No local model provider is configured');
-            }
-            const body = await readJson(req, maxBodyBytes);
-            requireString(body, 'url');
-
-            let title = typeof body['title'] === 'string' ? body['title'] : undefined;
-            let stored: readonly EntryQuestion[] = [];
-
-            const competitionId =
-              typeof body['competitionId'] === 'string' ? body['competitionId'] : undefined;
-            if (competitionId) {
-              requireUuid(competitionId, 'competitionId');
-              const competition = (await options.reader.getCompetition(competitionId))?.competition;
-              if (competition) {
-                title = title ?? competition.title;
-                stored = parseEntryQuestions(competition.entryQuestions);
-              }
-            }
-
-            const entryOptions: EntryAgentOptions = {
-              ...options.entry,
-              browserPath: options.entry?.browserPath ?? resolveEntryBrowserPath(),
-              // Submitting is opt-in: filling the form and stopping is the default.
-              allowSubmit: options.entry?.allowSubmit === true,
-            };
-
-            const job = jobs.start('enter', async () => {
-              const { enterCompetition } = await import('./entry');
-              return enterCompetition(
-                { url: body['url'] as string, title, questions: resolveEntryQuestions(body, stored) },
-                agentLlm,
-                entryOptions,
-              );
-            });
-
-            sendJson(res, 202, { jobId: job.id }, corsOrigin);
-            return;
-          }
-          default:
-            break;
-        }
-      }
-
-      if (KNOWN_PATHS.has(path) || /^\/api\/extension\/jobs\/[^/]+$/.test(path)) {
-        throw new ApiHttpError(405, 'method_not_allowed', 'Use the documented method for this endpoint');
-      }
-      throw new ApiHttpError(404, 'not_found', `No route for ${req.method ?? 'GET'} ${path}`);
-    } catch (error) {
-      if (!(error instanceof ApiHttpError)) {
-        log(`Request failed: ${describe(error)}`);
-      }
-      const { status, code, message } = toHttpError(error, log);
-      const headers = error instanceof ApiHttpError ? error.headers : {};
-      sendJson(res, status, { error: { code, message } }, corsOrigin, headers);
-    }
-  }
+  return createJsonService({ routes, allowedOrigins: options.allowedOrigins, allowExtension: true, log });
 }

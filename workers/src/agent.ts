@@ -18,7 +18,7 @@ import {
   type RawCompetitionPost,
 } from '@comp-pulse/shared-models';
 import { canonicalizeUrl, hashCanonicalUrl } from '@comp-pulse/ingest-core';
-import { createFunctionCaller, createPool } from './db';
+import { INGEST_FUNCTIONS, createFunctionCaller, createPool } from './db';
 import { buildEmbeddingInput } from './extract';
 import { OllamaClient } from './ollama';
 import { ingestPosts } from './pipeline';
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
   }
 
   const pool = createPool();
-  const caller = createFunctionCaller(pool);
+  const caller = createFunctionCaller(pool, INGEST_FUNCTIONS);
 
   try {
     const report = await ingestPosts(

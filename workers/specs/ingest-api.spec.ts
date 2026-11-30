@@ -285,7 +285,15 @@ describe('ingest-api routing', () => {
       assert.equal(response.status, 404, path);
     }
     assert.equal((await fetch(`${baseUrl}/api/me`, { headers: bearer('user-token') })).status, 404);
-    assert.equal((await fetch(`${baseUrl}/api/ingest/drafts`)).status, 405);
+    const wrongMethod = await fetch(`${baseUrl}/api/ingest/drafts`);
+    assert.equal(wrongMethod.status, 405);
+    assert.equal(((await wrongMethod.json()) as { error: { code: string } }).error.code, 'method_not_allowed');
+    assert.equal((await fetch(`${baseUrl}/api/health`, { method: 'POST', body: '{}' })).status, 405);
+    const unknown = await fetch(`${baseUrl}/api/nope`, { method: 'POST', body: '{}' });
+    assert.equal(unknown.status, 404);
+    assert.equal(((await unknown.json()) as { error: { message: string } }).error.message, 'No route for POST /api/nope');
+    const options = await fetch(`${baseUrl}/api/ingest/drafts`, { method: 'OPTIONS', headers: { origin: 'http://localhost:4200' } });
+    assert.equal(options.status, 204);
     assert.equal(captured.length, 0);
     assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
   });

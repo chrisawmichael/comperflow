@@ -2,17 +2,17 @@
  * Database bridge: the only code in the workers package that talks to Postgres.
  *
  * What it is: a thin JSON-in / JSON-out wrapper over the `api_*` functions in
- * supabase/migrations/20250101000100_functions.sql. The API (api.ts), capture
- * service (capture.ts) and CLI pipeline (pipeline.ts) all go through it, so no
- * SQL exists anywhere else in the app.
+ * supabase/migrations/20250101000100_functions.sql. read-api, ingest-api and the
+ * CLI agent (agent.ts) go through it, so no SQL exists anywhere else in the app.
  *
  * How to use it:
  *   const pool = createPool();                  // reads DATABASE_URL
- *   const db = createFunctionCaller(pool);
+ *   const db = createFunctionCaller(pool, INGEST_FUNCTIONS);
  *   const page = await db.call('api_list_competitions', { limit: 20 });
  *
- * Safety: only names in SQL_FUNCTIONS can be called, and the payload always
- * travels as a single bound jsonb parameter, so callers cannot inject SQL.
+ * Safety: only names in the allow-list passed to createFunctionCaller can be
+ * called, and the payload always travels as a single bound jsonb parameter, so
+ * callers cannot inject SQL.
  */
 import { Pool } from 'pg';
 
@@ -48,13 +48,8 @@ export const INGEST_FUNCTIONS = [
   'api_auth_identity',
 ] as const;
 
-/** Every function the application may invoke through the JSON bridge (union of both services). */
-export const SQL_FUNCTIONS = [...new Set([...READ_FUNCTIONS, ...INGEST_FUNCTIONS])] as [
-  (typeof READ_FUNCTIONS)[number] | (typeof INGEST_FUNCTIONS)[number],
-  ...((typeof READ_FUNCTIONS)[number] | (typeof INGEST_FUNCTIONS)[number])[],
-];
-
-export type SqlFunction = (typeof SQL_FUNCTIONS)[number];
+/** Every function name the JSON bridge accepts (union of both services' allow-lists). */
+export type SqlFunction = (typeof READ_FUNCTIONS)[number] | (typeof INGEST_FUNCTIONS)[number];
 
 /** Calls one allowlisted database function and returns its parsed JSON result. */
 export interface FunctionCaller {
@@ -71,13 +66,13 @@ export function createPool(connectionString = process.env['DATABASE_URL'] ?? DEF
 
 /**
  * Builds a FunctionCaller on a pool. Runs `SELECT <fn>($1::jsonb)`; the function
- * name is validated against the allowlist (default: all functions; each service passes its own) (it cannot be a bound parameter) and
- * the payload is bound. Database errors (e.g. SQLSTATE 22023) propagate to the
+ * name is validated against the required `allowed` list (it cannot be a bound
+ * parameter) and the payload is bound. Database errors (e.g. SQLSTATE 22023) propagate to the
  * caller, which maps them to HTTP errors.
  */
 export function createFunctionCaller(
   pool: Pick<Pool, 'query'>,
-  allowed: readonly string[] = SQL_FUNCTIONS,
+  allowed: readonly SqlFunction[],
 ): FunctionCaller {
   return {
     async call<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {

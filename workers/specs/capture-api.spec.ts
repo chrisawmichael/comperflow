@@ -200,6 +200,17 @@ describe('capture-api surface', () => {
         assert.deepEqual(await outbox.json(), { pending: 3, dead: 1 });
         assert.equal((await fetch(`${url}/api/extension/capture`)).status, 405);
         assert.equal((await fetch(`${url}/api/extension/jobs/missing`)).status, 404);
+        const jobWrongMethod = await fetch(`${url}/api/extension/jobs/missing`, { method: 'POST', body: '{}' });
+        assert.equal(jobWrongMethod.status, 405);
+        const unknown = await fetch(`${url}/api/nope`);
+        assert.equal(unknown.status, 404);
+        assert.equal(((await unknown.json()) as { error: { message: string } }).error.message, 'No route for GET /api/nope');
+        const options = await fetch(`${url}/api/extension/capture`, {
+          method: 'OPTIONS',
+          headers: { origin: 'chrome-extension://abc' },
+        });
+        assert.equal(options.status, 204);
+        assert.equal(options.headers.get('access-control-allow-origin'), 'chrome-extension://abc');
       },
       { submitter: { ...submitterStub(), counts: async () => ({ pending: 3, dead: 1 }) } },
     );

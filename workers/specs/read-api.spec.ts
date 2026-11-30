@@ -172,6 +172,17 @@ describe('read-api', () => {
     assert.equal(captured.length, 0);
     assert.equal((await fetch(`${baseUrl}/api/labels`, { method: 'POST', headers: json(), body: '{}' })).status, 405);
     assert.equal((await fetch(`${baseUrl}/api/review/queue`)).status, 405);
+    const detail = await fetch(`${baseUrl}/api/competitions/${COMP_ID}`, { method: 'POST', headers: json(), body: '{}' });
+    assert.equal(detail.status, 405);
+    assert.equal(((await detail.json()) as { error: { code: string } }).error.code, 'method_not_allowed');
+    const unknown = await fetch(`${baseUrl}/api/nope`);
+    assert.equal(unknown.status, 404);
+    assert.equal(((await unknown.json()) as { error: { message: string } }).error.message, 'No route for GET /api/nope');
+  });
+  it('answers OPTIONS with 204 and CORS headers on any path', async () => {
+    const response = await fetch(`${baseUrl}/api/nope`, { method: 'OPTIONS', headers: { origin: 'http://localhost:4200' } });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:4200');
   });
 
   it('only allows configured origins and no extension origins', async () => {

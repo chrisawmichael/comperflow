@@ -74,7 +74,7 @@ comp-pulse/
 │   │   ├── capture.ts           # Page classification & capture service
 │   │   ├── draft-fields.ts      # Entry-detail schema, prompt rules & validation
 │   │   ├── db.ts                # JSON-in / JSON-out Postgres function bridge
-│   │   ├── capture-server.ts    # Process wiring per service (+ ingest-server.ts, read-server.ts)
+│   │   ├── capture-server.ts    # Process wiring per service via runService (+ ingest-server.ts, read-server.ts); routes are lists served by http-kit createJsonService
 │   │   ├── extract.ts / pipeline.ts # CLI extraction & batch ingest
 │   │   ├── entry.ts             # glassbox entry agent (fills, never submits)
 │   │   ├── llm.ts / llm-types.ts # Provider factory, model roles, LlmProvider contract

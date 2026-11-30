@@ -1,13 +1,9 @@
 import { createJwtVerifier, parseAdminEmails } from './auth';
 import { READ_FUNCTIONS, createFunctionCaller, createPool } from './db';
+import { resolvePort, runService } from './http-kit';
 import { createReadApiServer } from './read-api';
 
-function resolvePort(): number {
-  const parsed = Number.parseInt(process.env['READ_API_PORT'] ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 3300;
-}
-
-const port = resolvePort();
+const port = resolvePort('READ_API_PORT', 3300);
 const host = process.env['HOST'] || '127.0.0.1';
 const pool = createPool();
 const caller = createFunctionCaller(pool, READ_FUNCTIONS);
@@ -30,17 +26,4 @@ const server = createReadApiServer({
   publicConfig: supabaseAnonKey ? { supabaseUrl, supabaseAnonKey } : undefined,
 });
 
-server.listen(port, host, () => {
-  const address = server.address();
-  const actualPort = typeof address === 'object' && address ? address.port : port;
-  console.log(`Comp-Pulse read-api listening on http://${host}:${actualPort}`);
-});
-
-async function shutdown(signal: string): Promise<void> {
-  console.log(`Received ${signal}, shutting down.`);
-  server.close();
-  await pool.end();
-  process.exit(0);
-}
-process.on('SIGINT', () => void shutdown('SIGINT'));
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
+runService(server, { name: 'read-api', port, host, onShutdown: () => pool.end() });

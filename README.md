@@ -100,7 +100,7 @@ comp-pulse/
 │   │   ├── ingest-server.ts        # ingest-api wiring: pool, INGEST_FUNCTIONS allowlist
 │   │   ├── read-api.ts             # read-api routes (:3300): queries only
 │   │   ├── read-server.ts          # read-api wiring: pool, READ_FUNCTIONS allowlist
-│   │   ├── http-kit.ts / auth-guards.ts / service-key.ts / ingest-validate.ts  # Shared HTTP helpers, auth, service key, ingest validation
+│   │   ├── http-kit.ts / auth-guards.ts / service-key.ts / ingest-validate.ts  # Route-table server (createJsonService), runService, HTTP helpers; auth guards, service key, ingest validation
 │   │   ├── ingest-client.ts / read-client.ts   # capture-api's HTTP clients for the other two services
 │   │   ├── outbox.ts / outbox-flusher.ts       # Durable file outbox and retry loop
 │   │   ├── db.ts                   # JSON-in / JSON-out Postgres function bridge

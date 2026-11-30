@@ -12,6 +12,7 @@ import {
   parseSuggestedLabel,
 } from '../src/capture';
 import { LlmTruncatedError } from '../src/llm-types';
+import { DraftQueuedError } from '../src/outbox-flusher';
 import { parseDraftExtras } from '../src/draft-fields';
 import { BOOM_RADIO_PAGE, BOOM_RADIO_QUESTIONS, BOOM_RADIO_REPLY } from './fixtures/boom-radio';
 import { FORUM_ANSWER_GLEAM_URL, FORUM_ANSWER_LINES, forumAnswerPage } from './fixtures/forum-answer-post';
@@ -534,6 +535,57 @@ describe('capture gap filling', () => {
   });
 });
 
+describe('capture with ingest-api unavailable', () => {
+  const llm = {
+    complete: async () => reply({ termsUrl: 'https://acme.example/terms' }),
+    embed: async () => [],
+  };
+  it('reports a queued draft without gap fill, terms or forum attach', async () => {
+    const touched: string[] = [];
+    const result = await capturePage(page, {
+      llm: llm as never,
+      ingest: async () => {
+        throw new DraftQueuedError('a'.repeat(64), 'connection refused');
+      },
+      fillGaps: async () => {
+        touched.push('gaps');
+        return { filled: [] };
+      },
+      enrichFromTerms: async () => {
+        touched.push('terms');
+        return [];
+      },
+      attachForum: async () => {
+        touched.push('forum');
+      },
+    });
+    assert.deepEqual(touched, []);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.captured.length, 1);
+    assert.equal(result.captured[0].decision, 'queued');
+    assert.equal(result.captured[0].competitionId, null);
+    assert.equal(result.captured[0].title, 'Win a car');
+  });
+  it('passes the forum thread to ingest and reports other ingest failures as errors', async () => {
+    const contexts: unknown[] = [];
+    await capturePage(page, {
+      llm: llm as never,
+      ingest: async (_payload, context) => {
+        contexts.push(context);
+        throw new Error('rejected');
+      },
+    });
+    assert.deepEqual(contexts, [{ forum: null }]);
+    const failed = await capturePage(page, {
+      llm: llm as never,
+      ingest: async () => {
+        throw new Error('rejected');
+      },
+    });
+    assert.match(failed.errors[0], /rejected/);
+    assert.deepEqual(failed.captured, []);
+  });
+});
 describe('capture terms enrichment', () => {
   const llm = {
     complete: async () => reply({ termsUrl: 'https://acme.example/terms' }),

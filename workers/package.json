@@ -5,8 +5,8 @@
   "description": "Local AI processing hub and JSON API for Comp-Pulse",
   "type": "module",
   "scripts": {
-    "api": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/server.ts",
-    "api:once": "node --env-file-if-exists=../.env --import tsx src/server.ts",
+    "capture-api": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/capture-server.ts",
+    "capture-api:once": "node --env-file-if-exists=../.env --import tsx src/capture-server.ts",
     "read-api": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/read-server.ts",
     "read-api:once": "node --env-file-if-exists=../.env --import tsx src/read-server.ts",
     "ingest-api": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/ingest-server.ts",

@@ -27,9 +27,11 @@ export interface CaptureForum {
 
 /** One listing the capture produced, with the funnel decision that placed it. */
 export interface CapturedListing {
-  readonly competitionId: string;
+  /** Null while the listing is `queued`: ingest-api has not stored it yet. */
+  readonly competitionId: string | null;
   readonly title: string;
-  readonly decision: IngestDecision;
+  /** `queued` means ingest-api was unreachable; the draft is saved and will be delivered later. */
+  readonly decision: IngestDecision | 'queued';
   readonly tier: DedupTier | null;
   readonly similarity: number | null;
   readonly channelAppended: boolean;

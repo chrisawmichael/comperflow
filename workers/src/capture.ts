@@ -17,6 +17,8 @@ import {
 import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
 import { MAX_MODEL_DESCRIPTION_CHARS, appendAnswers, crosswordOwner, findCrosswords, formatAnswers } from './crossword';
 import { dropCopiedExampleQuestions } from './entry-questions';
+import type { OutboxForum } from './outbox';
+import { DraftQueuedError } from './outbox-flusher';
 import {
   EXAMPLE_CASH_PRIZE,
   EXAMPLE_MAILTO_ADDRESS,
@@ -430,7 +432,14 @@ export interface CaptureDependencies {
    * skipped: the capture model is not used for it, because it invents answers the page lacks.
    */
   readonly answerLlm?: LlmProvider;
-  readonly ingest: (payload: IngestCompetitionPayload) => Promise<IngestCompetitionResponse>;
+  /**
+   * Stores one draft. May reject with DraftQueuedError when the draft was saved for a later retry
+   * (the capture then reports it as `queued`). `forum` is the thread the draft came from, if any.
+   */
+  readonly ingest: (
+    payload: IngestCompetitionPayload,
+    context: { readonly forum: OutboxForum | null },
+  ) => Promise<IngestCompetitionResponse>;
   readonly attachForum?: (payload: {
     competitionId: string;
     forumSlug: string;
@@ -518,7 +527,34 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
         );
       }
 
-      const response = await deps.ingest({ source, draft, embedding });
+      let response: IngestCompetitionResponse;
+      try {
+        response = await deps.ingest(
+          { source, draft, embedding },
+          {
+            forum: analysis.forum
+              ? { slug: analysis.forum.slug, name: analysis.forum.name, threadUrl: page.url, threadTitle: page.title }
+              : null,
+          },
+        );
+      } catch (error) {
+        if (error instanceof DraftQueuedError) {
+          // The outbox delivers it later and then does the forum link and gap fill.
+          captured.push({
+            competitionId: null,
+            title: draft.title,
+            decision: 'queued',
+            tier: null,
+            similarity: null,
+            channelAppended: false,
+            status: 'pending',
+            filled: [],
+            termsRead: false,
+          });
+          continue;
+        }
+        throw error;
+      }
       let filled: readonly string[] = [];
       if (response.decision !== 'inserted' && deps.fillGaps) {
         try {

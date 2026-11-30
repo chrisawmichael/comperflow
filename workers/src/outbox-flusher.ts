@@ -2,13 +2,19 @@
  * Delivers drafts to ingest-api through the outbox. `submit` tries once and
  * either returns the response or throws DraftQueuedError (the draft is safe on
  * disk and the flush loop retries it). Retrying is safe because ingest-api's
- * URL-hash dedup answers `duplicate` for a draft it already stored.
+ * URL-hash dedup answers `duplicate` for a draft it already stored. Forum link
+ * and gap fill happen inside the ingest call, so a delivery needs no follow-up
+ * calls; `onDelivered` is for best-effort extras such as reading the terms.
  */
-import type { IngestCompetitionPayload, IngestCompetitionResponse } from '@comp-pulse/shared-models';
+import { draftOutboxKey } from '@comp-pulse/ingest-core';
+import type {
+  ExtractedCompetitionDraft,
+  IngestCompetitionPayload,
+  IngestCompetitionResponse,
+} from '@comp-pulse/shared-models';
 import { describe } from './http-kit';
-import { ingestIdempotencyKey } from './ingest-validate';
 import { IngestClientError, type IngestClient } from './ingest-client';
-import type { Outbox, OutboxCounts, OutboxEntry, OutboxForum } from './outbox';
+import type { Outbox, OutboxCounts, OutboxEntry } from './outbox';
 
 export const BASE_BACKOFF_MS = 5_000;
 export const MAX_BACKOFF_MS = 5 * 60_000;
@@ -30,12 +36,8 @@ export class DraftQueuedError extends Error {
   }
 }
 
-export interface SubmitContext {
-  readonly forum: OutboxForum | null;
-}
-
 export interface DraftSubmitter {
-  submit(payload: IngestCompetitionPayload, context: SubmitContext): Promise<IngestCompetitionResponse>;
+  submit(payload: IngestCompetitionPayload): Promise<IngestCompetitionResponse>;
   counts(): Promise<OutboxCounts>;
 }
 
@@ -56,6 +58,8 @@ export function createOutboxSubmitter(options: {
   readonly client: IngestClient;
   readonly now?: () => number;
   readonly intervalMs?: number;
+  /** Called after a flushed (not a direct) delivery. Best effort: a rejection is logged and ignored. */
+  readonly onDelivered?: (draft: ExtractedCompetitionDraft, response: IngestCompetitionResponse) => Promise<unknown>;
   readonly log?: (message: string) => void;
 }): OutboxSubmitter {
   const { outbox, client } = options;
@@ -68,7 +72,9 @@ export function createOutboxSubmitter(options: {
   /** One delivery attempt. Returns the response, or null when the entry stays queued or went dead. */
   async function deliver(entry: OutboxEntry): Promise<{ response: IngestCompetitionResponse } | { error: unknown }> {
     try {
-      const response = await client.postDraft(entry.payload, entry.key);
+      // Entries written before the forum moved into the payload carry it at the top level.
+      const payload = entry.forum && !entry.payload.forum ? { ...entry.payload, forum: entry.forum } : entry.payload;
+      const response = await client.postDraft(payload);
       await outbox.markDelivered(entry.key);
       return { response };
     } catch (error) {
@@ -83,27 +89,12 @@ export function createOutboxSubmitter(options: {
     }
   }
 
-  /** After a flushed delivery: link the forum thread and fill gaps on a matched listing, best effort. */
+  /** After a flushed delivery: run the caller's follow-up, best effort. */
   async function afterDelivery(entry: OutboxEntry, response: IngestCompetitionResponse): Promise<void> {
-    if (response.decision !== 'inserted') {
-      try {
-        await client.fillGaps({ competitionId: response.competitionId, draft: entry.payload.draft });
-      } catch (error) {
-        log(`Outbox: could not fill gaps on ${response.competitionId}: ${describe(error)}`);
-      }
-    }
-    if (entry.forum) {
-      try {
-        await client.attachForum({
-          competitionId: response.competitionId,
-          forumSlug: entry.forum.slug,
-          forumName: entry.forum.name,
-          threadUrl: entry.forum.threadUrl,
-          threadTitle: entry.forum.threadTitle,
-        });
-      } catch (error) {
-        log(`Outbox: could not link forum thread for ${response.competitionId}: ${describe(error)}`);
-      }
+    try {
+      await options.onDelivered?.(entry.payload.draft, response);
+    } catch (error) {
+      log(`Outbox: follow-up after delivering ${response.competitionId} failed: ${describe(error)}`);
     }
   }
 
@@ -136,9 +127,9 @@ export function createOutboxSubmitter(options: {
   }
 
   return {
-    async submit(payload, context) {
-      const key = ingestIdempotencyKey(payload.draft);
-      const entry = await outbox.enqueue(key, payload, context.forum);
+    async submit(payload) {
+      const key = draftOutboxKey(payload.draft);
+      const entry = await outbox.enqueue(key, payload);
       if (inFlight.has(key)) {
         throw new DraftQueuedError(key, 'a delivery of this draft is already in progress');
       }

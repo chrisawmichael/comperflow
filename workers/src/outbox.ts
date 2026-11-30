@@ -1,24 +1,17 @@
 /**
  * Durable outbox for drafts waiting to reach ingest-api: a directory with one
- * JSON file per draft. The file name is the idempotency key, so enqueueing the
+ * JSON file per draft. The file name is the draft's outbox key, so enqueueing the
  * same draft twice leaves one entry. Writes are atomic (temp file, then rename).
  */
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { IngestCompetitionPayload } from '@comp-pulse/shared-models';
-
-/** Forum thread a draft came from, kept so the flusher can link it after delivery. */
-export interface OutboxForum {
-  readonly slug: string;
-  readonly name: string;
-  readonly threadUrl: string;
-  readonly threadTitle?: string;
-}
+import type { IngestCompetitionPayload, IngestForumLink } from '@comp-pulse/shared-models';
 
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: IngestCompetitionPayload;
-  readonly forum: OutboxForum | null;
+  /** Only in entries written before the forum moved into the payload; the flusher merges it in. */
+  readonly forum?: IngestForumLink | null;
   readonly createdAt: number;
   readonly attempts: number;
   /** Epoch milliseconds. The entry is not retried before this. */
@@ -32,7 +25,7 @@ export interface OutboxCounts {
 }
 
 export interface Outbox {
-  enqueue(key: string, payload: IngestCompetitionPayload, forum: OutboxForum | null): Promise<OutboxEntry>;
+  enqueue(key: string, payload: IngestCompetitionPayload): Promise<OutboxEntry>;
   get(key: string): Promise<OutboxEntry | null>;
   /** Entries whose next attempt time has passed, oldest first. */
   due(now: number): Promise<OutboxEntry[]>;
@@ -110,11 +103,10 @@ export function createOutbox(options: { readonly dir: string; readonly now?: () 
   }
 
   return {
-    async enqueue(key, payload, forum) {
+    async enqueue(key, payload) {
       const entry: OutboxEntry = {
         key,
         payload,
-        forum,
         createdAt: now(),
         attempts: 0,
         nextAttemptAt: now(),

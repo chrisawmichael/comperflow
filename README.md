@@ -84,7 +84,8 @@ comp-pulse/
 │   │   ├── 20250101001700_books_label.sql # books label
 │   │   ├── 20250101001800_suggested_label.sql # suggested_label column and api_label_suggestions
 │   │   ├── 20250101001900_more_labels.sql    # five more labels; cars and books widened
-│   │   └── 20250101002000_mailto_entry_urls.sql # canonicalize_url accepts mailto: entry links
+│   │   ├── 20250101002000_mailto_entry_urls.sql # canonicalize_url accepts mailto: entry links
+│   │   └── 20250101002100_ingest_forum_and_gaps.sql # api_ingest_competition also fills gaps and links the forum thread
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -438,7 +439,7 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 | Access | Routes |
 | --- | --- |
 | Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
-| Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/forum-source`, `POST /api/ingest/gaps`. Drafts also need an `Idempotency-Key` header equal to the draft's `url_sha256` |
+| Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
 | Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
@@ -470,8 +471,7 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | POST | `/api/review/read-terms` | `api_get_competition` (read only) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
 | POST | `/api/extension/capture` | none (calls ingest-api) | Classify a captured page and queue or create listings |
 | GET | `/api/extension/outbox` | none | Outbox counts: queued, dead |
-| POST | `/api/ingest/drafts` | `api_ingest_competition` | ingest-api: store one draft as `PENDING` (service key) |
-| POST | `/api/ingest/forum-source` | `api_attach_forum_source` | ingest-api: link a listing to a forum thread (service key) |
+| POST | `/api/ingest/drafts` | `api_ingest_competition` | ingest-api: store one draft as `PENDING`; on a matched listing it also fills empty fields, and with a `forum` it links the thread, all in one call (service key) |
 | POST | `/api/ingest/gaps` | `api_fill_competition_gaps` | ingest-api: fill empty fields on an existing listing (service key) |
 | POST | `/api/extension/enter` | `api_get_competition` | Start the entry agent |
 | GET | `/api/extension/jobs/:id` | — | Poll an extension job |
@@ -538,7 +538,7 @@ Capture result:
 
 `warnings` lists, in plain words, anything on the page this capture did not take in: page text cut at the 60,000-character limit (the extension sends `textTruncated: true`, and the API also sets it when it has to cut longer text itself), or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit, the job fails with a message saying so and nothing is saved, rather than storing part of the page or failing on broken JSON.
 
-`decision` is `inserted`, `merged` or `duplicate`. Each captured entry also carries a `filled` array (empty on `inserted`). `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then `api_fill_competition_gaps` copies in details the existing listing lacks (named in `filled` on each captured entry). It never overwrites a value that is already set. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
+`decision` is `inserted`, `merged` or `duplicate`. Each captured entry also carries a `filled` array (empty on `inserted`). `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps` to copy in details the existing listing lacks (named in `filled` on each captured entry, taken from the ingest response). It never overwrites a value that is already set. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
 
 ### POST /api/extension/enter
 
@@ -736,12 +736,14 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `competitions.suggested_label` (1 to 60 characters) and redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` for it. A suggestion is kept only on a listing labelled `other`. Adds `api_label_suggestions`, which counts suggested names (case-insensitive) over pending, live and archived listings. Run `npm run db:reset` to apply it to the dev database.
 20. **`supabase/migrations/20250101001900_more_labels.sql`**
    * **Purpose:** Adds the `health-beauty`, `fashion` (Fashion & Jewellery), `pets`, `sports-outdoors` and `hobbies-crafts` labels (display order 15 to 19), and renames `cars` to Cars & Transport and `books` to Books & Entertainment (slugs unchanged). The set was chosen by comparing two UK comping directories.
-21. **`supabase/seed.sql`**
+21. **`supabase/migrations/20250101002100_ingest_forum_and_gaps.sql`**
+   * **Purpose:** Renames the existing `api_ingest_competition` to the internal `ingest_competition_core` and adds a new `api_ingest_competition` that calls it, then (when the decision is not `inserted`) `api_fill_competition_gaps`, then (when the payload has `forum`) `api_attach_forum_source`. One call is one transaction, so the forum link and gap fill cannot be lost on their own. The result is the core result plus `filled`. Idempotent.
+22. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
 Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 14, `competition_json`, `api_review_competition` and `api_fill_competition_gaps`. `api_ingest_competition` and `api_get_competition` are current in file 15. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions. File 19 redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` (these are current there; `api_get_competition` calls `competition_json`) and adds `api_label_suggestions`, making eighteen.
 
-`api_attach_forum_source` upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
+`api_attach_forum_source` (called inside `api_ingest_competition` when the draft payload has a `forum`) upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
 ### How to Run the SQL Files
 The SQL lives in `supabase/migrations/` and `supabase/seed.sql`. Postgres runs in the Supabase container as `supabase_db_comp-pulse` on port 54322.

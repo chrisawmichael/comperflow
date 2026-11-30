@@ -78,9 +78,20 @@ export interface IngestCompetitionPayload {
   readonly source: string;
   readonly draft: ExtractedCompetitionDraft;
   readonly embedding?: Embedding | null;
+  /** Forum thread the draft came from; the function links it to the listing in the same call. */
+  readonly forum?: IngestForumLink;
+}
+
+export interface IngestForumLink {
+  readonly slug: string;
+  readonly name: string;
+  readonly threadUrl: string;
+  readonly threadTitle?: string;
 }
 
 /** Payload returned by the ingestion function; mirrors `IngestResult`. */
 export interface IngestCompetitionResponse extends IngestResult {
   readonly competition: Competition | null;
+  /** Names of the fields filled on a matched listing; empty for a new one. */
+  readonly filled?: readonly string[];
 }

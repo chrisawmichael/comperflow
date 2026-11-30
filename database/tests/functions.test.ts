@@ -1271,3 +1271,64 @@ describe('books label', () => {
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
+describe('api_ingest_competition — forum link and gap fill in one call', () => {
+  const forum = { slug: 'dbtest-forum', name: 'DBTest Forum', threadUrl: 'https://forum.example.com/t/1', threadTitle: 'DBTest thread' };
+  const threadCount = async (competitionId: string): Promise<number> =>
+    Number(
+      (await db.query('SELECT count(*) AS n FROM competition_forums WHERE competition_id = $1', [competitionId])).rows[0].n,
+    );
+  it('links the forum thread when the listing is inserted and reports no filled fields', async () => {
+    const result = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-forum-1',
+      draft: draft({ title: 'DBTest Forum Insert' }),
+      forum,
+    });
+    assert.equal(result.decision, 'inserted');
+    assert.deepEqual(result.filled, []);
+    assert.equal(await threadCount(result.competitionId), 1);
+  });
+  it('fills gaps and links the forum thread when the capture merges into a listing', async () => {
+    const base = draft({ title: 'DBTest Forum Merge', url: 'https://dbtest.example.com/forum-merge' });
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-forum-2',
+      draft: base,
+    });
+    const again = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-forum-3',
+      draft: {
+        ...base,
+        entryQuestions: [{ question: 'Which city is the capital of France?', answer: 'Paris', kind: 'question' }],
+      },
+      forum,
+    });
+    assert.equal(again.competitionId, first.competitionId);
+    assert.equal(again.decision, 'duplicate');
+    assert.deepEqual(again.filled, ['entryQuestions']);
+    assert.equal(await threadCount(first.competitionId), 1);
+    const repeat = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-forum-4',
+      draft: base,
+      forum,
+    });
+    assert.deepEqual(repeat.filled, []);
+    assert.equal(await threadCount(first.competitionId), 1);
+  });
+  it('rolls the whole ingest back when the forum link is invalid', async () => {
+    const url = 'https://dbtest.example.com/forum-rollback';
+    await assert.rejects(
+      call('api_ingest_competition', {
+        source: 'dbtest',
+        sourceId: 'dbtest-forum-5',
+        draft: draft({ title: 'DBTest Forum Rollback', url }),
+        forum: { ...forum, slug: '' },
+      }),
+      /forumSlug and forumName are required/,
+    );
+    const rows = await db.query('SELECT 1 FROM competitions WHERE title = $1', ['DBTest Forum Rollback']);
+    assert.equal(rows.rowCount, 0);
+  });
+});

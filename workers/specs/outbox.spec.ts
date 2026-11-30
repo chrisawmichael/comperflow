@@ -4,11 +4,12 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { draftOutboxKey } from '@comp-pulse/ingest-core';
 import type { IngestCompetitionPayload } from '@comp-pulse/shared-models';
 import type { SqlFunction } from '../src/db';
+import { enrichDraftFromTerms } from '../src/capture';
 import { createIngestApiServer } from '../src/ingest-api';
 import { IngestClientError, createIngestClient, type IngestClient } from '../src/ingest-client';
-import { ingestIdempotencyKey } from '../src/ingest-validate';
 import { createOutbox } from '../src/outbox';
 import { BASE_BACKOFF_MS, DraftQueuedError, MAX_BACKOFF_MS, backoffMs, createOutboxSubmitter } from '../src/outbox-flusher';
 
@@ -43,39 +44,32 @@ afterEach(async () => {
 });
 
 const files = async (): Promise<string[]> => (await readdir(dir)).sort();
-const keyOf = (payload: IngestCompetitionPayload): string => ingestIdempotencyKey(payload.draft as never);
+const keyOf = (payload: IngestCompetitionPayload): string => draftOutboxKey(payload.draft);
 
 function fakeClient(behaviour: () => Promise<unknown>) {
-  const posted: string[] = [];
-  const extra: string[] = [];
+  const posted: IngestCompetitionPayload[] = [];
   const client: IngestClient = {
-    postDraft: async (_payload, key) => {
-      posted.push(key);
+    postDraft: async (payload) => {
+      posted.push(payload);
       return (await behaviour()) as never;
     },
-    attachForum: async () => {
-      extra.push('forum');
-    },
-    fillGaps: async () => {
-      extra.push('gaps');
-      return { filled: [] };
-    },
+    fillGaps: async () => ({ filled: [] }),
   };
-  return { client, posted, extra };
+  return { client, posted };
 }
 
 const inserted = { competitionId: COMP_ID, decision: 'inserted', tier: null, similarity: null, channelAppended: false, competition: null };
 
 describe('outbox store', () => {
-  it('keeps one entry per idempotency key', async () => {
+  it('keeps one entry per outbox key', async () => {
     const outbox = createOutbox({ dir, now: () => now });
     const payload = makeDraft();
     const key = keyOf(payload);
-    await outbox.enqueue(key, payload, null);
-    await outbox.enqueue(key, payload, null);
+    await outbox.enqueue(key, payload);
+    await outbox.enqueue(key, payload);
     assert.deepEqual(await files(), [`${key}.json`]);
     const other = makeDraft('https://example.com/other');
-    await outbox.enqueue(keyOf(other), other, null);
+    await outbox.enqueue(keyOf(other), other);
     assert.equal((await outbox.counts()).pending, 2);
   });
 
@@ -83,7 +77,7 @@ describe('outbox store', () => {
     const payload = makeDraft();
     const key = keyOf(payload);
     const first = createOutbox({ dir, now: () => now });
-    await first.enqueue(key, payload, null);
+    await first.enqueue(key, payload);
     await first.markRetry(key, 2, now + 10_000, 'down');
     const reopened = createOutbox({ dir, now: () => now });
     assert.deepEqual(await reopened.due(now), []);
@@ -99,7 +93,7 @@ describe('outbox store', () => {
     await writeFile(join(dir, `${bad}.json`), '{not json');
     const payload = makeDraft();
     const key = keyOf(payload);
-    await outbox.enqueue(key, payload, null);
+    await outbox.enqueue(key, payload);
     assert.equal((await outbox.due(now)).length, 1);
     await outbox.markDead(key, 'rejected');
     assert.deepEqual(await files(), [`${bad}.dead.json`, `${key}.dead.json`].sort());
@@ -118,12 +112,11 @@ describe('backoff', () => {
 
 describe('outbox submitter', () => {
   it('delivers on the first try and leaves nothing behind', async () => {
-    const { client, posted, extra } = fakeClient(async () => inserted);
+    const { client, posted } = fakeClient(async () => inserted);
     const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir }), client });
     const payload = makeDraft();
-    assert.deepEqual(await submitter.submit(payload, { forum: null }), inserted);
-    assert.deepEqual(posted, [keyOf(payload)]);
-    assert.deepEqual(extra, []);
+    assert.deepEqual(await submitter.submit(payload), inserted);
+    assert.deepEqual(posted, [payload]);
     assert.deepEqual(await files(), []);
   });
 
@@ -138,8 +131,8 @@ describe('outbox submitter', () => {
     const outbox = createOutbox({ dir, now: () => now });
     const submitter = createOutboxSubmitter({ outbox, client, now: () => now });
     const payload = makeDraft();
-    await assert.rejects(submitter.submit(payload, { forum: null }), DraftQueuedError);
-    await assert.rejects(submitter.submit(payload, { forum: null }), DraftQueuedError);
+    await assert.rejects(submitter.submit(payload), DraftQueuedError);
+    await assert.rejects(submitter.submit(payload), DraftQueuedError);
     assert.equal((await outbox.counts()).pending, 1);
     const [entry] = await outbox.due(now + MAX_BACKOFF_MS);
     assert.equal(entry.attempts, 1);
@@ -160,27 +153,99 @@ describe('outbox submitter', () => {
     });
     const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir }), client });
     const payload = makeDraft();
-    await assert.rejects(submitter.submit(payload, { forum: null }), IngestClientError);
+    await assert.rejects(submitter.submit(payload), IngestClientError);
     assert.deepEqual(await files(), [`${keyOf(payload)}.dead.json`]);
   });
 
-  it('links the forum thread and fills gaps after a flushed delivery of a matched listing', async () => {
+  it('runs onDelivered with the draft after a flushed delivery, not after a direct one', async () => {
     let fail = true;
-    const { client, extra } = fakeClient(async () => {
+    const { client } = fakeClient(async () => {
       if (fail) {
         throw new IngestClientError(0, 'unreachable', true);
       }
       return { ...inserted, decision: 'merged' };
     });
-    const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir, now: () => now }), client, now: () => now });
-    const forum = { slug: 'f', name: 'Forum', threadUrl: 'https://forum.example/t/1', threadTitle: 'Thread' };
-    await assert.rejects(submitter.submit(makeDraft(), { forum }), DraftQueuedError);
+    const delivered: string[] = [];
+    const submitter = createOutboxSubmitter({
+      outbox: createOutbox({ dir, now: () => now }),
+      client,
+      now: () => now,
+      onDelivered: async (draft, response) => {
+        delivered.push(`${draft.url} ${response.decision}`);
+      },
+    });
+    const payload = makeDraft();
+    await assert.rejects(submitter.submit(payload), DraftQueuedError);
     fail = false;
     now += BASE_BACKOFF_MS;
     await submitter.flushOnce();
-    assert.deepEqual(extra, ['gaps', 'forum']);
+    assert.deepEqual(delivered, [`${payload.draft.url} merged`]);
+    await submitter.submit(makeDraft('https://example.com/direct'));
+    assert.equal(delivered.length, 1);
   });
-
+  it('reads the terms of a queued draft after the flush, as a direct capture does', async () => {
+    let fail = true;
+    const { client } = fakeClient(async () => {
+      if (fail) {
+        throw new IngestClientError(0, 'unreachable', true);
+      }
+      return { ...inserted, competition: { title: 'Win a car', promoter: 'Acme', termsUrl: 'https://acme.example/terms' } };
+    });
+    const read: unknown[] = [];
+    const submitter = createOutboxSubmitter({
+      outbox: createOutbox({ dir, now: () => now }),
+      client,
+      now: () => now,
+      onDelivered: (draft, response) =>
+        enrichDraftFromTerms(async (input) => (read.push(input), ['endDate']), draft, response, new Set()),
+    });
+    await assert.rejects(submitter.submit(makeDraft()), DraftQueuedError);
+    assert.deepEqual(read, []);
+    fail = false;
+    now += BASE_BACKOFF_MS;
+    await submitter.flushOnce();
+    assert.deepEqual(read, [
+      { competitionId: COMP_ID, termsUrl: 'https://acme.example/terms', title: 'Win a car', promoter: 'Acme' },
+    ]);
+  });
+  it('logs and ignores an onDelivered failure', async () => {
+    let fail = true;
+    const { client } = fakeClient(async () => {
+      if (fail) {
+        throw new IngestClientError(0, 'unreachable', true);
+      }
+      return inserted;
+    });
+    const logged: string[] = [];
+    const submitter = createOutboxSubmitter({
+      outbox: createOutbox({ dir, now: () => now }),
+      client,
+      now: () => now,
+      onDelivered: async () => {
+        throw new Error('terms page down');
+      },
+      log: (message) => logged.push(message),
+    });
+    await assert.rejects(submitter.submit(makeDraft()), DraftQueuedError);
+    fail = false;
+    now += BASE_BACKOFF_MS;
+    assert.deepEqual(await submitter.flushOnce(), { delivered: 1, retried: 0, dead: 0 });
+    assert.match(logged.join('\n'), /terms page down/);
+  });
+  it('sends a legacy top-level forum from an old entry inside the payload', async () => {
+    const { client, posted } = fakeClient(async () => inserted);
+    const outbox = createOutbox({ dir, now: () => now });
+    const payload = makeDraft();
+    const key = keyOf(payload);
+    const forum = { slug: 'f', name: 'Forum', threadUrl: 'https://forum.example/t/1' };
+    await writeFile(
+      join(dir, `${key}.json`),
+      JSON.stringify({ key, payload, forum, createdAt: now, attempts: 1, nextAttemptAt: now, lastError: null }),
+    );
+    const submitter = createOutboxSubmitter({ outbox, client, now: () => now });
+    assert.deepEqual(await submitter.flushOnce(), { delivered: 1, retried: 0, dead: 0 });
+    assert.deepEqual(posted[0].forum, forum);
+  });
   it('treats a lost response as success: the second delivery answers duplicate and the entry goes', async () => {
     let calls = 0;
     const { client } = fakeClient(async () => {
@@ -191,7 +256,7 @@ describe('outbox submitter', () => {
       return { ...inserted, decision: 'duplicate' };
     });
     const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir, now: () => now }), client, now: () => now });
-    await assert.rejects(submitter.submit(makeDraft(), { forum: null }), DraftQueuedError);
+    await assert.rejects(submitter.submit(makeDraft()), DraftQueuedError);
     now += BASE_BACKOFF_MS;
     assert.deepEqual(await submitter.flushOnce(), { delivered: 1, retried: 0, dead: 0 });
     assert.deepEqual(await files(), []);
@@ -218,7 +283,7 @@ describe('outbox submitter', () => {
     const client = createIngestClient({ baseUrl: `http://127.0.0.1:${port}`, serviceKey: KEY });
     const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir, now: () => now }), client, now: () => now });
     const payload = makeDraft();
-    await assert.rejects(submitter.submit(payload, { forum: null }), DraftQueuedError);
+    await assert.rejects(submitter.submit(payload), DraftQueuedError);
     assert.deepEqual(await files(), [`${keyOf(payload)}.json`]);
     assert.equal(received.length, 0);
 

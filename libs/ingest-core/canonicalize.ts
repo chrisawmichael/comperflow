@@ -209,6 +209,15 @@ export function hashCanonicalUrl(raw: string): string {
   return createHash('sha256').update(canonicalizeUrl(raw), 'utf8').digest('hex');
 }
 
+/**
+ * Outbox file key of a draft: the hash of its canonical URL, so the same listing
+ * queued twice is one entry. Throws like `canonicalizeUrl` when the URL is
+ * unusable; capture drops such listings before they reach the outbox.
+ */
+export function draftOutboxKey(draft: { readonly url: string }): string {
+  return hashCanonicalUrl(draft.url);
+}
+
 /** Strips filler words so titles from different sources compare fairly. */
 export function normalizeTitle(title: string): string {
   return title

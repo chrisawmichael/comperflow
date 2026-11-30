@@ -4,7 +4,6 @@ import { after, before, describe, it } from 'node:test';
 import { AuthError } from '../src/auth';
 import { INGEST_FUNCTIONS, type SqlFunction } from '../src/db';
 import { createIngestApiServer } from '../src/ingest-api';
-import { ingestIdempotencyKey } from '../src/ingest-validate';
 
 interface Captured {
   fn: SqlFunction;
@@ -127,32 +126,48 @@ describe('ingest-api service key', () => {
     assert.equal(captured.length, 1);
   });
 
-  it('requires the key on forum-source and gaps too', async () => {
-    for (const path of ['/api/ingest/forum-source', '/api/ingest/gaps']) {
-      const response = await fetch(`${baseUrl}${path}`, { method: 'POST', headers: json(), body: '{}' });
-      assert.equal(response.status, 401, path);
-    }
+  it('requires the key on gaps too', async () => {
+    const response = await fetch(`${baseUrl}/api/ingest/gaps`, { method: 'POST', headers: json(), body: '{}' });
+    assert.equal(response.status, 401);
     captured = [];
     const headers = { ...json(), 'x-service-key': KEY };
-    const forum = await fetch(`${baseUrl}/api/ingest/forum-source`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ competitionId: COMP_ID, forumSlug: 'a', forumName: 'A', threadUrl: 'https://f/t', threadTitle: 'T', extra: 1 }),
-    });
-    assert.equal(forum.status, 200);
-    assert.equal(captured[0].fn, 'api_attach_forum_source');
-    assert.equal(captured[0].payload['extra'], undefined);
     const gaps = await fetch(`${baseUrl}/api/ingest/gaps`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ competitionId: COMP_ID, draft: { eligibility: 'UK' } }),
     });
     assert.equal(gaps.status, 200);
-    assert.equal(captured[1].fn, 'api_fill_competition_gaps');
+    assert.equal(captured[0].fn, 'api_fill_competition_gaps');
   });
 });
 
 describe('ingest-api draft handling', () => {
+  it('has no forum-source route and ignores an Idempotency-Key header', async () => {
+    const gone = await fetch(`${baseUrl}/api/ingest/forum-source`, {
+      method: 'POST',
+      headers: { ...json(), 'x-service-key': KEY },
+      body: '{}',
+    });
+    assert.equal(gone.status, 404);
+    captured = [];
+    const response = await ingest(
+      { source: 'extension', draft: draft() },
+      { 'x-service-key': KEY, 'idempotency-key': 'not-a-hash' },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(captured.length, 1);
+  });
+  it('forwards a valid forum link to api_ingest_competition and rejects a malformed one', async () => {
+    captured = [];
+    const forum = { slug: 'a', name: 'A', threadUrl: 'https://f/t', threadTitle: 'T', extra: 1 };
+    assert.equal((await ingest({ source: 'extension', draft: draft(), forum })).status, 200);
+    assert.deepEqual(captured[0].payload['forum'], { slug: 'a', name: 'A', threadUrl: 'https://f/t', threadTitle: 'T' });
+    captured = [];
+    for (const bad of ['x', { slug: 'a', name: 'A' }, { slug: '', name: 'A', threadUrl: 'u' }, { slug: 'a', name: 'A', threadUrl: 'u', threadTitle: 5 }]) {
+      assert.equal((await ingest({ source: 'extension', draft: draft(), forum: bad })).status, 400);
+    }
+    assert.equal(captured.length, 0);
+  });
   it('forwards only source, sourceId, draft and embedding to api_ingest_competition', async () => {
     captured = [];
     const response = await ingest({
@@ -161,7 +176,7 @@ describe('ingest-api draft handling', () => {
       status: 'live',
       competitionStatus: 'live',
       isAdmin: true,
-      draft: draft({ status: 'live', competitionStatus: 'live', promoter: 'BBC' }),
+      draft: draft({ status: 'live', competitionStatus: 'live', id: 'x', competitionId: 'y', surprise: 1, promoter: 'BBC' }),
       embedding: vector(768),
     });
     assert.equal(response.status, 200);
@@ -172,6 +187,7 @@ describe('ingest-api draft handling', () => {
     const sent = payload['draft'] as Record<string, unknown>;
     assert.equal(sent['status'], undefined);
     assert.equal(sent['competitionStatus'], undefined);
+    assert.deepEqual(Object.keys(sent).sort(), Object.keys(draft({ promoter: 'BBC' })).sort());
     assert.equal(sent['promoter'], 'BBC');
   });
 
@@ -206,20 +222,7 @@ describe('ingest-api draft handling', () => {
     assert.equal((await ingest({ source: 'extension' })).status, 400);
     assert.equal((await ingest({ draft: draft() })).status, 400);
   });
-
-  it('checks the Idempotency-Key against the canonical URL hash', async () => {
-    const d = draft();
-    const key = ingestIdempotencyKey({ url: d['url'] as string, title: d['title'] as string });
-    assert.match(key, /^[0-9a-f]{64}$/);
-    const headers = (value: string) => ({ 'x-service-key': KEY, 'idempotency-key': value });
-    assert.equal((await ingest({ source: 'extension', draft: d }, headers(key))).status, 200);
-    assert.equal((await ingest({ source: 'extension', draft: d }, headers('0'.repeat(64)))).status, 400);
-    // A URL variant canonicalizes to the same key.
-    const variant = draft({ url: 'https://EXAMPLE.com/win-a-car#top' });
-    assert.equal((await ingest({ source: 'extension', draft: variant }, headers(key))).status, 200);
-  });
 });
-
 describe('ingest-api user routes', () => {
   it('requires admin for review action and delete', async () => {
     for (const path of ['/api/review/action', '/api/review/delete']) {

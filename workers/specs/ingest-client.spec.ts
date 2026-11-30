@@ -26,23 +26,21 @@ function stub(status: number, body: unknown = {}): { fetch: typeof fetch; seen: 
 const payload = { source: 'extension', draft: { title: 't' }, embedding: null } as never;
 
 describe('ingest client', () => {
-  it('sends the service key and the idempotency key', async () => {
+  it('sends the service key and no idempotency key', async () => {
     const { fetch: f, seen } = stub(200, { decision: 'inserted' });
     const client = createIngestClient({ baseUrl: 'http://ingest.test/', serviceKey: 'secret', fetch: f });
-    assert.deepEqual(await client.postDraft(payload, 'abc'), { decision: 'inserted' });
+    assert.deepEqual(await client.postDraft(payload), { decision: 'inserted' });
     assert.equal(seen[0].url, 'http://ingest.test/api/ingest/drafts');
     assert.equal(seen[0].headers['x-service-key'], 'secret');
-    assert.equal(seen[0].headers['idempotency-key'], 'abc');
+    assert.equal(seen[0].headers['idempotency-key'], undefined);
     assert.deepEqual(seen[0].body, payload);
   });
 
-  it('posts forum links and gap fills to their own routes', async () => {
+  it('posts gap fills to their own route', async () => {
     const { fetch: f, seen } = stub(200, { filled: ['endDate'] });
     const client = createIngestClient({ baseUrl: 'http://ingest.test', serviceKey: 'secret', fetch: f });
-    await client.attachForum({ competitionId: 'c', forumSlug: 's', forumName: 'n', threadUrl: 'u' });
     assert.deepEqual(await client.fillGaps({ competitionId: 'c', draft: {} }), { filled: ['endDate'] });
     assert.deepEqual(seen.map((entry) => entry.url), [
-      'http://ingest.test/api/ingest/forum-source',
       'http://ingest.test/api/ingest/gaps',
     ]);
   });
@@ -50,7 +48,7 @@ describe('ingest client', () => {
   it('marks 5xx, 401, 403, 408, 429 and network errors retryable', async () => {
     for (const status of [500, 503, 401, 403, 408, 429]) {
       const client = createIngestClient({ baseUrl: 'http://x.test', fetch: stub(status, { error: { code: 'c', message: 'm' } }).fetch });
-      await assert.rejects(client.postDraft(payload, 'k'), (error: unknown) => {
+      await assert.rejects(client.postDraft(payload), (error: unknown) => {
         assert.ok(error instanceof IngestClientError);
         assert.equal(error.status, status);
         assert.equal(error.retryable, true);
@@ -63,7 +61,7 @@ describe('ingest client', () => {
         throw new TypeError('fetch failed');
       }) as unknown as typeof fetch,
     });
-    await assert.rejects(down.postDraft(payload, 'k'), (error: unknown) => {
+    await assert.rejects(down.postDraft(payload), (error: unknown) => {
       assert.ok(error instanceof IngestClientError);
       assert.equal(error.status, 0);
       assert.equal(error.retryable, true);
@@ -77,7 +75,7 @@ describe('ingest client', () => {
         baseUrl: 'http://x.test',
         fetch: stub(status, { error: { code: 'invalid_request', message: 'bad draft' } }).fetch,
       });
-      await assert.rejects(client.postDraft(payload, 'k'), (error: unknown) => {
+      await assert.rejects(client.postDraft(payload), (error: unknown) => {
         assert.ok(error instanceof IngestClientError);
         assert.equal(error.retryable, false);
         assert.equal(error.message, 'bad draft');

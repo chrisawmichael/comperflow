@@ -40,7 +40,6 @@ const DRAFT_BODY_LIMIT = 2_000_000;
 const KNOWN_PATHS = new Set([
   '/api/health',
   '/api/ingest/drafts',
-  '/api/ingest/forum-source',
   '/api/ingest/gaps',
   '/api/review/action',
   '/api/review/delete',
@@ -100,29 +99,8 @@ export function createIngestApiServer(options: IngestApiServerOptions): Server {
           case '/api/ingest/drafts': {
             checkServiceKey(req, options.serviceKey);
             const body = await readJson(req, Math.max(maxBodyBytes, DRAFT_BODY_LIMIT));
-            const header = req.headers['idempotency-key'];
-            const payload = validateIngestRequest(body, typeof header === 'string' ? header : undefined);
+            const payload = validateIngestRequest(body);
             sendJson(res, 200, await options.call('api_ingest_competition', payload), corsOrigin);
-            return;
-          }
-          case '/api/ingest/forum-source': {
-            checkServiceKey(req, options.serviceKey);
-            const body = await readJson(req, maxBodyBytes);
-            requireString(body, 'competitionId');
-            requireUuid(body['competitionId'] as string, 'competitionId');
-            const { competitionId, forumSlug, forumName, threadUrl, threadTitle } = body;
-            sendJson(
-              res,
-              200,
-              await options.call('api_attach_forum_source', {
-                competitionId,
-                forumSlug,
-                forumName,
-                threadUrl,
-                threadTitle,
-              }),
-              corsOrigin,
-            );
             return;
           }
           case '/api/ingest/gaps': {

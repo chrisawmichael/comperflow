@@ -14,7 +14,7 @@ import {
   type TermsFindings,
   type TermsReadResponse,
 } from '@comp-pulse/shared-models';
-import { capturePage } from './capture';
+import { capturePage, type EnrichFromTerms } from './capture';
 import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import {
@@ -37,9 +37,10 @@ import { createRateLimiter } from './rate-limit';
 import type { ReadClient } from './read-client';
 import { TermsFetchError, fetchPublicText, type PublicText } from './safe-fetch';
 import { readTerms } from './terms';
+import { createTermsEnricher } from './terms-enrich';
 
 export interface CaptureApiServerOptions {
-  /** Writes other than drafts (forum link, gap fill) go through this client. */
+  /** Writes other than drafts (terms gap fill) go through this client. */
   readonly ingest: IngestClient;
   readonly reader: ReadClient;
   /** Delivers drafts via the durable outbox. */
@@ -53,6 +54,8 @@ export interface CaptureApiServerOptions {
   readonly termsRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
   /** Fetches terms pages. Defaults to the SSRF-safe fetcher; replaceable in tests. */
   readonly termsFetcher?: (url: string) => Promise<PublicText>;
+  /** Terms enrichment after a capture. Defaults to one built from `llm`, `termsFetcher` and `ingest`. */
+  readonly enrichFromTerms?: EnrichFromTerms;
   readonly allowedOrigins?: readonly string[];
   readonly maxBodyBytes?: number;
   readonly log?: (message: string) => void;
@@ -225,20 +228,8 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
               capturePage(page, {
                 llm,
                 answerLlm: options.agentLlm,
-                ingest: (payload, context) => options.submitter.submit(payload, context),
-                attachForum: (payload) => options.ingest.attachForum(payload),
-                fillGaps: (payload) => options.ingest.fillGaps(payload),
-                enrichFromTerms: async (input) => {
-                  const findings = await readTerms(
-                    { url: input.termsUrl, title: input.title, promoter: input.promoter },
-                    { llm, fetchText: fetchTerms },
-                  );
-                  const result = await options.ingest.fillGaps({
-                    competitionId: input.competitionId,
-                    draft: findingsToDraft(findings),
-                  });
-                  return result.filled;
-                },
+                ingest: (payload) => options.submitter.submit(payload),
+                enrichFromTerms: options.enrichFromTerms ?? createTermsEnricher({ llm, fetchText: fetchTerms, ingest: options.ingest }),
                 onWarning: (message) => log(`Capture warning: ${message}`),
               }),
             );
@@ -305,9 +296,4 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
       sendJson(res, status, { error: { code, message } }, corsOrigin, headers);
     }
   }
-}
-
-/** Findings as a partial draft for gap fill, which only sets fields that are still empty. */
-function findingsToDraft(findings: TermsFindings): Partial<ExtractedCompetitionDraft> {
-  return { ...findings };
 }

@@ -28,22 +28,13 @@ export class IngestClientError extends Error {
   }
 }
 
-export interface AttachForumPayload {
-  readonly competitionId: string;
-  readonly forumSlug: string;
-  readonly forumName: string;
-  readonly threadUrl: string;
-  readonly threadTitle?: string;
-}
-
 export interface FillGapsPayload {
   readonly competitionId: string;
   readonly draft: unknown;
 }
 
 export interface IngestClient {
-  postDraft(payload: IngestCompetitionPayload, idempotencyKey: string): Promise<IngestCompetitionResponse>;
-  attachForum(payload: AttachForumPayload): Promise<unknown>;
+  postDraft(payload: IngestCompetitionPayload): Promise<IngestCompetitionResponse>;
   fillGaps(payload: FillGapsPayload): Promise<{ readonly filled: readonly string[] }>;
 }
 
@@ -56,7 +47,7 @@ export function createIngestClient(options: IngestClientOptions): IngestClient {
   const base = options.baseUrl.replace(/\/+$/, '');
   const timeoutMs = options.timeoutMs ?? 30_000;
 
-  async function post<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+  async function post<T>(path: string, body: unknown): Promise<T> {
     let response: Response;
     try {
       response = await doFetch(`${base}${path}`, {
@@ -64,7 +55,6 @@ export function createIngestClient(options: IngestClientOptions): IngestClient {
         headers: {
           'content-type': 'application/json',
           ...(options.serviceKey ? { 'x-service-key': options.serviceKey } : {}),
-          ...extraHeaders,
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
@@ -96,9 +86,7 @@ export function createIngestClient(options: IngestClientOptions): IngestClient {
   }
 
   return {
-    postDraft: (payload, idempotencyKey) =>
-      post<IngestCompetitionResponse>('/api/ingest/drafts', payload, { 'idempotency-key': idempotencyKey }),
-    attachForum: (payload) => post('/api/ingest/forum-source', payload),
+    postDraft: (payload) => post<IngestCompetitionResponse>('/api/ingest/drafts', payload),
     fillGaps: (payload) => post<{ filled: string[] }>('/api/ingest/gaps', payload),
   };
 }

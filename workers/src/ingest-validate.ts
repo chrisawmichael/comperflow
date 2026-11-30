@@ -1,14 +1,36 @@
 /**
- * Validation for POST /api/ingest/drafts. Only the whitelisted keys reach the
+ * Validation for POST /api/ingest/drafts. Only the allow-listed draft keys reach the
  * database function, so no client field (status, competitionStatus, ...) can
  * change how a draft is stored: new listings always start as pending.
  */
-import { createHash } from 'node:crypto';
-import { COMPETITION_LABELS, EMBEDDING_DIMENSIONS } from '@comp-pulse/shared-models';
-import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { COMPETITION_LABELS, EMBEDDING_DIMENSIONS, type IngestForumLink } from '@comp-pulse/shared-models';
 import { ApiHttpError } from './http-kit';
 
-const FORBIDDEN_DRAFT_KEYS = ['status', 'competitionStatus', 'id', 'competitionId'];
+/** Every `ExtractedCompetitionDraft` key; anything else a client sends is dropped. */
+const DRAFT_KEYS = [
+  'title',
+  'promoter',
+  'description',
+  'url',
+  'competitionType',
+  'startDate',
+  'drawDate',
+  'winnersCount',
+  'minAge',
+  'eligibility',
+  'purchaseRequired',
+  'accountRequired',
+  'entryRequirements',
+  'termsUrl',
+  'endDate',
+  'labels',
+  'entryFrequency',
+  'prizeValue',
+  'prizeDescription',
+  'suggestedLabel',
+  'entryQuestions',
+] as const;
+
 const LABEL_VALUES = new Set<string>(COMPETITION_LABELS.map((option) => option.value));
 
 export interface SanitizedIngestPayload extends Record<string, unknown> {
@@ -16,35 +38,40 @@ export interface SanitizedIngestPayload extends Record<string, unknown> {
   readonly sourceId?: string;
   readonly draft: Record<string, unknown>;
   readonly embedding: readonly number[] | null;
-}
-
-const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
-
-/**
- * Idempotency key of a draft: SHA-256 hex of its canonical URL, or, when the URL
- * does not canonicalize, of lowercase `title|promoter`. Shared with capture-api.
- */
-export function ingestIdempotencyKey(draft: { url: string; title: string; promoter?: string | null }): string {
-  const canonical = tryCanonicalizeUrl(draft.url);
-  if (canonical) {
-    return sha256(canonical);
-  }
-  return sha256(`${draft.title}|${draft.promoter ?? ''}`.toLowerCase());
+  readonly forum?: IngestForumLink;
 }
 
 const invalid = (message: string): ApiHttpError => new ApiHttpError(400, 'invalid_request', message);
 
-export function validateIngestRequest(
-  body: Record<string, unknown>,
-  idempotencyKey: string | undefined,
-): SanitizedIngestPayload {
+const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
+function validateForum(raw: unknown): IngestForumLink | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw invalid('"forum" must be an object');
+  }
+  const { slug, name, threadUrl, threadTitle } = raw as Record<string, unknown>;
+  if (!nonEmptyString(slug) || !nonEmptyString(name) || !nonEmptyString(threadUrl)) {
+    throw invalid('"forum.slug", "forum.name" and "forum.threadUrl" are required');
+  }
+  if (threadTitle !== undefined && threadTitle !== null && typeof threadTitle !== 'string') {
+    throw invalid('"forum.threadTitle" must be a string');
+  }
+  return { slug, name, threadUrl, ...(typeof threadTitle === 'string' ? { threadTitle } : {}) };
+}
+
+export function validateIngestRequest(body: Record<string, unknown>): SanitizedIngestPayload {
   const rawDraft = body['draft'];
   if (typeof rawDraft !== 'object' || rawDraft === null || Array.isArray(rawDraft)) {
     throw invalid('"draft" must be an object');
   }
-  const draft: Record<string, unknown> = { ...(rawDraft as Record<string, unknown>) };
-  for (const key of FORBIDDEN_DRAFT_KEYS) {
-    delete draft[key];
+  const draft: Record<string, unknown> = {};
+  for (const key of DRAFT_KEYS) {
+    if (key in rawDraft) {
+      draft[key] = (rawDraft as Record<string, unknown>)[key];
+    }
   }
 
   if (typeof draft['title'] !== 'string' || draft['title'].trim() === '') {
@@ -81,21 +108,12 @@ export function validateIngestRequest(
     }
   }
 
-  if (idempotencyKey !== undefined) {
-    const expected = ingestIdempotencyKey({
-      url: draft['url'],
-      title: draft['title'],
-      promoter: typeof draft['promoter'] === 'string' ? draft['promoter'] : null,
-    });
-    if (idempotencyKey !== expected) {
-      throw invalid('Idempotency-Key does not match the draft');
-    }
-  }
-
+  const forum = validateForum(body['forum']);
   return {
     source,
     ...(typeof sourceId === 'string' ? { sourceId } : {}),
     draft,
     embedding: embedding as readonly number[] | null,
+    ...(forum ? { forum } : {}),
   };
 }

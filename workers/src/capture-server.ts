@@ -1,11 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { createCaptureApiServer } from './capture-api';
+import { enrichDraftFromTerms } from './capture';
 import { entryProfileFromEnv, resolveEntryBrowserPath } from './entry';
 import { createIngestClient } from './ingest-client';
 import { createLlmProvider } from './llm';
 import { createOutbox } from './outbox';
 import { createOutboxSubmitter } from './outbox-flusher';
 import { createReadClient } from './read-client';
+import { fetchPublicText } from './safe-fetch';
+import { createTermsEnricher } from './terms-enrich';
 
 function resolvePort(): number {
   const parsed = Number.parseInt(process.env['CAPTURE_API_PORT'] ?? '', 10);
@@ -27,11 +30,19 @@ if (!serviceKey) {
 
 const log = (message: string): void => console.log(message);
 const ingest = createIngestClient({ baseUrl: ingestUrl, serviceKey });
-const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir: outboxDir }), client: ingest, log });
+const enrichFromTerms = createTermsEnricher({ llm, fetchText: (url) => fetchPublicText(url), ingest });
+const submitter = createOutboxSubmitter({
+  outbox: createOutbox({ dir: outboxDir }),
+  client: ingest,
+  // Queued drafts get the same terms enrichment a direct capture gets.
+  onDelivered: (draft, response) => enrichDraftFromTerms(enrichFromTerms, draft, response, new Set()),
+  log,
+});
 const server = createCaptureApiServer({
   ingest,
   reader: createReadClient({ baseUrl: readUrl }),
   submitter,
+  enrichFromTerms,
   log,
   llm,
   agentLlm,

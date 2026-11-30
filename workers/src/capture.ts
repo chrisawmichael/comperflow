@@ -17,7 +17,6 @@ import {
 import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
 import { MAX_MODEL_DESCRIPTION_CHARS, appendAnswers, crosswordOwner, findCrosswords, formatAnswers } from './crossword';
 import { dropCopiedExampleQuestions } from './entry-questions';
-import type { OutboxForum } from './outbox';
 import { DraftQueuedError } from './outbox-flusher';
 import {
   EXAMPLE_CASH_PRIZE,
@@ -425,6 +424,42 @@ export function extractJsonObject(content: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+export type EnrichFromTerms = (input: {
+  competitionId: string;
+  termsUrl: string;
+  title: string;
+  promoter: string | null;
+}) => Promise<readonly string[]>;
+
+/**
+ * Reads the terms of one ingested draft, unless the response was a duplicate, the draft has no
+ * terms link, that link was already read (`readTermsUrls`), or the per-capture limit is reached.
+ * Returns the names of the fields it set, or null when it did not run. Rejects when reading fails.
+ */
+export async function enrichDraftFromTerms(
+  enrich: EnrichFromTerms,
+  draft: ExtractedCompetitionDraft,
+  response: IngestCompetitionResponse,
+  readTermsUrls: Set<string>,
+): Promise<readonly string[] | null> {
+  const termsUrl = response.competition?.termsUrl ?? draft.termsUrl ?? null;
+  if (
+    response.decision === 'duplicate' ||
+    !termsUrl ||
+    readTermsUrls.has(termsUrl) ||
+    readTermsUrls.size >= MAX_TERMS_READS
+  ) {
+    return null;
+  }
+  readTermsUrls.add(termsUrl);
+  return enrich({
+    competitionId: response.competitionId,
+    termsUrl,
+    title: response.competition?.title ?? draft.title,
+    promoter: response.competition?.promoter ?? draft.promoter ?? null,
+  });
+}
+
 export interface CaptureDependencies {
   readonly llm: LlmProvider;
   /**
@@ -433,39 +468,17 @@ export interface CaptureDependencies {
    */
   readonly answerLlm?: LlmProvider;
   /**
-   * Stores one draft. May reject with DraftQueuedError when the draft was saved for a later retry
-   * (the capture then reports it as `queued`). `forum` is the thread the draft came from, if any.
+   * Stores one draft; the payload's `forum` is linked and gaps are filled inside the same call.
+   * May reject with DraftQueuedError when the draft was saved for a later retry (the capture then
+   * reports it as `queued`).
    */
-  readonly ingest: (
-    payload: IngestCompetitionPayload,
-    context: { readonly forum: OutboxForum | null },
-  ) => Promise<IngestCompetitionResponse>;
-  readonly attachForum?: (payload: {
-    competitionId: string;
-    forumSlug: string;
-    forumName: string;
-    threadUrl: string;
-    threadTitle?: string;
-  }) => Promise<unknown>;
-  /**
-   * Called when a capture matches an existing listing, to fill details that
-   * listing is missing. Resolves with the names of the fields it set.
-   */
-  readonly fillGaps?: (payload: {
-    competitionId: string;
-    draft: Partial<ExtractedCompetitionDraft>;
-  }) => Promise<{ readonly filled: readonly string[] }>;
+  readonly ingest: (payload: IngestCompetitionPayload) => Promise<IngestCompetitionResponse>;
   /**
    * Reads the listing's terms and fills only the fields it is still missing.
    * Resolves with the names of the fields it set. A rejection is reported as a
    * warning and never fails the capture.
    */
-  readonly enrichFromTerms?: (input: {
-    competitionId: string;
-    termsUrl: string;
-    title: string;
-    promoter: string | null;
-  }) => Promise<readonly string[]>;
+  readonly enrichFromTerms?: EnrichFromTerms;
   readonly onWarning?: (message: string) => void;
   readonly maxCompetitions?: number;
 }
@@ -529,17 +542,17 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
 
       let response: IngestCompetitionResponse;
       try {
-        response = await deps.ingest(
-          { source, draft, embedding },
-          {
-            forum: analysis.forum
-              ? { slug: analysis.forum.slug, name: analysis.forum.name, threadUrl: page.url, threadTitle: page.title }
-              : null,
-          },
-        );
+        response = await deps.ingest({
+          source,
+          draft,
+          embedding,
+          ...(analysis.forum
+            ? { forum: { slug: analysis.forum.slug, name: analysis.forum.name, threadUrl: page.url, threadTitle: page.title } }
+            : {}),
+        });
       } catch (error) {
         if (error instanceof DraftQueuedError) {
-          // The outbox delivers it later and then does the forum link and gap fill.
+          // The outbox delivers it later; the forum link and gap fill happen in that call.
           captured.push({
             competitionId: null,
             title: draft.title,
@@ -555,36 +568,15 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
         }
         throw error;
       }
-      let filled: readonly string[] = [];
-      if (response.decision !== 'inserted' && deps.fillGaps) {
-        try {
-          filled = (await deps.fillGaps({ competitionId: response.competitionId, draft })).filled;
-        } catch (error) {
-          deps.onWarning?.(
-            `Could not fill gaps on "${draft.title}": ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
-
+      let filled: readonly string[] = response.filled ?? [];
       let termsRead = false;
-      const termsUrl = response.competition?.termsUrl ?? draft.termsUrl ?? null;
-      if (
-        response.decision !== 'duplicate' &&
-        deps.enrichFromTerms &&
-        termsUrl &&
-        !readTermsUrls.has(termsUrl) &&
-        readTermsUrls.size < MAX_TERMS_READS
-      ) {
-        readTermsUrls.add(termsUrl);
+      if (deps.enrichFromTerms) {
         try {
-          const termsFilled = await deps.enrichFromTerms({
-            competitionId: response.competitionId,
-            termsUrl,
-            title: response.competition?.title ?? draft.title,
-            promoter: response.competition?.promoter ?? draft.promoter ?? null,
-          });
-          filled = [...new Set([...filled, ...termsFilled])];
-          termsRead = true;
+          const termsFilled = await enrichDraftFromTerms(deps.enrichFromTerms, draft, response, readTermsUrls);
+          if (termsFilled) {
+            filled = [...new Set([...filled, ...termsFilled])];
+            termsRead = true;
+          }
         } catch (error) {
           deps.onWarning?.(
             `Could not read the terms for "${draft.title}": ${error instanceof Error ? error.message : String(error)}`,
@@ -603,23 +595,6 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
         termsRead,
       });
 
-      if (analysis.forum && deps.attachForum) {
-        try {
-          await deps.attachForum({
-            competitionId: response.competitionId,
-            forumSlug: analysis.forum.slug,
-            forumName: analysis.forum.name,
-            threadUrl: page.url,
-            threadTitle: page.title,
-          });
-        } catch (error) {
-          errors.push(
-            `Linked listing but not the forum thread: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        }
-      }
     } catch (error) {
       errors.push(`"${draft.title}": ${error instanceof Error ? error.message : String(error)}`);
     }

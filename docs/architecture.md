@@ -1,6 +1,6 @@
 # Comp-Pulse Architecture
 
-**Status.** Built. capture-api (:3100, no database connection), ingest-api (:3200, the only writer) and read-api (:3300) are three separate processes, and capture-api keeps undelivered drafts in a durable file outbox keyed on `url_sha256`. Section 5 shows the built wiring and section 11 the decisions taken locally. Not built: hosted deployment, per-service database roles, and extension-side auth (the extension routes stay open on `127.0.0.1`).
+**Status.** Built. capture-api (:3100, no database connection), ingest-api (:3200, the only writer) and read-api (:3300) are three separate processes, and capture-api keeps undelivered drafts in a durable file outbox keyed on the canonical draft URL hash (`draftOutboxKey`). Section 5 shows the built wiring and section 11 the decisions taken locally. Not built: hosted deployment, per-service database roles, and extension-side auth (the extension routes stay open on `127.0.0.1`).
 
 One diagram per flow, so each reads in a single direction. Overview first, then capture, entry, reads/review, today's wiring, and the listing lifecycle.
 
@@ -161,7 +161,7 @@ flowchart TB
   CAPI["capture-api :3100<br/>capture.ts · entry.ts · jobs.ts<br/>no database connection"] --> LLM["llm.ts"]
   LLM --> LMS["LM Studio :1234"]
   CAPI --> OUT["outbox<br/>.data/outbox/*.json"]
-  OUT -->|"POST /api/ingest/*<br/>x-service-key + Idempotency-Key"| IAPI
+  OUT -->|"POST /api/ingest/*<br/>x-service-key"| IAPI
   CAPI -->|"competition detail, /api/me"| RAPI
   IAPI["ingest-api :3200<br/>only writer"] --> DB[("Postgres :54322<br/>Supabase local")]
   RAPI["read-api :3300<br/>reads only"] --> DB
@@ -179,7 +179,7 @@ Route ownership (all keep the `/api/` prefix):
 | Service | Routes |
 | --- | --- |
 | read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue` |
-| ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/forum-source`, `/api/ingest/gaps`. JWT: `POST /api/review/action`, `/api/review/delete` (admin), `/api/tracking`, `/api/comments`, `/api/me/delete`; `GET /api/health` |
+| ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`. JWT: `POST /api/review/action`, `/api/review/delete` (admin), `/api/tracking`, `/api/comments`, `/api/me/delete`; `GET /api/health` |
 | capture-api :3100 | `POST /api/extension/capture`, `/api/extension/enter`, `/api/review/read-terms` (admin); `GET /api/extension/jobs/:id`, `/api/extension/outbox`, `/api/health` |
 ### Auth flow
 
@@ -267,7 +267,7 @@ stateDiagram-v2
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |
 | LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | API starts, extension routes answer `503 llm_unavailable` |
-| ingest-api | `workers/src/ingest-api.ts`, `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (9 functions) | db.ts | Captures queue in the outbox but do not land |
+| ingest-api | `workers/src/ingest-api.ts`, `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (8 functions) | db.ts | Captures queue in the outbox but do not land |
 | read-api | `workers/src/read-api.ts` | Public and admin queries, no write surface (10 functions) | db.ts | Directory and review queue down; capture still queues |
 | Outbox | `workers/src/outbox.ts`, `outbox-flusher.ts` | One JSON file per undelivered draft, retry with backoff, dead files for permanent errors | ingest-api | Queued drafts wait on disk; none lost |
 | Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`, 18-function allowlist split into read and ingest lists | Postgres | Every data route 5xx |
@@ -281,7 +281,7 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | Extension → capture-api | inbound, untrusted | `url`, `title`, `text` ≤60k, optional `html` (≤400k, unused), 2 MB body cap | `CaptureRequest` |
 | capture-api → model | outbound | page text ≤60k fenced as data, `json_schema`, temp 0.1 | `buildPageAnalysisPrompt()` |
-| capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload` + `embedding: number[768]` + `source`, headers `x-service-key` and `Idempotency-Key` (`url_sha256`) | `libs/shared-models/models/ingestion.ts` |
+| capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload` + `embedding: number[768]` + `source`, header `x-service-key`; `forum` rides in the payload | `libs/shared-models/models/ingestion.ts` |
 | ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
 | Public → read-api | inbound | list query (`search`, `label`, `trackingState`, `sort`, `sortDirection`, `limit`) | `api_list_competitions` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
@@ -297,7 +297,7 @@ Only the cross-tier hop needs versioning and stability. Everything else stays in
 1. **Embeddings must be computed locally.** A hosted ingest-api cannot reach `127.0.0.1:1234`, so the vector rides with the draft. ingest-api re-checks 768 dimensions rather than trusting it.
 2. **ingest-api is the only writer.** That is what makes a hosted database safe: every write is validated, hashed and forced to `PENDING`, so an extracted extension token cannot publish.
 3. **Extension auth is a per-install identifier, not a secret.** MV3 bundles are readable. Rate-limit it; do not give it authority.
-4. **Durability moves to the boundary.** Today a restart loses job status but not rows. Once a network hop exists, a failed push loses the draft — capture-api holds an outbox (section 11) and retries idempotently on `url_sha256`.
+4. **Durability moves to the boundary.** Today a restart loses job status but not rows. Once a network hop exists, a failed push loses the draft — capture-api holds an outbox (section 11) and retries idempotently (Tier 1 answers `duplicate`).
 5. **The host must support both things this project depends on:** `pgvector` with 768-dim columns, and the `api_*` SQL functions callable as JSON RPC. A host that only offers REST table access forces the `db.ts` bridge to be replaced with a real query layer first, which reshapes ingest-api.
 6. **CORS and `host_permissions` grow a second origin.** The manifest allows `127.0.0.1:3100` and `localhost:3100` (capture-api only); only capture-api accepts `chrome-extension://` origins.
 7. **Offline becomes a visible state.** With a hosted data tier, "capture with no network" needs an answer: queue and flush, or fail loudly in the panel.
@@ -319,8 +319,9 @@ Only the cross-tier hop needs versioning and stability. Everything else stays in
 ## 11. Decisions taken locally
 1. **Three separate processes.** The only-writer rule is enforced by process and by code: each service builds its function caller from its own allowlist, so read-api cannot call a write function.
 2. **The outbox is a directory of JSON files** (`OUTBOX_DIR`, default `<repo>/.data/outbox`, git-ignored), one file per draft, written atomically. capture-api must hold no database connection, and `node:sqlite` is not unflagged on the `engines` floor (Node 22.12).
-3. **Idempotency key = `url_sha256`** of the canonical draft URL (fallback: SHA-256 of lowercase `title|promoter`). Sent as `Idempotency-Key`; ingest-api recomputes it and answers 400 on a mismatch. Re-enqueueing the same key replaces the waiting entry, and a retried delivery is safe because Tier 1 answers `duplicate`.
+3. **Outbox key = `draftOutboxKey(draft)`** (`libs/ingest-core`): SHA-256 hex of the canonical draft URL. It names the outbox file and is not sent over HTTP; there is no `Idempotency-Key` header. Re-enqueueing the same key replaces the waiting entry, and a retried delivery is safe because Tier 1 answers `duplicate`. Capture drops listings whose URL does not canonicalize before they reach the outbox, so the key always exists.
 4. **Retries.** Network error, 5xx, 401, 403, 408, 429 retry with backoff (5 s doubling to 5 min). 400, 409, 413, 422 are permanent: the file is renamed `*.dead.json` and kept. The extension sees decision `queued` for a draft in the outbox.
 5. **Service key.** `INGEST_SERVICE_KEY`, header `x-service-key`, compared with `timingSafeEqual`. Unset on ingest-api means `503 service_key_unconfigured`; wrong or missing is `401`. `npm run dev` generates one when none is set.
-6. **ingest-api forwards only `source`, `sourceId`, `draft`, `embedding`.** Any `status` or unknown key is dropped, so no client field reaches `api_ingest_competition`; the listing is always `PENDING`.
+6. **ingest-api forwards only `source`, `sourceId`, `draft`, `embedding` and an optional `forum`.** Draft keys are an allow-list of `ExtractedCompetitionDraft` fields; `status` or any unknown key is dropped, so no client field reaches `api_ingest_competition`; the listing is always `PENDING`. `api_ingest_competition` links the forum thread and fills gaps on a matched listing inside the same call (one transaction); there is no `/api/ingest/forum-source` route.
+6a. **Terms enrichment runs the same for direct and queued drafts.** `enrichDraftFromTerms` (`workers/src/capture.ts`) decides whether to read a draft's terms; capture calls it after ingest, and the outbox flusher calls it from `onDelivered` after a flushed delivery (best effort, failures are logged).
 7. **Same-origin dev proxy.** `apps/proxy.conf.cjs` routes by path (`READ_API_URL`, `INGEST_API_URL`, `CAPTURE_API_URL`), so the apps keep relative URLs.

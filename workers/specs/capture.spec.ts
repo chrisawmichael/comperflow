@@ -8,6 +8,7 @@ import {
   captureWarnings,
   capturePage,
   cleanListingTitle,
+  enrichDraftFromTerms,
   parsePageAnalysis,
   parseSuggestedLabel,
 } from '../src/capture';
@@ -394,22 +395,22 @@ describe('capture of a multi-question page (Boom Radio)', () => {
     assert.match(prompt, /Entered\nSkipped/);
     assert.match(prompt, /are page controls/);
   });
-  it('sends the full list to fillGaps on a second capture', async () => {
+  it('sends the full list to ingest on a second capture', async () => {
     let sent: readonly unknown[] | undefined = [];
     const result = await capturePage(BOOM_RADIO_PAGE, {
       llm: { complete: async () => BOOM_RADIO_REPLY, embed: async () => [] } as never,
-      ingest: (async () => ({
-        competitionId: 'boom-1',
-        decision: 'duplicate',
-        tier: 1,
-        similarity: null,
-        channelAppended: false,
-        competition: null,
-      })) as never,
-      fillGaps: async ({ draft }) => {
+      ingest: (async ({ draft }: { draft: { entryQuestions: readonly unknown[] } }) => {
         sent = draft.entryQuestions;
-        return { filled: ['entryQuestions'] };
-      },
+        return {
+          competitionId: 'boom-1',
+          decision: 'duplicate',
+          tier: 1,
+          similarity: null,
+          channelAppended: false,
+          competition: null,
+          filled: ['entryQuestions'],
+        };
+      }) as never,
     });
     assert.deepEqual(sent, BOOM_RADIO_QUESTIONS);
     assert.deepEqual(result.captured[0].filled, ['entryQuestions']);
@@ -478,85 +479,67 @@ describe('capture draft details', () => {
   });
 });
 
-describe('capture gap filling', () => {
+describe('capture single-call ingest', () => {
   const llm = {
     complete: async () =>
       reply({ entryQuestions: [{ question: 'Which city is the capital of France?', answer: 'Paris', kind: 'question' }] }),
     embed: async () => [],
   };
-  const ingest = (decision: 'inserted' | 'duplicate') => async () => ({
+  const ingest = (decision: 'inserted' | 'duplicate', filled?: string[]) => async () => ({
     competitionId: 'id-1',
     decision,
     tier: decision === 'duplicate' ? (1 as const) : null,
     similarity: null,
     channelAppended: false,
     competition: null,
+    ...(filled ? { filled } : {}),
   });
-
-  it('fills gaps on an existing listing and reports what was filled', async () => {
-    const calls: string[] = [];
-    const result = await capturePage(page, {
-      llm: llm as never,
-      ingest: ingest('duplicate') as never,
-      fillGaps: async ({ competitionId }) => {
-        calls.push(competitionId);
-        return { filled: ['entryQuestions'] };
-      },
-    });
-    assert.deepEqual(calls, ['id-1']);
+  it('reports the fields ingest filled on an existing listing', async () => {
+    const result = await capturePage(page, { llm: llm as never, ingest: ingest('duplicate', ['entryQuestions']) as never });
     assert.deepEqual(result.captured[0].filled, ['entryQuestions']);
   });
-
-  it('does not fill gaps on a new listing, and survives a fill failure', async () => {
-    let called = false;
-    const created = await capturePage(page, {
-      llm: llm as never,
-      ingest: ingest('inserted') as never,
-      fillGaps: async () => {
-        called = true;
-        return { filled: [] };
+  it('reports nothing filled for a new listing', async () => {
+    const result = await capturePage(page, { llm: llm as never, ingest: ingest('inserted', []) as never });
+    assert.deepEqual(result.captured[0].filled, []);
+  });
+  it('sends the forum thread in the one ingest payload and makes no other write call', async () => {
+    const forumLlm = {
+      complete: async () =>
+        JSON.stringify({ ...JSON.parse(reply({})), pageType: 'forum', reason: 'thread', forum: { name: 'MSE', slug: 'mse' } }),
+      embed: async () => [],
+    };
+    const payloads: Record<string, unknown>[] = [];
+    const result = await capturePage(
+      { url: 'https://forum.example/t', title: 'Thread', text: 'Win A https://a.example/win' },
+      {
+        llm: forumLlm as never,
+        ingest: (async (payload: Record<string, unknown>) => {
+          payloads.push(payload);
+          return { competitionId: 'id-1', decision: 'merged', tier: 2, similarity: null, channelAppended: false, competition: null, filled: ['endDate'] };
+        }) as never,
       },
-    });
-    assert.equal(called, false);
-    assert.deepEqual(created.captured[0].filled, []);
-
-    const warnings: string[] = [];
-    const failed = await capturePage(page, {
-      llm: llm as never,
-      ingest: ingest('duplicate') as never,
-      fillGaps: async () => {
-        throw new Error('boom');
-      },
-      onWarning: (message) => warnings.push(message),
-    });
-    assert.equal(failed.captured.length, 1);
-    assert.deepEqual(failed.captured[0].filled, []);
-    assert.match(warnings[0], /boom/);
+    );
+    assert.equal(payloads.length, 1);
+    assert.deepEqual(payloads[0]['forum'], { slug: 'mse', name: 'MSE', threadUrl: 'https://forum.example/t', threadTitle: 'Thread' });
+    assert.deepEqual(result.captured[0].filled, ['endDate']);
+    assert.deepEqual(result.errors, []);
   });
 });
-
 describe('capture with ingest-api unavailable', () => {
   const llm = {
     complete: async () => reply({ termsUrl: 'https://acme.example/terms' }),
     embed: async () => [],
   };
-  it('reports a queued draft without gap fill, terms or forum attach', async () => {
+  it('reports a queued draft without reading terms', async () => {
     const touched: string[] = [];
     const result = await capturePage(page, {
       llm: llm as never,
       ingest: async () => {
         throw new DraftQueuedError('a'.repeat(64), 'connection refused');
       },
-      fillGaps: async () => {
-        touched.push('gaps');
-        return { filled: [] };
-      },
       enrichFromTerms: async () => {
         touched.push('terms');
         return [];
-      },
-      attachForum: async () => {
-        touched.push('forum');
       },
     });
     assert.deepEqual(touched, []);
@@ -566,16 +549,7 @@ describe('capture with ingest-api unavailable', () => {
     assert.equal(result.captured[0].competitionId, null);
     assert.equal(result.captured[0].title, 'Win a car');
   });
-  it('passes the forum thread to ingest and reports other ingest failures as errors', async () => {
-    const contexts: unknown[] = [];
-    await capturePage(page, {
-      llm: llm as never,
-      ingest: async (_payload, context) => {
-        contexts.push(context);
-        throw new Error('rejected');
-      },
-    });
-    assert.deepEqual(contexts, [{ forum: null }]);
+  it('reports other ingest failures as errors', async () => {
     const failed = await capturePage(page, {
       llm: llm as never,
       ingest: async () => {
@@ -584,6 +558,29 @@ describe('capture with ingest-api unavailable', () => {
     });
     assert.match(failed.errors[0], /rejected/);
     assert.deepEqual(failed.captured, []);
+  });
+});
+describe('enrichDraftFromTerms', () => {
+  const response = (decision: 'inserted' | 'duplicate', competition: Record<string, unknown> | null = null) =>
+    ({ competitionId: 'id-1', decision, tier: null, similarity: null, channelAppended: false, competition }) as never;
+  const termsDraft = { title: 'Win a car', promoter: 'Acme', termsUrl: 'https://acme.example/terms' } as never;
+  it('reads the terms once per link and returns the filled fields', async () => {
+    const seen = new Set<string>();
+    const inputs: unknown[] = [];
+    const enrich = async (input: unknown) => {
+      inputs.push(input);
+      return ['endDate'];
+    };
+    assert.deepEqual(await enrichDraftFromTerms(enrich, termsDraft, response('inserted'), seen), ['endDate']);
+    assert.equal(await enrichDraftFromTerms(enrich, termsDraft, response('inserted'), seen), null);
+    assert.deepEqual(inputs, [
+      { competitionId: 'id-1', termsUrl: 'https://acme.example/terms', title: 'Win a car', promoter: 'Acme' },
+    ]);
+  });
+  it('skips duplicates and drafts with no terms link', async () => {
+    const enrich = async () => ['endDate'];
+    assert.equal(await enrichDraftFromTerms(enrich, termsDraft, response('duplicate'), new Set()), null);
+    assert.equal(await enrichDraftFromTerms(enrich, { title: 't' } as never, response('inserted'), new Set()), null);
   });
 });
 describe('capture terms enrichment', () => {

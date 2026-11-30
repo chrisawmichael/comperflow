@@ -74,9 +74,6 @@ const inserted = {
 let ingestCalls: string[] = [];
 const ingestStub = (fillFails = false): IngestClient => ({
   postDraft: async () => inserted as never,
-  attachForum: async () => {
-    ingestCalls.push('forum');
-  },
   fillGaps: async (payload) => {
     ingestCalls.push(`gaps:${JSON.stringify(payload.draft)}`);
     if (fillFails) {
@@ -437,7 +434,7 @@ describe('capture-api capture', () => {
     );
   });
 
-  it('sends the service key and an idempotency key to ingest-api and nothing client-side', async () => {
+  it('sends the service key and no idempotency key to ingest-api, and nothing client-side', async () => {
     const seen: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
     const fakeFetch = (async (target: string, init: RequestInit) => {
       seen.push({
@@ -461,7 +458,7 @@ describe('capture-api capture', () => {
       const draftPost = seen.find((entry) => entry.url.endsWith('/api/ingest/drafts'));
       assert.ok(draftPost);
       assert.equal(draftPost.headers['x-service-key'], 'secret');
-      assert.match(draftPost.headers['idempotency-key'], /^[0-9a-f]{64}$/);
+      assert.equal(draftPost.headers['idempotency-key'], undefined);
       assert.deepEqual(Object.keys(draftPost.body).sort(), ['draft', 'embedding', 'source']);
       assert.equal('status' in draftPost.body, false);
       assert.deepEqual(await readdir(dir), []);

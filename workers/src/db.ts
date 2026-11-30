@@ -39,7 +39,6 @@ export const READ_FUNCTIONS = [
 /** Functions ingest-api may call: every write, plus the identity lookup used for admin checks. */
 export const INGEST_FUNCTIONS = [
   'api_ingest_competition',
-  'api_attach_forum_source',
   'api_fill_competition_gaps',
   'api_set_tracking',
   'api_delete_account',

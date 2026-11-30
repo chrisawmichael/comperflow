@@ -22,27 +22,38 @@ import { Pool } from 'pg';
  */
 export const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 
-/** Functions the application is allowed to invoke through the JSON bridge. */
-export const SQL_FUNCTIONS = [
-  'api_ingest_competition',
-  'api_attach_forum_source',
+/** Functions read-api may call: queries only. */
+export const READ_FUNCTIONS = [
   'api_list_competitions',
   'api_get_competition',
-  'api_set_tracking',
   'api_auth_identity',
   'api_export_my_data',
-  'api_delete_account',
   'api_review_queue',
-  'api_review_competition',
-  'api_delete_competition',
-  'api_fill_competition_gaps',
   'api_dashboard_stats',
   'api_label_suggestions',
-  'api_add_comment',
   'api_list_labels',
   'api_list_competition_types',
   'api_list_forums',
 ] as const;
+
+/** Functions ingest-api may call: every write, plus the identity lookup used for admin checks. */
+export const INGEST_FUNCTIONS = [
+  'api_ingest_competition',
+  'api_attach_forum_source',
+  'api_fill_competition_gaps',
+  'api_set_tracking',
+  'api_delete_account',
+  'api_review_competition',
+  'api_delete_competition',
+  'api_add_comment',
+  'api_auth_identity',
+] as const;
+
+/** Every function the application may invoke through the JSON bridge (union of both services). */
+export const SQL_FUNCTIONS = [...new Set([...READ_FUNCTIONS, ...INGEST_FUNCTIONS])] as [
+  (typeof READ_FUNCTIONS)[number] | (typeof INGEST_FUNCTIONS)[number],
+  ...((typeof READ_FUNCTIONS)[number] | (typeof INGEST_FUNCTIONS)[number])[],
+];
 
 export type SqlFunction = (typeof SQL_FUNCTIONS)[number];
 
@@ -61,14 +72,17 @@ export function createPool(connectionString = process.env['DATABASE_URL'] ?? DEF
 
 /**
  * Builds a FunctionCaller on a pool. Runs `SELECT <fn>($1::jsonb)`; the function
- * name is validated against the allowlist (it cannot be a bound parameter) and
+ * name is validated against the allowlist (default: all functions; each service passes its own) (it cannot be a bound parameter) and
  * the payload is bound. Database errors (e.g. SQLSTATE 22023) propagate to the
  * caller, which maps them to HTTP errors.
  */
-export function createFunctionCaller(pool: Pool): FunctionCaller {
+export function createFunctionCaller(
+  pool: Pick<Pool, 'query'>,
+  allowed: readonly string[] = SQL_FUNCTIONS,
+): FunctionCaller {
   return {
     async call<T>(fn: SqlFunction, payload: Record<string, unknown> = {}): Promise<T> {
-      if (!FUNCTION_PATTERN.test(fn) || !(SQL_FUNCTIONS as readonly string[]).includes(fn)) {
+      if (!FUNCTION_PATTERN.test(fn) || !allowed.includes(fn)) {
         throw new Error(`Refusing to call unknown database function: ${fn}`);
       }
       const result = await pool.query<{ result: T }>(`SELECT ${fn}($1::jsonb) AS result`, [

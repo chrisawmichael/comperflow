@@ -252,10 +252,58 @@ describe('capture drops example questions copied from the prompt', () => {
   it('keeps other questions and answer-only items', () => {
     const kept = [
       { question: 'Which city is the capital of France?', answer: null, kind: 'question' },
-      { question: null, answer: 'Blue', kind: 'question' },
+      { question: null, answer: 'Mercury', kind: 'question' },
     ];
     const parsed = parsePageAnalysis(reply({ entryQuestions: [...copied, ...kept] }), page);
     assert.deepEqual(parsed.competitions[0].entryQuestions, kept);
+  });
+
+  it("drops the example answer-only item unless the page gives that answer", () => {
+    const blue = [{ question: null, answer: 'Blue', kind: 'question' }];
+    assert.deepEqual(parsePageAnalysis(reply({ entryQuestions: blue }), page).competitions[0].entryQuestions, []);
+    const saysBlue = { ...page, text: '**Answer- Blue**' };
+    assert.equal(parsePageAnalysis(reply({ entryQuestions: blue }), saysBlue).competitions[0].entryQuestions.length, 1);
+  });
+});
+
+describe('capture drops other values copied from the prompt examples', () => {
+  it('skips a listing whose title is a prompt example, with or without a platform bracket', () => {
+    for (const title of ['Win an air up Pro 3 bottle', 'Win 12 Christmas tree ornaments (Instagram)']) {
+      const parsed = parsePageAnalysis(reply({ title }), page);
+      assert.equal(parsed.competitions.length, 0, title);
+      assert.equal(parsed.skipped, 1, title);
+    }
+  });
+
+  it('keeps an example title the page really uses', () => {
+    const real = { ...page, text: 'Win an air up Pro 3 bottle! Enter below.' };
+    assert.equal(parsePageAnalysis(reply({ title: 'Win an air up Pro 3 bottle' }), real).competitions.length, 1);
+  });
+
+  it('clears an example promoter or prize the page does not mention', () => {
+    const parsed = parsePageAnalysis(reply({ promoter: 'Tesco', prizeDescription: 'A Bates saddle of your choice' }), page);
+    assert.equal(parsed.competitions[0].promoter, null);
+    assert.equal(parsed.competitions[0].prizeDescription, null);
+    const real = { ...page, text: 'Tesco is giving away £1,000 cash.' };
+    const kept = parsePageAnalysis(reply({ promoter: 'Tesco', prizeDescription: '£1,000 cash' }), real).competitions[0];
+    assert.equal(kept.promoter, 'Tesco');
+    assert.equal(kept.prizeDescription, '£1,000 cash');
+  });
+
+  it('drops the example requirement but keeps real ones', () => {
+    const parsed = parsePageAnalysis(reply({ entryRequirements: ['Follow @brand', 'Like the post'] }), page);
+    assert.deepEqual(parsed.competitions[0].entryRequirements, ['Like the post']);
+  });
+
+  it('does not accept the example mailto address as an entry link', () => {
+    const forum = JSON.stringify({
+      pageType: 'forum',
+      reason: 'thread',
+      forum: { name: 'MSE', slug: 'mse' },
+      competitions: [{ ...JSON.parse(reply({})).competitions[0], url: 'mailto:win@example.com?subject=PRIZE%20DRAW%2012' }],
+    });
+    const parsed = parsePageAnalysis(forum, { url: 'https://forum.example/t', title: 'Thread', text: 'Email entry.' });
+    assert.equal(parsed.competitions.length, 0);
   });
 });
 

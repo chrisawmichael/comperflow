@@ -16,6 +16,7 @@ import {
   type EntryQuestionKind,
 } from '@comp-pulse/shared-models';
 import type { JsonSchema } from './llm-types';
+import { EXAMPLE_ANSWER, isCopiedExample } from './prompt-examples';
 
 const ENTRY_QUESTION_KINDS: readonly EntryQuestionKind[] = ['question', 'tiebreaker'];
 
@@ -68,21 +69,22 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     Posters write such a line in many ways: "Answer: X", "Answer- X", "Answer - X", "Ans: X", "A: X", "Answers: X, Y", in bold, in a quote or spoiler block, or with the answer on the next line.
     Each of these is an answer the entrant must give, even though the question is not on the page: always return it as an item with question null and only the answer text: no label, no ** or other markup, and never copy the answer into question.
     A line listing several answers for several questions ("Answers: X, Y") becomes one item per answer, in order. Do not return [] when the post states an answer.
-    Example: a post containing the line "**Answer- Blue**" (or "Answer-" with "Blue" on the next line) gives {"question": null, "answer": "Blue", "kind": "question"}. It never gives {"question": "Blue", "answer": "Blue"}: the question field holds only a question the page actually asks.
+    Example: a post containing the line "**Answer- ${EXAMPLE_ANSWER}**" (or "Answer-" with "${EXAMPLE_ANSWER}" on the next line) gives {"question": null, "answer": "${EXAMPLE_ANSWER}", "kind": "question"}. It never gives {"question": "${EXAMPLE_ANSWER}", "answer": "${EXAMPLE_ANSWER}"}: the question field holds only a question the page actually asks.
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
   - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". A quiz question, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.
   - Buttons and status words on the page, such as "Entered", "Skipped", "Next" or "Submit", are page controls. They are not questions and not answers: never put them in entryQuestions.`;
 
 /**
  * Removes items whose question is one of the prompt's own examples and does not appear in the
- * page text. A page that really asks the same question keeps it. Answer-only items stay.
+ * page text, and answer-only items whose answer is the prompt's example answer when the page
+ * never says it. A page that really asks the same question, or gives that answer, keeps it.
  */
 export function dropCopiedExampleQuestions(questions: readonly EntryQuestion[], pageText: string): EntryQuestion[] {
   const examples = new Set(PROMPT_EXAMPLE_QUESTIONS.map(questionKey));
   const haystack = ` ${pageText.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
   return questions.filter((item) => {
     if (item.question === null) {
-      return true;
+      return !isCopiedExample(item.answer, [EXAMPLE_ANSWER], pageText);
     }
     const key = questionKey(item.question);
     return !examples.has(key) || haystack.includes(` ${key} `);

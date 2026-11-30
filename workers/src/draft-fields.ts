@@ -14,6 +14,7 @@ import { COMPETITION_TYPE_SLUGS, type ExtractedCompetitionDraft } from '@comp-pu
 import type { JsonSchema } from './llm-types';
 import { ENTRY_QUESTIONS_PROMPT_RULES, ENTRY_QUESTIONS_SCHEMA, parseEntryQuestions } from './entry-questions';
 import { toIsoDate } from './extract';
+import { EXAMPLE_REQUIREMENT } from './prompt-examples';
 
 const MAX_REQUIREMENTS = 8;
 const MAX_REQUIREMENT_CHARS = 120;
@@ -48,7 +49,7 @@ export const DRAFT_EXTRA_PROMPT_RULES = `- competitionType: how people enter. On
 - eligibility is who may enter, copied briefly (for example "UK residents only"), or null when not stated.
 - purchaseRequired is true when a purchase is needed to enter, false when the page says no purchase is necessary or entry is free, null when not stated.
 - accountRequired is true when entrants must register or log in, false when not, null when not stated.
-- entryRequirements lists the actions needed to enter as short phrases (for example "Follow @brand", "Tag a friend"). Use [] when none are stated.
+- entryRequirements lists the actions needed to enter as short phrases (for example "${EXAMPLE_REQUIREMENT}", "Tag a friend"). Use [] when none are stated.
 - termsUrl is a link to the terms and conditions when the page gives one, otherwise null.
 ${ENTRY_QUESTIONS_PROMPT_RULES}`;
 

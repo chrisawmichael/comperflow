@@ -149,3 +149,22 @@ describe('books label', () => {
     }
   });
 });
+
+describe('parseExtraction entry links', () => {
+  it('keeps a mailto link with its subject for an email-entry competition', () => {
+    const url = 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049';
+    const draft = parseExtraction(JSON.stringify({ title: 'Win theatre tokens', description: 'Email entry.', url }), post);
+    assert.equal(draft.url, url);
+  });
+
+  it('falls back to the post URL for a malformed mailto link or a non-web link', () => {
+    for (const url of ['mailto:', 'mailto:not-an-address', 'javascript:alert(1)', 'ftp://example.com/x']) {
+      const draft = parseExtraction(JSON.stringify({ title: 'Win', description: 'x', url }), post);
+      assert.equal(draft.url, post.url, url);
+    }
+  });
+
+  it('tells the model how to write an email entry link', () => {
+    assert.match(buildExtractionPrompt(post), /mailto:ADDRESS\?subject=SUBJECT/);
+  });
+});

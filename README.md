@@ -101,6 +101,7 @@ comp-pulse/
 │   │   ├── lmstudio.ts             # LM Studio (OpenAI-compatible) client
 │   │   ├── ollama.ts               # Ollama client (alternative provider)
 │   │   ├── extract.ts              # CLI extraction prompt & parsers
+│   │   ├── prompt-examples.ts      # Capture prompt examples & the copied-example guard
 │   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
 │   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing, enter-route resolution
 │   │   ├── capture.ts              # Page classification & capture service
@@ -303,7 +304,7 @@ The classifier returns one of three page types:
 
 **Crossword answers.** Numbered `ACROSS` and `DOWN` solution lists in the page text are detected by code (`workers/src/crossword.ts`), not by the model, and appended to the listing description after a blank line, one answer per line under an `Across` and a `Down` heading (`Across\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE`). The public app keeps those line breaks when it shows the description, and puts a copy icon after the `Across` heading that copies the whole Across and Down block with its line breaks. For a `mailto:` listing it also puts copy icons after the email address and the subject wherever the description mentions them, and the backoffice edits them in the Description box They are never `entryQuestions`. On a page with one listing and one crossword the answers go to that listing. On a forum thread with several listings, a crossword belongs to the listing whose `mailto:` address appears in the text after the crossword and before the next one (a post gives its entry instructions after its solutions); when several listings share the address, the one whose subject also appears wins. A crossword no listing claims is left out rather than attached to the wrong competition.
 
-**Copied examples.** Small models sometimes copy the example questions in the prompt ("Which planet is closest to the Sun?", "Is Paris the capital of France?", "Which colour is the car?") into `entryQuestions`. An item with one of those questions is dropped unless the page text contains the same question.
+**Copied examples.** Small models sometimes copy the example questions in the prompt ("Which planet is closest to the Sun?", "Is Paris the capital of France?", "Which colour is the car?") into `entryQuestions`. An item with one of those questions is dropped unless the page text contains the same question. The same applies to the other distinctive prompt examples, listed in `workers/src/prompt-examples.ts` and interpolated into the prompt from there: a listing titled with an example title is skipped, an example promoter or prize description becomes null, the example requirement (`Follow @brand`) and the example answer-only item (`Blue`) are removed, and the example `mailto:` address is not accepted as an entry link. Each is kept when the page text really contains it. Generic phrases that real pages state, such as "UK residents only", are not checked.
 
 Every listing goes through the normal dedup funnel, so the panel reports one of:
 

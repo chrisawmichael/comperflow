@@ -47,7 +47,7 @@
               <p class="prize-line" data-testid="prize-description"><span class="prize-line__label">Prize:</span> {{ row.competition.prizeDescription }}</p>
             }
             @if (row.competition.description) {
-              <cp-clamped-text [text]="row.competition.description" [lines]="2" />
+              <cp-clamped-text [text]="row.competition.description" [entryUrl]="row.competition.url" [lines]="2" />
             }
             <cp-sibling-routes [siblings]="row.competition.siblings" />
             @for (entry of row.competition.entryQuestions; track $index) {

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { entryLinkTarget, type Competition } from '@comp-pulse/shared-models';
+import { ClampedText } from './clamped-text';
 import { EntryQuestion } from './entry-question';
 import { SiblingRoutes } from './sibling-routes';
 import { TrackingToggle } from './tracking-toggle';
@@ -8,7 +9,7 @@ import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } fr
 @Component({
   selector: 'cp-competition-tiles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EntryQuestion, SiblingRoutes, TrackingToggle],
+  imports: [ClampedText, EntryQuestion, SiblingRoutes, TrackingToggle],
   templateUrl: './competition-tiles.html',
   styleUrl: './competition-tiles.css',
 })

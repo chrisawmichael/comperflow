@@ -1,6 +1,7 @@
 export { ClampedText } from './clamped-text';
 export { CompetitionTable } from './competition-table';
 export { CompetitionTiles } from './competition-tiles';
+export { CopyButton } from './copy-button';
 export { EntryQuestion } from './entry-question';
 export { FilterBar } from './filter-bar';
 export { FilterChips } from './filter-chips';

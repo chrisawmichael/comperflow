@@ -2,7 +2,7 @@
 
 **Status.** Built. capture-api (:3100, no database connection), ingest-api (:3200, the only writer) and read-api (:3300) are three separate processes, and capture-api keeps undelivered drafts in a durable file outbox keyed on the canonical draft URL hash (`draftOutboxKey`). Section 5 shows the built wiring and section 11 the decisions taken locally. Not built: hosted deployment, per-service database roles, and extension-side auth (the extension routes stay open on `127.0.0.1`).
 
-One diagram per flow, so each reads in a single direction. Overview first, then capture, entry, reads/review, today's wiring, and the listing lifecycle.
+One diagram per flow, so each reads in a single direction. Overview first, then capture, entry, reads/review, the built wiring, and the listing lifecycle.
 
 Colours: **blue** client · **green** local (always on your machine) · **amber** data tier (local now, hosted later) · **grey** storage · **purple** model runtime.
 
@@ -63,9 +63,9 @@ flowchart TB
   EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k, no html"]
   CAPI["capture-api :3100 · capture-api.ts<br/>CORS · body caps · error codes<br/>answers 202 + jobId<br/>jobs.ts holds status in memory"]
   CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels (or other<br/>plus a suggested label), type,<br/>promoter, draw date, age, entry requirements,<br/>entryQuestions list (max 10)<br/>then terms enrichment (safe-fetch.ts, terms.ts)<br/>fills only empty fields"]
-  PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>dedupes by canonical URL<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
-  IAPI["ingest-api · POST /api/ingest/drafts<br/>validates against shared-models<br/>forces status PENDING<br/>no route can publish"]
-  DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>questions stored in competition_questions,<br/>gap-fill matches by question text<br/>→ inserted · merged · duplicate")]
+  PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>competition page: url = page address<br/>(mailto: kept for email entry)<br/>dedupes by canonical URL<br/>appends crossword answers<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
+  IAPI["ingest-api · POST /api/ingest/drafts<br/>x-service-key · allow-listed draft keys<br/>768-dim check · forces status PENDING<br/>no route can publish<br/>(outbox retries when unreachable)"]
+  DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>(other counts as unknown)<br/>on a match: gap fill + forum link<br/>in the same call<br/>questions stored in competition_questions,<br/>gap-fill matches by question text<br/>→ inserted · merged · duplicate")]
 
   EXT -->|"1. raw page"| CAPI
   CAPI -->|"2. capturePage()"| CLASS
@@ -81,7 +81,7 @@ flowchart TB
   class DB store
 ```
 
-One edge, one responsibility. The model call, the schema and the parser are deliberately separate boxes because they fail differently: a model timeout, a schema violation and a malformed draft each surfaces at a different point. The extension polls `GET /jobs/:id` for the assembled per-draft decisions; nothing in the pipeline reports back through the diagram.
+One edge, one responsibility. The model call, the schema and the parser are deliberately separate boxes because they fail differently: a model timeout, a schema violation and a malformed draft each surfaces at a different point. The extension polls `GET /api/extension/jobs/:id` for the assembled per-draft decisions (`queued` when the draft is waiting in the outbox); nothing in the pipeline reports back through the diagram.
 
 ---
 
@@ -92,7 +92,7 @@ Never writes a competition row. It fills a form in a real Chrome and stops.
 ```mermaid
 flowchart TB
   EXT["Extension worker<br/>POST /enter<br/>url + competitionId?"]
-  CAPI["capture-api<br/>api_get_competition<br/>reads stored entryQuestions<br/>answers 202 + jobId"]
+  CAPI["capture-api<br/>reads stored entryQuestions<br/>through read-api<br/>answers 202 + jobId<br/>mailto: url → blocked, no Chrome"]
   AGENT["entry.ts agent<br/>max 20 steps<br/>allowSubmit = false<br/>refuses submit controls<br/>pool of ENTRY_* values only"]
   CHROME["Chrome · glassbox over CDP<br/>snapshot of ≤60 elements<br/>each tagged cp-agent-N"]
   MODEL["agent role<br/>qwen3.5-122b-a10b<br/>one action per step:<br/>fill · select · click<br/>done · refuse"]
@@ -124,16 +124,17 @@ The agent prompt numbers each question with its known answer and labels tie-brea
 
 ## 4. Read and review paths
 
-The public app only ever reads. Only the backoffice crosses into the write API.
+The public app reads through read-api and writes only its own tracking, comments and account deletion through ingest-api. The backoffice's review actions also go to ingest-api.
 
 ```mermaid
 flowchart LR
-  PUB["Public PWA :4200"] -->|"list · detail<br/>tracking · comments"| RAPI
+  PUB["Public PWA :4200"] -->|"list · detail"| RAPI
+  PUB -->|"tracking · comments<br/>account delete"| IAPI
   BO["Backoffice :4300"] -->|"pending queue"| RAPI
   BO -->|"approve · reject · archive<br/>reopen · save · delete"| IAPI
   RAPI["read-api<br/>POST /competitions/list<br/>GET /competitions/:id"] --> BRIDGE
   IAPI["ingest-api<br/>POST /review/action<br/>POST /review/delete"] --> BRIDGE
-  BRIDGE["db.ts bridge<br/>18 api_* functions<br/>JSON in / JSON out"] --> DB
+  BRIDGE["db.ts bridge<br/>per-service allowlists<br/>(17 of the 18 api_* functions)<br/>JSON in / JSON out"] --> DB
   DB[("Postgres + pgvector<br/>v_live_competitions")]
 
   classDef client fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -237,7 +238,7 @@ AI output can only ever create a `pending` row. `save` edits a listing without c
 ```mermaid
 stateDiagram-v2
   [*] --> pending : ingest creates or merges
-  pending --> live : approve, needs end_date
+  pending --> live : approve (no end date needed)
   archived --> live : approve
   pending --> rejected : reject
   live --> rejected : reject
@@ -256,21 +257,21 @@ stateDiagram-v2
 
 | Node | Lives in | Owns | Speaks to | If it dies |
 | --- | --- | --- | --- | --- |
-| Extension panel | `apps/comp-pulse-extension/src/content.ts` | Shadow-DOM UI, two buttons, status line, log; `popup.ts` toggles it per site | `background.ts` via messages | Panel gone; page unaffected |
+| Extension panel | `apps/comp-pulse-extension/src/content.ts` | Shadow-DOM UI: Capture page and Enter competition buttons, Copy payload, status line, log; `popup.ts` toggles it per site | `background.ts` via messages | Panel gone; page unaffected |
 | Extension worker | `background.ts`, `config.ts`, `manifest.json` | All network calls, `API_BASE`, host permissions | capture-api | "Could not reach Comp-Pulse" |
 | capture-api | `workers/src/capture-api.ts` (route list on `http-kit.ts` `createJsonService`, `node:http`, no framework) | Routing (405/404 come from the route table), CORS, body caps, 202 + job id, error codes | jobs, LLM, ingest-api, read-api | No capture or entry at all |
 | Job registry | `workers/src/jobs.ts` | Status snapshots, background execution | in-process only | Job status lost; rows already written survive |
-| Terms reader | `workers/src/terms.ts`, `safe-fetch.ts`, `terms-text.ts` | SSRF-safe fetch of a terms link and one model call for dates and details. Capture uses it to fill empty fields; `POST /api/review/read-terms` uses it for suggestions only | LLM, public web | Terms not read; capture still succeeds |
-| Classifier | `workers/src/capture.ts` | Page type, draft extraction, per-draft error isolation | LLM, ingest-api | Capture fails per page, not per batch |
-| Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 14 label slugs, `suggestedLabel` | — | Model could invent labels or dates |
+| Terms reader | `workers/src/terms.ts`, `terms-enrich.ts`, `safe-fetch.ts`, `terms-text.ts` | SSRF-safe fetch of a terms link and one model call for dates and details. Capture uses it to fill empty fields; `POST /api/review/read-terms` uses it for suggestions only | LLM, public web | Terms not read; capture still succeeds |
+| Classifier | `workers/src/capture.ts`, `crossword.ts`, `prompt-examples.ts` | Page type, draft extraction, entry URL rule, crossword answers, copied-example guard, per-draft error isolation | LLM, outbox → ingest-api | Capture fails per page, not per batch |
+| Schema | `PAGE_ANALYSIS_SCHEMA` in `capture.ts` | Constrains the model grammar; 19 label slugs, 15 competition types, `suggestedLabel` | — | Model could invent labels or dates |
 | Parser | `parsePageAnalysis()` | Drops bad items, dedupes by canonical URL, counts `skipped` | — | — |
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |
-| LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | API starts, extension routes answer `503 llm_unavailable` |
-| ingest-api | `workers/src/ingest-api.ts` (route list), `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (8 functions) | db.ts | Captures queue in the outbox but do not land |
+| LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | capture-api starts, extension routes answer `503 llm_unavailable` |
+| ingest-api | `workers/src/ingest-api.ts` (route list), `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (8 functions, including `api_auth_identity` for admin checks) | db.ts | Captures queue in the outbox but do not land |
 | read-api | `workers/src/read-api.ts` (route list) | Public and admin queries, no write surface (10 functions) | db.ts | Directory and review queue down; capture still queues |
 | Outbox | `workers/src/outbox.ts`, `outbox-flusher.ts` | One JSON file per undelivered draft, retry with backoff, dead files for permanent errors | ingest-api | Queued drafts wait on disk; none lost |
-| Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`, 18-function allowlist split into read and ingest lists | Postgres | Every data route 5xx |
+| Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`; each service passes its own required allowlist (`READ_FUNCTIONS` 10, `INGEST_FUNCTIONS` 8) | Postgres | Every data route 5xx |
 | Postgres | `database/` | Dedup funnel, constraints, status rules | — | Everything data-side down |
 
 ---
@@ -297,7 +298,7 @@ Only the cross-tier hop needs versioning and stability. Everything else stays in
 1. **Embeddings must be computed locally.** A hosted ingest-api cannot reach `127.0.0.1:1234`, so the vector rides with the draft. ingest-api re-checks 768 dimensions rather than trusting it.
 2. **ingest-api is the only writer.** That is what makes a hosted database safe: every write is validated, hashed and forced to `PENDING`, so an extracted extension token cannot publish.
 3. **Extension auth is a per-install identifier, not a secret.** MV3 bundles are readable. Rate-limit it; do not give it authority.
-4. **Durability moves to the boundary.** Today a restart loses job status but not rows. Once a network hop exists, a failed push loses the draft — capture-api holds an outbox (section 11) and retries idempotently (Tier 1 answers `duplicate`).
+4. **Durability moves to the boundary.** A capture-api restart loses job status but not rows or queued drafts. Once a network hop exists, a failed push loses the draft — capture-api holds an outbox (section 11) and retries idempotently (Tier 1 answers `duplicate`).
 5. **The host must support both things this project depends on:** `pgvector` with 768-dim columns, and the `api_*` SQL functions callable as JSON RPC. A host that only offers REST table access forces the `db.ts` bridge to be replaced with a real query layer first, which reshapes ingest-api.
 6. **CORS and `host_permissions` grow a second origin.** The manifest allows `127.0.0.1:3100` and `localhost:3100` (capture-api only); only capture-api accepts `chrome-extension://` origins.
 7. **Offline becomes a visible state.** With a hosted data tier, "capture with no network" needs an answer: queue and flush, or fail loudly in the panel.

@@ -1,19 +1,11 @@
 -- 21: one-call ingest. api_ingest_competition now also fills gaps on a matched
 -- listing and links the forum thread the draft came from, in the same
 -- transaction, so a capture can no longer leave a listing without its link.
---   ingest_competition_core   the previous api_ingest_competition body (renamed, internal)
+--   ingest_competition_core   the dedup funnel and insert (defined in migration 18, internal)
 --   api_ingest_competition    wrapper: core, then api_fill_competition_gaps when the decision
 --                             is not 'inserted', then api_attach_forum_source when payload.forum
 --                             is set. Output is the core result plus `filled` (text[]).
 -- Input : the core payload plus optional forum { slug, name, threadUrl, threadTitle? }.
--- Re-running this file is safe: the rename only runs while the core does not exist yet.
-DO $$
-BEGIN
-  IF to_regprocedure('ingest_competition_core(jsonb)') IS NULL THEN
-    ALTER FUNCTION api_ingest_competition(jsonb) RENAME TO ingest_competition_core;
-  END IF;
-END
-$$;
 CREATE OR REPLACE FUNCTION api_ingest_competition(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql

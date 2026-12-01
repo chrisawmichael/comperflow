@@ -802,6 +802,23 @@ describe('backoffice review workflow', () => {
     assert.equal(again.competitionId, insta.competitionId);
   });
 
+  it("treats an 'other' entry type as unknown, so it never blocks a merge", async () => {
+    const common = { endDate: '2032-06-06', promoter: 'DBTest Other Route', prizeValue: 340 };
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-route-other',
+      draft: draft({ ...common, title: 'DBTest Winter Day Out', competitionType: 'other' }),
+    });
+    const second = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-route-form',
+      draft: draft({ ...common, title: 'DBTest Winter Day Out', competitionType: 'simple-form' }),
+    });
+    assert.equal(first.decision, 'inserted');
+    assert.equal(second.decision, 'merged');
+    assert.equal(second.tier, 2);
+    assert.equal(second.competitionId, first.competitionId);
+  });
   it('only archives live or rejected listings', async () => {
     const inserted = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',

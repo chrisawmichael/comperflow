@@ -3,7 +3,9 @@
 -- shows it and counts it so a reviewer can decide whether to add a label.
 -- Redefined in full from the newest definition of each function, changing only:
 --   competition_json          returns suggestedLabel (from migration 13, draw_date)
---   api_ingest_competition    stores draft.suggestedLabel, only when labels include other (from 14)
+--   ingest_competition_core   stores draft.suggestedLabel, only when labels include other (from 14).
+--                             Migration 21 wraps it as api_ingest_competition; 'other' entry types
+--                             never block a tier 2 or 3 merge (same_entry_route)
 --   api_fill_competition_gaps fills it when empty and the listing is still Other (from 13)
 --   api_review_competition    sets or clears it; saving labels without other and without an
 --                             explicit suggestedLabel key clears it (from 16)
@@ -75,7 +77,18 @@ AS $$
     'publishedAt', c.published_at
   );
 $$;
-CREATE OR REPLACE FUNCTION api_ingest_competition(payload jsonb)
+-- Tier 2 and 3 keep different entry routes (say Instagram and Facebook) as separate
+-- listings. A route only counts as known when it is set and is not 'other': 'other'
+-- means the capture could not tell, so it never blocks a merge.
+CREATE OR REPLACE FUNCTION same_entry_route(a uuid, b uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT a IS NULL OR b IS NULL OR a = b
+    OR EXISTS (SELECT 1 FROM competition_types t WHERE t.id IN (a, b) AND t.slug = 'other');
+$$;
+CREATE OR REPLACE FUNCTION ingest_competition_core(payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 AS $$
@@ -217,7 +230,7 @@ BEGIN
       AND c.end_date = v_end_date
       AND c.status IN ('pending', 'live')
       -- Different entry routes (say Instagram and Facebook) are separate listings.
-      AND (v_comp_type_id IS NULL OR c.competition_type_id IS NULL OR c.competition_type_id = v_comp_type_id)
+      AND same_entry_route(v_comp_type_id, c.competition_type_id)
     ORDER BY c.first_seen_at
     LIMIT 1;
 
@@ -252,7 +265,7 @@ BEGIN
     FROM competitions c
     WHERE c.embedding IS NOT NULL
       AND c.status IN ('pending', 'live')
-      AND (v_comp_type_id IS NULL OR c.competition_type_id IS NULL OR c.competition_type_id = v_comp_type_id)
+      AND same_entry_route(v_comp_type_id, c.competition_type_id)
     ORDER BY c.embedding <=> v_embedding
     LIMIT 1;
 

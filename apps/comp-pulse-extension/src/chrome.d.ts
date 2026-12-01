@@ -7,6 +7,8 @@ declare namespace chrome {
     interface MessageSender {
       readonly tab?: { readonly id?: number; readonly url?: string };
       readonly url?: string;
+      /** 0 for the top document of a tab. */
+      readonly frameId?: number;
     }
 
     type MessageListener = (
@@ -45,5 +47,7 @@ declare namespace chrome {
       readonly url?: string;
     }
     function query(info: { active: boolean; currentWindow: boolean }): Promise<Tab[]>;
+    /** Reaches every frame in the tab when frameId is omitted; only one reply comes back. */
+    function sendMessage(tabId: number, message: unknown): Promise<unknown>;
   }
 }

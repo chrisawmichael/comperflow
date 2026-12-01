@@ -42,6 +42,7 @@ comp-pulse/
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
 │   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous redirect to /login)
 │   │
+│   ├── proxy.conf.cjs            # Dev proxy: routes each /api path to read-, ingest- or capture-api
 │   └── comp-pulse-extension/     # Chrome MV3 capture & entry panel
 │       ├── manifest.json
 │       └── src/
@@ -60,7 +61,7 @@ comp-pulse/
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions (15 files, newest definition wins)
+│   ├── migrations/              # Schema + api_* Postgres functions (22 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
@@ -71,7 +72,7 @@ comp-pulse/
 │   │   ├── ingest-api.ts        # ingest-api (:3200): the only writer
 │   │   ├── read-api.ts          # read-api (:3300): queries only
 │   │   ├── outbox.ts            # Durable file outbox for undelivered drafts (+ outbox-flusher.ts)
-│   │   ├── capture.ts           # Page classification & capture service
+│   │   ├── capture.ts           # Page classification & capture service (+ crossword.ts, prompt-examples.ts, answer-finder.ts, terms-enrich.ts)
 │   │   ├── draft-fields.ts      # Entry-detail schema, prompt rules & validation
 │   │   ├── db.ts                # JSON-in / JSON-out Postgres function bridge
 │   │   ├── capture-server.ts    # Process wiring per service via runService (+ ingest-server.ts, read-server.ts); routes are lists served by http-kit createJsonService
@@ -83,7 +84,7 @@ comp-pulse/
 │   ├── specs/                   # node --test specs
 │   └── package.json
 │
-├── scripts/                     # dev.mjs (API + both apps), llm-up.mjs (LM Studio)
+├── scripts/                     # dev.mjs (three services + both apps), restart.mjs (reset and restart everything), llm-up.mjs (LM Studio)
 ├── docs/                        # architecture.md, project-context.md
 └── package.json                 # Global orchestrator commands
 ```
@@ -97,10 +98,10 @@ comp-pulse/
 - **Engine:** PostgreSQL 17 with `pgvector`, run locally by the Supabase CLI (`supabase start`, Postgres on port 54322).
 - **API Exposure Strategy:** Expose tables, views, and core business intelligence actions directly from **PostgreSQL Functions (Stored Procedures)**, which map directly to lean endpoints.
 - **Three-Tier Ingestion Deduplication Funnel:**
-  1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings (http, https or `mailto:` links) down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking tracking data without cloning records.
+  1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings (http, https or `mailto:` links) down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking data without cloning records.
   2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
   3. **Tier 3 (Semantic Clustering):** Converts the normalised `title` into a 768-dimension vector via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
-  - **One listing per entry route:** tiers 2 and 3 do not merge two listings whose competition types are both known and different (for example Instagram and Facebook), so each route can be tracked and reviewed on its own.
+  - **One listing per entry route:** tiers 2 and 3 do not merge two listings whose competition types are both known and different (for example Instagram and Facebook), so each route can be tracked and reviewed on its own. A type of `other` counts as unknown and never blocks a merge.
   - **Gap filling:** when a capture merges into an existing listing, `api_fill_competition_gaps` fills only empty fields (such as a missing quiz answer) and adds quiz questions it lacks. Questions live in `competition_questions` (ordered, at most 10 per listing, kind `question` or `tiebreaker`) and are matched by normalised question text, never by position. It never overwrites a value already set, including backoffice edits.
 
 ### Human-In-The-Loop Data Lifecycle
@@ -110,38 +111,39 @@ To keep data pristine, the automated ingestion script inserts raw AI extractions
 ### Authentication & Authorisation
 - **Sign-in:** Supabase Auth (GoTrue) handles email and password (hashed by GoTrue, email confirmation required) and Google. Both Angular apps use `libs/auth`, which gets its configuration from `GET /api/config` and sends the session token as `Authorization: Bearer` on every `/api/` call. Session state, the profile and the sign-in actions live in one NgRx Signals `AuthStore`.
 - **Profiles:** a database trigger creates the `users` row for each `auth.users` row; `users.id` is a foreign key to `auth.users`. Row-level security covers `users`, tracking and comments, and the `api_*` functions are not executable by `anon` or `authenticated`.
-- **Identity:** the workers API verifies the JWT against the GoTrue JWKS and takes `userId` from the token. Clients never send it.
-- **Account data:** signed-in users can download their data (`GET /api/me/export`) and delete their account (`POST /api/me/delete`, email typed to confirm). Deletion removes the `auth.users` row through the API's database connection (no service-role key), cascading to profile, tracking and comments, including other users' replies under them. Admins in `ADMIN_EMAILS` cannot delete themselves. Both routes are rate limited per user.
+- **Identity:** read-api and ingest-api verify the JWT against the GoTrue JWKS and take `userId` from the token. Clients never send it. capture-api's one admin route (`/api/review/read-terms`) asks read-api's `GET /api/me`.
+- **Account data:** signed-in users can download their data (`GET /api/me/export`) and delete their account (`POST /api/me/delete`, email typed to confirm). Deletion removes the `auth.users` row through ingest-api's database connection (no service-role key), cascading to profile, tracking and comments, including other users' replies under them. Admins in `ADMIN_EMAILS` cannot delete themselves. Both routes are rate limited per user.
 - **Admin:** the backoffice routes need an email that is verified and listed in `ADMIN_EMAILS` (`googlemail.com` and `gmail.com` count as one mailbox).
-- **Open by design:** the extension routes (`capture`, `enter`, `jobs`) take no token, because the API listens on `127.0.0.1` and the extension is loaded locally.
+- **Open by design:** the extension routes on capture-api (`capture`, `enter`, `jobs`, `outbox`) take no token, because capture-api listens on `127.0.0.1` and the extension is loaded locally. capture-api reaches ingest-api's `/api/ingest/*` routes with the `INGEST_SERVICE_KEY` service key, which the extension never sees.
 
 ### Capture & Entry Pipeline (Chrome Extension)
 
 The extension talks only to capture-api on port 3100, which holds no database connection. It sends drafts to ingest-api (:3200, the only writer) with a service key, and keeps them in a file outbox (`.data/outbox`, files named by `draftOutboxKey` from `libs/ingest-core`) when ingest-api is unreachable. One `api_ingest_competition` call stores the draft, fills gaps on a matched listing and links the forum thread; there is no `Idempotency-Key`. After a queued draft is delivered, its terms are read the same way as for a direct capture. read-api (:3300) serves queries. See `architecture.md`.
 
-A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft; a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, draw date, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus every quiz question, tie-breaker and answer on the page as an ordered `entryQuestions` list (page controls such as "Entered" or "Skipped" are ignored). When no label fits the prize the model uses `other` and may add a short `suggestedLabel`, which the backoffice shows for review and counts in a panel. Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
+A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft whose entry URL is the page's own address (a `mailto:` link replaces it only for email entry); a forum thread yields one draft per competition using that competition's own entry link, plus a `competition_forums` row. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, draw date, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus every quiz question, tie-breaker and answer on the page as an ordered `entryQuestions` list (page controls such as "Entered" or "Skipped" are ignored). When no label fits the prize the model uses `other` and may add a short `suggestedLabel`, which the backoffice shows for review and counts in a panel. Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
 
 The entry agent receives the stored question list (or `entryQuestions` from the request) and uses each known answer only for its own question. The public app shows every question and answer of a listing, and the backoffice edits the whole list. The entry agent drives a real Chrome session through glassbox's CDP library. The page is reduced to a compact list of interactive elements tagged with stable ids, the model selects one action (`fill`, `select`, `click`, `done`, `refuse`), and the loop repeats with a hard step limit. It must never submit: submission is opt-in and off by default, and the agent refuses submit-like controls, login walls, CAPTCHA and age gates. Personal data comes only from configured `ENTRY_*` variables — the agent refuses rather than inventing an identity.
 
 **Email entry and crosswords.** A competition entered by email uses a `mailto:` entry URL with the required subject (`mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049`), so each week is its own listing; `canonicalize_url` keeps the subject and lower-cases the address. Crossword solutions (numbered ACROSS and DOWN lists) are appended to the description by code in `workers/src/crossword.ts`, to the listing whose email address follows them in the thread. Descriptions are one 240-character sentence, up to 1,200 characters with crossword answers. The entry agent does not open a browser for a `mailto:` listing; it reports `blocked` with the address and subject. Values copied from the capture prompt's own examples (questions, titles, promoter, prize, requirement, answer, mailto address; see `workers/src/prompt-examples.ts`) are dropped when the page does not contain them. The CLI extraction path (`extract.ts`) also accepts `mailto:` entry links. One parser, `parseMailto` in `libs/shared-models/models/links.ts`, reads the address and subject for canonicalization, crossword matching, the entry message and the public app's copy icons.
 
-**T&Cs enrichment.** Terms and conditions are usually on a page the extension does not send. After a listing is created or merged, the capture job fetches its `termsUrl` (public http/https hosts only, ports 80 and 443, redirects re-checked, 2 MB and 15 s caps, HTML and plain text only), asks the model what the terms state and fills only empty fields through `api_fill_competition_gaps`, for at most 10 distinct terms links per capture. Failures only produce a warning. In the backoffice, `POST /api/review/read-terms` (admin, 10 per 10 minutes per user) returns suggestions from the link or from pasted text (needed for PDFs) without saving; the editor shows them with Accept and Accept all. Channels record why they were merged (`merge_tier`, `merge_similarity`) and the editor lists them as Known URLs. The public app shows the draw date under the closing date when known.
+**T&Cs enrichment.** Terms and conditions are usually on a page the extension does not send. After a listing is created or merged (for a queued draft, once it is delivered; not for an already-known listing), capture-api fetches its `termsUrl` (public http/https hosts only, ports 80 and 443, redirects re-checked, 2 MB and 15 s caps, HTML and plain text only), asks the model what the terms state and fills only empty fields through `api_fill_competition_gaps`, for at most 10 distinct terms links per capture. Failures only produce a warning. In the backoffice, `POST /api/review/read-terms` (admin, 10 per 10 minutes per user) returns suggestions from the link or from pasted text (needed for PDFs) without saving; the editor shows them with Accept and Accept all. Channels record why they were merged (`merge_tier`, `merge_similarity`) and the editor lists them as Known URLs. The public app shows the draw date under the closing date when known.
 
-Both buttons are asynchronous: the API returns a job id, the panel polls for status, and only the resulting listings are durable. Jobs are process-local by design.
+Both buttons are asynchronous: capture-api returns a job id, the panel polls for status, and only the resulting listings are durable. Jobs are process-local by design.
 
 ### API Documentation
 
-Endpoints, request/response shapes, error codes and the model-role table are documented in [README.md](../README.md). Every endpoint maps to exactly one `api_*` PostgreSQL function through `workers/src/db.ts`; the API layer contains no SQL of its own.
+Endpoints, request/response shapes, error codes and the model-role table are documented in [README.md](../README.md). Every data endpoint on read-api and ingest-api maps to exactly one `api_*` PostgreSQL function through `workers/src/db.ts`, with a per-service allowlist; capture-api has no database connection and reaches the data through those two services. The API layer contains no SQL of its own.
 
 ---
 
 ## 4. Testing Paradigm: `@mechris3/glassbox`
 
-All frontend functionality must be accompanied by robust automated tests using the proprietary **`@mechris3/glassbox`** framework, strictly divided by testing scope:
+All frontend functionality must be accompanied by automated tests, strictly divided by testing scope. End-to-end journeys use the proprietary **`@mechris3/glassbox`** framework; unit and component specs run on Vitest through `ng test`:
 
-- **Unit & Component Specs (`src/specs/`):** Isolated tests focusing heavily on local business logic, component initialization state stability, and data-transformation algorithms (e.g., verifying multi-state tracking signals compute correctly).
+- **Unit & Component Specs (`src/specs/`, Vitest):** Isolated tests focusing heavily on local business logic, component initialization state stability, and data-transformation algorithms (e.g., verifying multi-state tracking signals compute correctly).
 - **Lib specs:** specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` and run under the public app test target, because lib spec globs were not picked up.
-- **End-to-End Automated Tests (`e2e/`):** High-level functional tests that replicate true user event paths and core system workflows (e.g., swapping layout visibility switches from Table to Tile view, or simulating the full backoffice pipeline submission flow).
+- **Workers, ingest-core and extension specs:** `node --test` specs in `workers/specs`, `libs/ingest-core/specs` and `apps/comp-pulse-extension/specs` (`npm run test:core`). Database function tests are in `database/tests` (`npm run test:db`).
+- **End-to-End Automated Tests (`e2e/`, glassbox journeys and page objects):** High-level functional tests that replicate true user event paths and core system workflows (e.g., swapping layout visibility switches from Table to Tile view, or simulating the full backoffice pipeline submission flow).
 
 ---
 
@@ -150,5 +152,5 @@ All frontend functionality must be accompanied by robust automated tests using t
 1. **TypeScript Only:** Never output Python, pure JavaScript, or shell script workarounds for data handling. Write clean, typesafe TypeScript modules.
 2. **Modern Angular Architecture:** NgRx Signals (`signalStore` from `@ngrx/signals`) is the standard for shared state; async work uses `rxMethod`, never bare `.subscribe()` in a store, and reusable store features go in `libs/store-features`. Plain Angular Signals are for state local to one component. Also prefer modern control flow blocks (`@if`, `@switch`, `@for`), and scalable workspace lazy-loading over legacy constructors or bloated RxJS constructs.
 3. **Database-First Logic:** When requested to construct application endpoints, map them to efficient PostgreSQL function definitions passing JSON strings. Make sure scripts align with the containerised local Docker deployment.
-4. **Leverage Testing Framework Context:** When designing new components or reactive services, write or update corresponding automated test assertions using the conventions of `@mechris3/glassbox`, choosing the correct workspace test directory (`src/specs/` vs `e2e/`) based on the scope.
+4. **Leverage Testing Framework Context:** When designing new components or reactive services, write or update corresponding automated tests, choosing the correct workspace test directory based on the scope: Vitest specs in `src/specs/`, or `@mechris3/glassbox` journeys in `e2e/`.
 5. **Assume Enterprise Compute Assets:** Do not design restrictive prompt engineering layouts out of a fear of token overhead limits. Program routines to handle multi-layered classification, deep analysis, and massive data structures natively.

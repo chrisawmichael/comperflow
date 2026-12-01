@@ -351,6 +351,43 @@ describe('capture of competitions entered by email', () => {
   });
 });
 
+describe('capture entry link of a competition page', () => {
+  const mumsnet = { url: 'https://www.mumsnet.com/articles/winter-wonderland-guide', title: 'Guide', text: 'Win a day out. Enter here' };
+
+  it('uses the page address, not another link the model picked', () => {
+    const parsed = parsePageAnalysis(reply({ url: 'https://www.mumsnet.com/h/competitions' }), mumsnet);
+    assert.equal(parsed.competitions[0].url, mumsnet.url);
+  });
+
+  it('keeps a mailto link for a competition entered by email', () => {
+    const mailto = 'mailto:win@radiotimes.com?subject=WEEK%2049';
+    assert.equal(parsePageAnalysis(reply({ url: mailto }), mumsnet).competitions[0].url, mailto);
+  });
+
+  it('still uses each forum item its own entry link', () => {
+    const forum = JSON.stringify({
+      pageType: 'forum',
+      reason: 'thread',
+      forum: { name: 'MSE', slug: 'mse' },
+      competitions: [{ ...JSON.parse(reply({})).competitions[0], url: mumsnet.url }],
+    });
+    const parsed = parsePageAnalysis(forum, { url: 'https://forums.example/t/1', title: 'Thread', text: 'x' });
+    assert.equal(parsed.competitions[0].url, mumsnet.url);
+  });
+
+  it('tells the model a competition page uses its own address', () => {
+    assert.match(buildPageAnalysisPrompt(page), /For a "competition" page, url is this page's own address/);
+  });
+});
+
+describe('capture entry type rules', () => {
+  it('maps a plain web entry to simple-form and keeps other for named routes only', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /a forum post tagged "Website" is entered this way/);
+    assert.match(prompt, /When the page does not say how to enter, use null, never "other"/);
+  });
+});
+
 describe('capture Other rule and suggested label', () => {
   it('tells the model to use other instead of the closest label and to suggest a name', () => {
     const prompt = buildPageAnalysisPrompt(page);
@@ -868,6 +905,20 @@ describe('capture tells the user what it could not take in', () => {
     const result = await capturePage({ ...page, textTruncated: true }, deps(reply));
     assert.deepEqual(result.warnings, [
       'This page is longer than the 60,000 characters one capture reads, so anything after that point was not read.',
+    ]);
+  });
+  it('warns when a frame on the page could not be read', async () => {
+    const reply = JSON.stringify({ pageType: 'forum', reason: 'thread', forum: null, competitions: [listing(1)] });
+    const result = await capturePage({ ...page, framesUnread: 1 }, deps(reply));
+    assert.deepEqual(result.warnings, [
+      'Part of this page is in a frame that could not be read: it may be sandboxed or blank, or it did not answer in time. Anything inside it was not captured.',
+    ]);
+  });
+  it('counts the frames that could not be read', async () => {
+    const reply = JSON.stringify({ pageType: 'forum', reason: 'thread', forum: null, competitions: [listing(1)] });
+    const result = await capturePage({ ...page, framesUnread: 3 }, deps(reply));
+    assert.deepEqual(result.warnings, [
+      '3 frames on this page could not be read: they may be sandboxed or blank, or they did not answer in time. Anything inside them was not captured.',
     ]);
   });
   it('has no warnings when the whole page was taken in', async () => {

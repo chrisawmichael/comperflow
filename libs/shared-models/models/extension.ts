@@ -18,6 +18,11 @@ export interface CapturedPage {
   readonly capturedAt?: string;
   /** True when the page text was longer than MAX_CAPTURE_TEXT_CHARS and the rest was not read. */
   readonly textTruncated?: boolean;
+  /**
+   * Frames on the page that could not be read: sandboxed or blank ones, or ones that did not
+   * answer in time. Whatever they held is missing from `text`.
+   */
+  readonly framesUnread?: number;
 }
 
 export interface CaptureForum {
@@ -98,6 +103,8 @@ export interface CaptureRequest {
   readonly html?: string;
   /** Set by the extension when the page text was cut at MAX_CAPTURE_TEXT_CHARS. */
   readonly textTruncated?: boolean;
+  /** Frames the extension could not read; the capture reports them as left out. */
+  readonly framesUnread?: number;
 }
 
 export interface EnterRequest {

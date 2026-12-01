@@ -47,18 +47,48 @@ interface EntryResultView {
 
 type Tone = 'idle' | 'busy' | 'ok' | 'error';
 
+const ROOT_ID = 'comp-pulse-panel-root';
+
+/** Longest text the page (or one frame of it) may contribute before frames are merged. */
+const MAX_TEXT = 60_000;
+
+/**
+ * Every frame answers this, the top one included: its text is what a capture always sent, and its
+ * iframe count is how the top frame learns that a frame never answered. A frame cannot message
+ * another frame, so the service worker relays the request (background.ts).
+ */
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  const request = message as { readonly type?: unknown } | null;
+  if (request?.type !== 'cp.frames.collect') {
+    return;
+  }
+  let text = '';
+  let textTruncated = false;
+  try {
+    const serialized = document.body ? serializePageText(document.body, MAX_TEXT + 1, ROOT_ID) : '';
+    textTruncated = serialized.length > MAX_TEXT;
+    text = serialized.slice(0, MAX_TEXT);
+  } catch {
+    text = '';
+  }
+  sendResponse({
+    url: location.href,
+    text,
+    textTruncated,
+    iframes: document.querySelectorAll('iframe').length,
+  });
+});
+
 (() => {
   // Only the top document gets a panel, and only one per document.
   if (window.top !== window) {
     return;
   }
 
-  const ROOT_ID = 'comp-pulse-panel-root';
   if (document.getElementById(ROOT_ID)) {
     return;
   }
 
-  const MAX_TEXT = 60_000;
   const POLL_MS = 1_500;
   const TIMEOUT_MS = 10 * 60 * 1_000;
 
@@ -198,27 +228,81 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     }
   }
 
-  function pagePayload(): Record<string, unknown> {
-    let text = '';
+  /** Direct iframes of one answered frame, clamped: a page cannot inflate the count. */
+  function frameCount(raw: unknown): number {
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(Math.max(Math.trunc(raw), 0), 200) : 0;
+  }
+
+  /**
+   * Every other frame's text, collected by the service worker. A frame that never answered is not
+   * in the list, so the missing count comes from the iframes the answered frames report: their own
+   * direct iframes minus the frames that answered.
+   */
+  async function framesFromOtherFrames(): Promise<{ frames: CapturedFrame[]; unread: number }> {
+    const requestId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    let reply: unknown;
+    try {
+      reply = await chrome.runtime.sendMessage({ type: 'cp.frames.collect', requestId });
+    } catch {
+      return { frames: [], unread: 0 };
+    }
+    const record = (typeof reply === 'object' && reply !== null ? reply : {}) as Record<string, unknown>;
+    if (record['ok'] !== true || !Array.isArray(record['frames'])) {
+      return { frames: [], unread: 0 };
+    }
+    const frames: CapturedFrame[] = [];
+    let iframes = 0;
+    for (const raw of record['frames']) {
+      if (typeof raw !== 'object' || raw === null) {
+        continue;
+      }
+      const item = raw as Record<string, unknown>;
+      const count = frameCount(item['iframes']);
+      iframes += count;
+      // The top frame is this document: its text is already the payload's own.
+      if (item['top'] === true) {
+        continue;
+      }
+      frames.push({
+        url: typeof item['url'] === 'string' ? item['url'] : '',
+        text: typeof item['text'] === 'string' ? item['text'] : '',
+        textTruncated: item['textTruncated'] === true,
+        iframes: count,
+      });
+    }
+    return { frames, unread: Math.max(0, iframes - frames.length) };
+  }
+
+  /**
+   * What Capture page sends: the top document's text, then the text of every frame that reported.
+   * A competition can keep its prize, question, options and entry form entirely inside a
+   * cross-origin embed, which the top document cannot read.
+   */
+  async function pagePayload(): Promise<Record<string, unknown>> {
+    let parent = '';
     try {
       // Text with the cues innerText drops: bold, ticked boxes, link addresses.
       // One character over the limit, so a page that does not fit can be told apart from one that just does.
-      text = document.body ? serializePageText(document.body, MAX_TEXT + 1, ROOT_ID) : '';
+      parent = document.body ? serializePageText(document.body, MAX_TEXT + 1, ROOT_ID) : '';
     } catch {
-      text = '';
+      parent = '';
     }
-    if (!text.trim()) {
-      text = document.body ? document.body.innerText : '';
+    if (!parent.trim()) {
+      parent = document.body ? document.body.innerText : '';
     }
-    const textTruncated = text.length > MAX_TEXT;
-    text = text.slice(0, MAX_TEXT);
+    const parentTruncated = parent.length > MAX_TEXT;
+    const { frames, unread } = await framesFromOtherFrames();
+    const merged = appendFrameTexts(parent.slice(0, MAX_TEXT), frames, MAX_TEXT);
     // The raw HTML is no longer sent: the server never read it, and it is a
     // poor input for the model compared with the annotated text above.
     return {
       url: location.href,
       title: document.title || location.hostname,
-      text,
-      textTruncated,
+      text: merged.text,
+      // A frame read only in part is the same loss as page text cut at the limit.
+      textTruncated: parentTruncated || merged.framesCut > 0,
+      // Frames that never answered: sandboxed, blank, or still loading when asked.
+      framesUnread: unread,
     };
   }
 
@@ -393,7 +477,7 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
     try {
       const message =
         kind === 'capture'
-          ? { type: 'cp.capture', payload: pagePayload() }
+          ? { type: 'cp.capture', payload: await pagePayload() }
           : { type: 'cp.enter', payload: { url: location.href, title: document.title } };
 
       const reply = await send(message);
@@ -434,7 +518,7 @@ type Tone = 'idle' | 'busy' | 'ok' | 'error';
   }
   /** Copies exactly what Capture page would send, without calling the API. */
   async function copyPayload(): Promise<void> {
-    const json = JSON.stringify(pagePayload(), null, 2);
+    const json = JSON.stringify(await pagePayload(), null, 2);
     const copied = await writeClipboard(json);
     clearLog();
     if (copied) {

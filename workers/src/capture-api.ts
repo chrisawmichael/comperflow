@@ -144,12 +144,18 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
     if (text.trim() === '') {
       throw new ApiHttpError(400, 'invalid_request', '"text" is required');
     }
+    // Frames the extension could not read: clamped, so a caller cannot flood the warnings.
+    const framesUnread =
+      typeof body['framesUnread'] === 'number' && Number.isFinite(body['framesUnread'])
+        ? Math.min(Math.max(Math.trunc(body['framesUnread']), 0), 50)
+        : 0;
     const page: CapturedPage = {
       url,
       title: title.slice(0, 300),
       text: text.slice(0, MAX_CAPTURE_TEXT_CHARS),
       // The extension cuts the text before sending and says so; another caller may send more than the limit.
       textTruncated: body['textTruncated'] === true || text.length > MAX_CAPTURE_TEXT_CHARS,
+      framesUnread,
       html: typeof body['html'] === 'string' ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS) : undefined,
       capturedAt: new Date().toISOString(),
     };

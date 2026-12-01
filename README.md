@@ -6,6 +6,7 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 
 ## Contents
 
+- [State management](#state-management)
 - [Project Structure](#project-structure)
 - [Setup Instructions](#setup-instructions)
 - [Local AI Configuration](#local-ai-configuration)
@@ -13,8 +14,8 @@ Comp-Pulse is a modern, high-performance competition directory and tracking util
 - [Directory Filters](#directory-filters)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [HTTP API](#http-api)
-- [Privacy and data](#privacy-and-data)
 - [Database Management & SQL Execution](#database-management--sql-execution)
+- [Privacy and data](#privacy-and-data)
 - [npm Scripts](#npm-scripts)
 - [Contributing](#contributing)
 - [License](#license)
@@ -39,8 +40,10 @@ comp-pulse/
 │   │   ├── src/app/                # review queue, editor, NgRx Signals stores
 │   │   ├── src/specs/
 │   │   └── e2e/                    # glassbox journeys + page objects (anonymous redirect to /login)
+│   ├── proxy.conf.cjs              # Dev proxy for both apps: routes each /api path to its service
 │   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
 │       ├── manifest.json
+│       ├── specs/                  # page-text spec (run by test:core)
 │       ├── scripts/
 │       │   └── copy-assets.mjs     # copies the manifest into dist/
 │       └── src/
@@ -58,6 +61,7 @@ comp-pulse/
 │   │       ├── ingestion.ts
 │   │       ├── api.ts
 │   │       ├── constants.ts
+│   │       ├── links.ts            # parseMailto, isMailtoLink, entryLinkTarget
 │   │       └── tracking.ts
 │   ├── auth/                       # Sign-in: Supabase client, AuthStore, interceptor, guards, login pages, account menu
 │   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, withRequestState, apiErrorMessage, readApiError
@@ -79,10 +83,12 @@ comp-pulse/
 │   │   ├── 20250101001000_auth_profiles.sql  # profiles tied to auth.users, RLS, api_auth_identity, function revokes
 │   │   ├── 20250101001100_account_data.sql   # api_export_my_data, api_delete_account
 │   │   ├── 20250101001200_competition_questions.sql # competition_questions table, drops entry_question/entry_answer
+│   │   ├── 20250101001300_draw_date.sql   # draw_date column
+│   │   ├── 20250101001400_channel_merge_reason.sql # merge_tier and merge_similarity on channels
 │   │   ├── 20250101001500_holiday_labels.sql # uk-holidays and foreign-holidays labels
 │   │   ├── 20250101001600_optional_end_date.sql # closing date no longer required to publish
 │   │   ├── 20250101001700_books_label.sql # books label
-│   │   ├── 20250101001800_suggested_label.sql # suggested_label column and api_label_suggestions
+│   │   ├── 20250101001800_suggested_label.sql # suggested_label, api_label_suggestions, ingest_competition_core (dedup funnel), same_entry_route
 │   │   ├── 20250101001900_more_labels.sql    # five more labels; cars and books widened
 │   │   ├── 20250101002000_mailto_entry_urls.sql # canonicalize_url accepts mailto: entry links
 │   │   └── 20250101002100_ingest_forum_and_gaps.sql # api_ingest_competition also fills gaps and links the forum thread
@@ -101,6 +107,7 @@ comp-pulse/
 │   │   ├── read-api.ts             # read-api routes (:3300): queries only
 │   │   ├── read-server.ts          # read-api wiring: pool, READ_FUNCTIONS allowlist
 │   │   ├── http-kit.ts / auth-guards.ts / service-key.ts / ingest-validate.ts  # Route-table server (createJsonService), runService, HTTP helpers; auth guards, service key, ingest validation
+│   │   ├── auth.ts / rate-limit.ts             # JWT verification against the GoTrue JWKS, admin check; per-user rate limiter
 │   │   ├── ingest-client.ts / read-client.ts   # capture-api's HTTP clients for the other two services
 │   │   ├── outbox.ts / outbox-flusher.ts       # Durable file outbox and retry loop
 │   │   ├── db.ts                   # JSON-in / JSON-out Postgres function bridge
@@ -113,6 +120,9 @@ comp-pulse/
 │   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
 │   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing, enter-route resolution
 │   │   ├── capture.ts              # Page classification & capture service
+│   │   ├── crossword.ts            # ACROSS / DOWN answer detection, appended to descriptions
+│   │   ├── answer-finder.ts        # Second-pass answer lookup with the entry-agent model
+│   │   ├── terms-enrich.ts         # Terms reading + gap fill after ingest (direct and queued drafts)
 │   │   ├── terms.ts                # T&Cs reading: schema, prompt, validation
 │   │   ├── safe-fetch.ts           # SSRF-safe public page fetcher for T&Cs links
 │   │   ├── terms-text.ts           # HTML to visible text
@@ -120,12 +130,15 @@ comp-pulse/
 │   │   ├── jobs.ts                 # In-memory job registry
 │   │   ├── pipeline.ts             # Batch ingest orchestration
 │   │   └── agent.ts                # CLI ingest runner
-│   ├── specs/                      # api, capture, extract, ollama, pipeline
+│   ├── specs/                      # node --test specs (services, capture, outbox, clients, …) and fixtures/
+│   ├── evals/                      # answer-finder.eval.ts (npm run eval:answers)
 │   └── package.json
 ├── scripts/
-│   ├── dev.mjs                     # API + public app + backoffice, with a preflight check
+│   ├── dev.mjs                     # read-api, ingest-api, capture-api, public app and backoffice, with a preflight check
+│   ├── restart.mjs                 # Stop everything, reset the databases, load models, rebuild the extension, then dev
 │   └── llm-up.mjs                  # Start LM Studio and load the models
 ├── docs/                           # architecture.md, project-context.md
+├── .data/outbox/                   # capture-api's undelivered drafts (git-ignored, created on first use)
 ├── .env.example
 └── README.md
 ```
@@ -145,7 +158,7 @@ comp-pulse/
    ```sh
    brew install supabase/tap/supabase
    ```
-4. Copy the env template and fill in the Google OAuth credentials (see [Local Supabase and Google sign-in](#local-supabase-and-google-sign-in)). `.env` also needs `SUPABASE_ANON_KEY` (from `supabase status`) and `ADMIN_EMAILS` (the addresses allowed into the backoffice). The API reads `../.env` on start:
+4. Copy the env template and fill in the Google OAuth credentials (see [Local Supabase and Google sign-in](#local-supabase-and-google-sign-in)). `.env` also needs `SUPABASE_ANON_KEY` (from `supabase status`) and `ADMIN_EMAILS` (the addresses allowed into the backoffice). Each service reads `../.env` on start:
    ```sh
    cp .env.example .env
    ```
@@ -176,9 +189,9 @@ Day to day, three things need to be running. Only the last is started by `npm ru
 | --- | --- | --- |
 | Supabase (Postgres :54322, Auth :54321). Needs Docker running first | `npm run db:up` | `supabase status` |
 | LM Studio server and models | `npm run llm:up` (add `-- --entry` for the entry-agent model) | `lms ps` |
-| API, public app, backoffice | `npm run dev` | Output lines are prefixed `[api]`, `[web]`, `[admin]` |
+| read-api, ingest-api, capture-api, public app, backoffice | `npm run dev` | Output lines are prefixed `[read]`, `[ingest]`, `[capture]`, `[web]`, `[admin]` |
 
-`npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. Stop everything with Ctrl+C.
+`npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. If any one process exits (for example because its port is already in use), `npm run dev` stops all the others, so check that nothing else holds :3100, :3200, :3300, :4200 or :4300. Stop everything with Ctrl+C.
 
 `npm run restart` resets and restarts the whole stack in one go, for example after new migrations. It stops anything on :3000, :3100, :3200, :3300, :4200 and :4300, starts Supabase if needed, runs `db:reset` (this deletes all dev data) and `db:apply`, loads the models (`llm:up`, a warning only if that fails), rebuilds the extension, then runs `npm run dev`. Press the extension's reload button in `chrome://extensions` afterwards. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
 
@@ -237,13 +250,13 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` | Local Supabase Postgres for the API and CLI |
-| `SUPABASE_URL` | `http://127.0.0.1:54321` | Local Supabase API gateway. The API verifies tokens against `${SUPABASE_URL}/auth/v1` and serves it from `GET /api/config` |
-| `SUPABASE_ANON_KEY` | none | Printed by `supabase status`. The API serves it from `GET /api/config` so the apps can start sign-in; without it that route answers `503` |
-| `ADMIN_EMAILS` | none | Comma, semicolon or space separated addresses allowed into the backoffice, case-insensitive. `googlemail.com` and `gmail.com` count as the same mailbox. Unset means nobody is admin. Restart the API after changing it |
-| (no service-role key) | n/a | Account deletion needs no `service_role` key. The API deletes through its `DATABASE_URL` connection. Never put a service-role key in a browser app |
+| `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` | Local Supabase Postgres for read-api, ingest-api and the CLI (capture-api never connects) |
+| `SUPABASE_URL` | `http://127.0.0.1:54321` | Local Supabase API gateway. read-api and ingest-api verify tokens against `${SUPABASE_URL}/auth/v1`, and read-api serves it from `GET /api/config` |
+| `SUPABASE_ANON_KEY` | none | Printed by `supabase status`. read-api serves it from `GET /api/config` so the apps can start sign-in; without it that route answers `503` |
+| `ADMIN_EMAILS` | none | Comma, semicolon or space separated addresses allowed into the backoffice, case-insensitive. `googlemail.com` and `gmail.com` count as the same mailbox. Unset means nobody is admin. Restart read-api and ingest-api (or `npm run dev`) after changing it |
+| (no service-role key) | n/a | Account deletion needs no `service_role` key. ingest-api deletes through its `DATABASE_URL` connection. Never put a service-role key in a browser app |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google OAuth credentials read by `supabase/config.toml` |
-| `HOST` | `127.0.0.1` | API bind address |
+| `HOST` | `127.0.0.1` | Bind address of all three services |
 | `CAPTURE_API_PORT` | `3100` | capture-api port |
 | `INGEST_API_PORT` | `3200` | ingest-api port |
 | `READ_API_PORT` | `3300` | read-api port |
@@ -257,8 +270,10 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Forum threads |
 | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Escalation only |
 | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Embeddings (must be 768-dim) |
+| `LM_STUDIO_CHAT_CONTEXT` / `LM_STUDIO_AGENT_CONTEXT` | `32768` | Context length `npm run llm:up` loads the capture and entry-agent models with |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama base URL |
 | `OLLAMA_CHAT_MODEL` | `qwen2.5:72b-64k` | Ollama capture model |
+| `OLLAMA_AGENT_MODEL` | falls back to `OLLAMA_CHAT_MODEL` | Ollama entry-agent model |
 | `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Ollama embeddings |
 | `CHROME_PATH` / `GLASSBOX_BROWSER_PATH` | OS default Chrome location | Binary the entry agent launches |
 | `ENTRY_CHROME_PROFILE` | none | Persistent Chrome user-data directory |
@@ -285,7 +300,7 @@ npm run build:extension   # compiles into apps/comp-pulse-extension/dist
 
 The toolbar icon opens a popup that turns the panel off everywhere or on the current site only (stored in `chrome.storage.local`, applied without a page reload).
 
-The extension needs capture-api running (`npm run capture-api`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the panel shows "queued, will retry". It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
+The extension needs capture-api running (`npm run api:capture`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the panel shows "queued, will retry". It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
 
 ### The panel
 
@@ -293,7 +308,7 @@ The panel sits bottom-right with a collapse toggle.
 
 | Control | What it does |
 | --- | --- |
-| **Capture page** | Sends the page to the API for classification and listing extraction |
+| **Capture page** | Sends the page to capture-api for classification and listing extraction |
 | **Enter competition** | Hands the page URL to the local entry agent |
 | Copy payload | Copies the exact request body Capture page would send (`url`, `title`, `text`, as JSON) to the clipboard, without calling the API. Useful for reproducing a capture in a test or bug report |
 | Status line | Queued / Working, then the outcome or the error |
@@ -307,7 +322,7 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
+| `competition` | Exactly one `pending` listing for the page, with the page's own address as its entry URL (only a `mailto:` link for an email entry replaces it, so a breadcrumb or menu link on the page is never used). Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link, plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 
@@ -315,7 +330,7 @@ The classifier returns one of three page types:
 
 **Competitions entered by email.** A competition entered by sending an email has no web entry page, so its entry URL is a `mailto:` link: the address plus the subject line the page requires, for example `mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049`. The subject makes each week's competition a separate listing. The model is asked to build the link; capture accepts `mailto:` on forum and competition pages and still skips a forum item whose link is neither `http(s)` nor a valid `mailto:` address. What to put in the email (answers, name, address) stays in the description, never in the link. Dedup canonicalization (TypeScript and `canonicalize_url`) lower-cases the address, keeps the subject (decoded, whitespace collapsed, re-encoded) and drops every other `mailto:` field such as `body` or `cc`. A `mailto:` link is never fetched as terms (terms links stay `http(s)`), **Enter competition** returns `blocked` with the address and subject instead of opening Chrome, and the public app and backoffice open it in the mail app.
 
-**Crossword answers.** Numbered `ACROSS` and `DOWN` solution lists in the page text are detected by code (`workers/src/crossword.ts`), not by the model, and appended to the listing description after a blank line, one answer per line under an `Across` and a `Down` heading (`Across\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE`). The public app keeps those line breaks when it shows the description, and puts a copy icon after the `Across` heading that copies the whole Across and Down block with its line breaks. For a `mailto:` listing it also puts copy icons after the email address and the subject wherever the description mentions them, and the backoffice edits them in the Description box They are never `entryQuestions`. On a page with one listing and one crossword the answers go to that listing. On a forum thread with several listings, a crossword belongs to the listing whose `mailto:` address appears in the text after the crossword and before the next one (a post gives its entry instructions after its solutions); when several listings share the address, the one whose subject also appears wins. A crossword no listing claims is left out rather than attached to the wrong competition.
+**Crossword answers.** Numbered `ACROSS` and `DOWN` solution lists in the page text are detected by code (`workers/src/crossword.ts`), not by the model, and appended to the listing description after a blank line, one answer per line under an `Across` and a `Down` heading (`Across\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE`). The public app keeps those line breaks when it shows the description, and puts a copy icon after the `Across` heading that copies the whole Across and Down block with its line breaks. For a `mailto:` listing it also puts copy icons after the email address and the subject wherever the description mentions them, The backoffice edits them in the Description box. They are never `entryQuestions`. On a page with one listing and one crossword the answers go to that listing. On a forum thread with several listings, a crossword belongs to the listing whose `mailto:` address appears in the text after the crossword and before the next one (a post gives its entry instructions after its solutions); when several listings share the address, the one whose subject also appears wins. A crossword no listing claims is left out rather than attached to the wrong competition.
 
 **Copied examples.** Small models sometimes copy the example questions in the prompt ("Which planet is closest to the Sun?", "Is Paris the capital of France?", "Which colour is the car?") into `entryQuestions`. An item with one of those questions is dropped unless the page text contains the same question. The same applies to the other distinctive prompt examples, listed in `workers/src/prompt-examples.ts` and interpolated into the prompt from there: a listing titled with an example title is skipped, an example promoter or prize description becomes null, the example requirement (`Follow @brand`) and the example answer-only item (`Blue`) are removed, and the example `mailto:` address is not accepted as an entry link. Each is kept when the page text really contains it. Generic phrases that real pages state, such as "UK residents only", are not checked.
 
@@ -324,12 +339,12 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 - **Created** — a new `pending` listing
 - **Merged (tier 2)** — same promoter and end date as an existing listing; the URL was appended as another channel
 - **Merged (tier 3)** — title is at least 85% similar by embedding to an existing listing; the URL was appended as another channel
-
 - **Already known** — the canonical URL hash already existed
+- **Queued** — ingest-api could not be reached; the draft is in the outbox and is delivered (with gap fill, forum link and terms reading) when ingest-api is back
 
-**Terms and conditions.** The extension only sends the page it is on, and the T&Cs are usually on another page. After a listing is created or merged, the capture job reads its terms link (`termsUrl`) on the server, asks the model for the dates and details the terms state, and fills only fields that are still empty through `api_fill_competition_gaps`. This covers the end date, draw date, start date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, entry frequency, prize value and promoter. It reads each distinct terms link once per capture and at most 10 per capture. A failure is logged as a warning and never fails the capture. The job result names the fields set in `filled`, and the panel logs "Read the terms and conditions". A terms link that is a PDF cannot be read automatically; paste its text into the backoffice instead (see [POST /api/review/read-terms](#post-apireviewread-terms)).
+**Terms and conditions.** The extension only sends the page it is on, and the T&Cs are usually on another page. After a listing is created or merged (for a queued draft, once it is delivered), capture-api reads its terms link (`termsUrl`) on the server, asks the model for the dates and details the terms state, and fills only fields that are still empty through `api_fill_competition_gaps`. This covers the end date, draw date, start date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, entry frequency, prize value and promoter. It is skipped when the listing was already known (tier 1). It reads each distinct terms link once per capture and at most 10 per capture. A failure is logged as a warning and never fails the capture. The job result names the fields set in `filled`, and the panel logs "Read the terms and conditions". A terms link that is a PDF cannot be read automatically; paste its text into the backoffice instead (see [POST /api/review/read-terms](#post-apireviewread-terms)).
 
-A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. Tier 1 is unchanged.
+A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. A type of `other` counts as unknown, because it means the capture could not tell the route. Tier 1 is unchanged.
 
 **Answer lookup.** When the capture model returns a quiz question without an answer, a second, narrow call asks the entry-agent model (qwen3.5-122b-a10b) which sentence on the page answers it. Competition questions are usually answered by the page's own article or prize text without being labelled as the answer. The model must quote the sentence, say in its own words what the sentence states, and judge whether that is the fact asked about; an answer is kept only when it judges yes and the answer appears on the page inside the quoted sentence. It never answers from general knowledge, and a question the page does not answer stays empty. The lookup runs for at most 3 listings per capture and takes about two minutes each, because the model reasons first. It is skipped when the entry-agent model is not configured, and a failure (for example the model not loaded) leaves the question unanswered and logs a warning. The capture model is not used for it. Measured with `eval:answers` (questions not used as prompt examples): qwen3.5-122b-a10b 16 of 17 (one timeout, no wrong answers), gemma-3-27b-it-qat 28 of 34, failing every trap question by giving a related fact (a launch year for "when did it open", the head chef for "who owns it").
 
@@ -338,7 +353,7 @@ Captured listings land in the backoffice review queue; nothing is published auto
 
 **Backoffice editor.** Under the labels, an `other` listing with a suggestion shows "Suggested label: Beauty" and a Dismiss button; Save then clears it. Unchecking `other` also clears it. A "Suggested labels" panel under the dashboard counts the suggestions (for example Beauty (6)) so you can see which label is worth adding; it is read-only and hides when empty. Every captured field is editable and saves round-trip. Rarely used fields (start date, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements) sit in a collapsed **More details (N)** section, where N counts the filled ones. Invalid numbers and dates block Save; approving needs only a title and an entry URL. The closing date stays in the main fields and is wanted, but a listing can be published without one; the public app shows it as "No closing date". The terms link opens in a new tab and has a **Read T&Cs** button beside it. It asks the API to read the link, or pasted text from the **Paste T&Cs text** box, and lists suggestions that differ from the current values. Each has Accept, plus Accept all. Accepting only changes the draft; nothing is saved until Save. **Known URLs** lists every URL the listing is known by, each tagged `Original`, `Merged · same promoter and closing date` or `Merged · similar title (91%)`. The queue shows "N known URLs" and the dashboard stat is "Merged URLs". "Captured from" is unchanged.
 
-No new environment variables were added for T&Cs reading. It uses the capture model and the existing admin and rate limit settings. Run `npm run db:reset` to pick up migrations 14 and 15 in the dev database.
+T&Cs reading uses the capture model and the existing admin and rate limit settings; it has no environment variables of its own.
 
 A forum item with no entry link is skipped rather than given a synthetic URL, and the count appears as `skipped` in the result.
 
@@ -373,15 +388,15 @@ To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data d
 | Symptom | Cause |
 | --- | --- |
 | No panel on a page | Chrome blocks content scripts on `chrome://`, the Web Store and PDF viewers; reload the page after installing |
-| "Could not reach Comp-Pulse" | API not running, or not on the port in `config.ts` |
-| `503 llm_unavailable` | The API started without a provider; check `LLM_PROVIDER` |
+| "Could not reach Comp-Pulse" | capture-api not running (`npm run api:capture` or `npm run dev`), not on the port in `config.ts`, or the extension was not reloaded in `chrome://extensions` after a rebuild |
+| `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER` |
 | "produced a N-dimension embedding" | The embedding model is not 768-dim; load nomic-embed-text or migrate the column |
 | "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens` or switch model |
 | Entry stops at `blocked` | Login/CAPTCHA/age gate, or a required field with no `ENTRY_*` value |
 
 ### Implementation notes
 
-- All network calls happen in the service worker. A content script inherits the page's origin, so a direct `fetch` to the local API would be blocked by CORS; the worker has host permission and is exempt.
+- All network calls happen in the service worker. A content script inherits the page's origin, so a direct `fetch` to capture-api would be blocked by CORS; the worker has host permission and is exempt.
 - `content.ts` is compiled as a classic script (no `import`/`export`) because Chrome does not load content scripts as modules. `background.ts` is an ES module.
 - The panel lives in a shadow root, so page styles cannot leak in either direction.
 
@@ -426,12 +441,12 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 
 - Request bodies must be JSON objects. Malformed JSON is `400 invalid_json`.
 - Errors always have the shape `{ "error": { "code": "…", "message": "…" } }`.
-- Error codes: `invalid_request`, `invalid_json`, `payload_too_large`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `llm_unavailable`, `auth_unavailable`, `internal_error`.
-- Authentication: send `Authorization: Bearer <access token>` (the Supabase session token the apps attach to every `/api/` call). The API checks the signature against the GoTrue JWKS, the issuer, the `authenticated` audience and expiry. `401 unauthorized` (with `www-authenticate: Bearer`) means a missing or invalid token, `403 forbidden` means a signed-in user who is not an admin, and `503 auth_unavailable` means sign-in is not configured or GoTrue could not be reached.
+- Error codes: `invalid_request`, `invalid_json`, `invalid_body`, `payload_too_large`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `llm_unavailable`, `auth_unavailable`, `service_key_unconfigured`, `read_api_unavailable`, `terms_url_blocked`, `terms_unsupported`, `terms_fetch_failed`, `internal_error`. A known path called with the wrong method is `405`; an unknown path is `404` (both come from each service's route table).
+- Authentication: send `Authorization: Bearer <access token>` (the Supabase session token the apps attach to every `/api/` call). read-api and ingest-api check the signature against the GoTrue JWKS, the issuer, the `authenticated` audience and expiry. `401 unauthorized` (with `www-authenticate: Bearer`) means a missing or invalid token, `403 forbidden` means a signed-in user who is not an admin, and `503 auth_unavailable` means sign-in is not configured or GoTrue could not be reached.
 - The user id always comes from the token. Request bodies and queries no longer carry `userId`; a supplied one is ignored.
 - An admin is a user whose email is verified, matches the address in the database and is listed in `ADMIN_EMAILS`.
 - Postgres validation errors (`22023`, `22P02`, `23514`) surface as `400`; unique violations (`23505`) as `409`.
-- CORS is reflected only for `http://localhost:4200`, `http://localhost:4300` and `chrome-extension://` origins, and allows the `content-type` and `authorization` headers.
+- CORS is reflected only for `http://localhost:4200`, `http://127.0.0.1:4200`, `http://localhost:4300` and `http://127.0.0.1:4300`, plus `chrome-extension://` origins on capture-api only, and allows the `content-type` and `authorization` headers.
 - Responses are `cache-control: no-store`.
 
 ### Route access
@@ -444,14 +459,14 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
 | Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
 
-The extension routes stay open on purpose. The API binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If the API is ever exposed beyond your machine, put these routes behind a token first.
+The extension routes stay open on purpose. capture-api binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If capture-api is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
 Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id and review/queue. ingest-api serves ingest/*, review/action, review/delete, tracking, comments and me/delete. capture-api serves extension/*, review/read-terms and health. Capture items report `decision: queued` when ingest-api was unreachable.
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/health` | `api_dashboard_stats` | Liveness plus counts; `503` when the database is down |
+| GET | `/api/health` | read-api: `api_dashboard_stats` | read-api: liveness plus counts, `503` when the database is down. ingest-api: `{ status: "ok" }`. capture-api: `{ status, outbox }` with the outbox counts |
 | GET | `/api/stats` | `api_dashboard_stats` | Backoffice dashboard counts (admin) |
 | GET | `/api/label-suggestions` | `api_label_suggestions` | Suggested label names with counts, from pending, live and archived listings (admin) |
 | GET | `/api/me` | `api_auth_identity` (admin check only) | `{ id, email, isAdmin }` for the signed-in user |
@@ -468,12 +483,12 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | POST | `/api/review/queue` | `api_review_queue` | Backoffice queue |
 | POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen, or `save` to edit without changing status |
 | POST | `/api/review/delete` | `api_delete_competition` | Permanently delete a listing (`{ competitionId }`) |
-| POST | `/api/review/read-terms` | `api_get_competition` (read only) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
+| POST | `/api/review/read-terms` | `api_get_competition` (through read-api) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
 | POST | `/api/extension/capture` | none (calls ingest-api) | Classify a captured page and queue or create listings |
-| GET | `/api/extension/outbox` | none | Outbox counts: queued, dead |
+| GET | `/api/extension/outbox` | none | Outbox counts: `{ pending, dead }` |
 | POST | `/api/ingest/drafts` | `api_ingest_competition` | ingest-api: store one draft as `PENDING`; on a matched listing it also fills empty fields, and with a `forum` it links the thread, all in one call (service key) |
 | POST | `/api/ingest/gaps` | `api_fill_competition_gaps` | ingest-api: fill empty fields on an existing listing (service key) |
-| POST | `/api/extension/enter` | `api_get_competition` | Start the entry agent |
+| POST | `/api/extension/enter` | `api_get_competition` (through read-api) | Start the entry agent |
 | GET | `/api/extension/jobs/:id` | — | Poll an extension job |
 
 ### Jobs
@@ -527,7 +542,9 @@ Capture result:
       "tier": null,
       "similarity": null,
       "channelAppended": false,
-      "status": "pending"
+      "status": "pending",
+      "filled": [],
+      "termsRead": false
     }
   ],
   "skipped": 0,
@@ -538,7 +555,7 @@ Capture result:
 
 `warnings` lists, in plain words, anything on the page this capture did not take in: page text cut at the 60,000-character limit (the extension sends `textTruncated: true`, and the API also sets it when it has to cut longer text itself), or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit, the job fails with a message saying so and nothing is saved, rather than storing part of the page or failing on broken JSON.
 
-`decision` is `inserted`, `merged` or `duplicate`. Each captured entry also carries a `filled` array (empty on `inserted`). `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps` to copy in details the existing listing lacks (named in `filled` on each captured entry, taken from the ingest response). It never overwrites a value that is already set. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
+`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). Each captured entry also carries a `filled` array (empty on `inserted`) and `termsRead`. `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps` to copy in details the existing listing lacks (named in `filled` on each captured entry, taken from the ingest response). It never overwrites a value that is already set. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
 
 ### POST /api/extension/enter
 
@@ -549,7 +566,7 @@ Capture result:
 }
 ```
 
-`url` is required. `competitionId` is optional; when supplied, the stored `entryQuestions` are read from the database and handed to the agent. `title` and `entryQuestions` (an array of `{ question, answer, kind }`) may also be passed directly; a non-empty `entryQuestions` in the body wins over the stored list. Returns `503 llm_unavailable` without a provider.
+`url` is required. `competitionId` is optional; when supplied, the stored `entryQuestions` are read through read-api and handed to the agent. A `mailto:` URL never opens Chrome: the job returns `blocked` with the address and subject. `title` and `entryQuestions` (an array of `{ question, answer, kind }`) may also be passed directly; a non-empty `entryQuestions` in the body wins over the stored list. Returns `503 llm_unavailable` without a provider.
 
 Entry result:
 
@@ -672,8 +689,8 @@ The password hash is never exported, and replies other people wrote under your c
 Needs a token. Body: `{ "confirmEmail": "you@example.com" }`, which must match the account's email (case-insensitive). Response: `{ "deleted": true, "commentsDeleted": 2, "repliesDeleted": 1, "trackingDeleted": 5 }`. A second call, once the account is gone, returns `deleted: false`.
 - Removes the `auth.users` row inside one database transaction. The profile, tracking, comments and GoTrue's identities, sessions and refresh tokens cascade from it. No service-role key is used.
 - **Replies cascade.** Replies other people wrote beneath your comments, at any depth, are deleted with them. Their own top-level comments stay.
-- **Admins cannot delete themselves.** A verified address in `ADMIN_EMAILS` gets `409 conflict`. Remove the address, restart the API, then delete. This stops the only admin locking everyone out by accident. Admins can still export.
-- **Rate limit.** Export and delete each allow 5 requests per 10 minutes per user (in memory, one API process), then `429 rate_limited` with a `retry-after` header. A rejected request still counts.
+- **Admins cannot delete themselves.** A verified address in `ADMIN_EMAILS` gets `409 conflict`. Remove the address, restart read-api and ingest-api, then delete. This stops the only admin locking everyone out by accident. Admins can still export.
+- **Rate limit.** Export and delete each allow 5 requests per 10 minutes per user (in memory, per service process: export on read-api, delete on ingest-api), then `429 rate_limited` with a `retry-after` header. A rejected request still counts.
 - Other errors: `400 invalid_request` (missing or wrong `confirmEmail`), `401 unauthorized`.
 - The browser's access token stays valid until it expires (up to an hour) but finds no user. The app drops it immediately.
 ### Example session
@@ -733,15 +750,17 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
 18. **`supabase/migrations/20250101001700_books_label.sql`**
    * **Purpose:** Adds the `books` label (display order 14) to databases seeded before it existed.
 19. **`supabase/migrations/20250101001800_suggested_label.sql`**
-   * **Purpose:** Adds `competitions.suggested_label` (1 to 60 characters) and redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` for it. A suggestion is kept only on a listing labelled `other`. Adds `api_label_suggestions`, which counts suggested names (case-insensitive) over pending, live and archived listings. Run `npm run db:reset` to apply it to the dev database.
+   * **Purpose:** Adds `competitions.suggested_label` (1 to 60 characters) and redefines `competition_json`, `api_fill_competition_gaps` and `api_review_competition` for it. Defines `ingest_competition_core`, the dedup funnel and insert that `api_ingest_competition` (file 22) wraps, and `same_entry_route`, which keeps different entry routes apart in tiers 2 and 3 while treating an unknown type or `other` as matching any route. A suggestion is kept only on a listing labelled `other`. Adds `api_label_suggestions`, which counts suggested names (case-insensitive) over pending, live and archived listings. 
 20. **`supabase/migrations/20250101001900_more_labels.sql`**
    * **Purpose:** Adds the `health-beauty`, `fashion` (Fashion & Jewellery), `pets`, `sports-outdoors` and `hobbies-crafts` labels (display order 15 to 19), and renames `cars` to Cars & Transport and `books` to Books & Entertainment (slugs unchanged). The set was chosen by comparing two UK comping directories.
-21. **`supabase/migrations/20250101002100_ingest_forum_and_gaps.sql`**
-   * **Purpose:** Renames the existing `api_ingest_competition` to the internal `ingest_competition_core` and adds a new `api_ingest_competition` that calls it, then (when the decision is not `inserted`) `api_fill_competition_gaps`, then (when the payload has `forum`) `api_attach_forum_source`. One call is one transaction, so the forum link and gap fill cannot be lost on their own. The result is the core result plus `filled`. Idempotent.
-22. **`supabase/seed.sql`**
+21. **`supabase/migrations/20250101002000_mailto_entry_urls.sql`**
+   * **Purpose:** Adds `canonicalize_mailto` and redefines `canonicalize_url` so `mailto:` entry links canonicalize (address lower-cased, subject kept and re-encoded, other fields dropped). Web links are unchanged. The TypeScript canonicalizer in `libs/ingest-core` mirrors it, and shared fixtures keep the two in step.
+22. **`supabase/migrations/20250101002100_ingest_forum_and_gaps.sql`**
+   * **Purpose:** Adds a new `api_ingest_competition` that calls the internal `ingest_competition_core` (the dedup funnel and insert, defined in migration 18), then (when the decision is not `inserted`) `api_fill_competition_gaps`, then (when the payload has `forum`) `api_attach_forum_source`. One call is one transaction, so the forum link and gap fill cannot be lost on their own. The result is the core result plus `filled`. Safe to re-run.
+23. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version: `api_list_competitions` (file 10) and, from file 14, `competition_json`, `api_review_competition` and `api_fill_competition_gaps`. `api_ingest_competition` and `api_get_competition` are current in file 15. File 11 adds `api_auth_identity`, making fifteen. File 12 adds `api_export_my_data` and `api_delete_account`, making seventeen `api_*` functions. File 19 redefines `competition_json`, `api_ingest_competition`, `api_fill_competition_gaps` and `api_review_competition` (these are current there; `api_get_competition` calls `competition_json`) and adds `api_label_suggestions`, making eighteen.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are eighteen `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 10 (`api_list_competitions`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_fill_competition_gaps`, `api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`) and file 22 (`api_ingest_competition`). The services call seventeen of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
 
 `api_attach_forum_source` (called inside `api_ingest_competition` when the draft payload has a `forum`) upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
@@ -758,7 +777,7 @@ Applies the same files to the isolated `comp_pulse_test` database, creating it i
 npm run db:apply
 ```
 #### 3. Add a schema change
-Create a new migration; never edit an applied one:
+While the project is in development and its databases can be reset, an existing migration may be edited and `npm run db:reset` re-run (the dev data is lost). Once a database exists that cannot be reset, create a new migration instead:
 ```sh
 supabase migration new <name>
 npm run db:reset
@@ -784,7 +803,7 @@ Both apps sign in with email and password or Google. Passwords are hashed by Sup
 - **Email confirmation is required.** After sign-up the app shows "check your email". Open the message in the local inbox at http://127.0.0.1:54324 and follow the link. The confirmation, resend and reset emails all land there. `config.toml` sets `enable_confirmations = true`, a minimum password length of 8 and `email_sent = 10` per hour so testing is not rate limited. A stack started before that change still has confirmations off until it is restarted.
 - **Forgot password.** The login page sends a reset link to the same inbox. The link opens `/auth/callback` and then the reset-password page.
 - **Profiles.** A database trigger creates the `users` row when an `auth.users` row appears and keeps the email in step. Deleting the auth user deletes the profile, its tracking and its comments.
-- **Admin access.** The backoffice is open only to users whose address is in `ADMIN_EMAILS` and whose email is verified. `googlemail.com` and `gmail.com` addresses are treated as one mailbox. To add an admin, add the address to `ADMIN_EMAILS` in `.env` and restart the API. Anyone else who signs in to the backoffice sees a "forbidden" page.
+- **Admin access.** The backoffice is open only to users whose address is in `ADMIN_EMAILS` and whose email is verified. `googlemail.com` and `gmail.com` addresses are treated as one mailbox. To add an admin, add the address to `ADMIN_EMAILS` in `.env` and restart read-api and ingest-api. Anyone else who signs in to the backoffice sees a "forbidden" page.
 - **Adding Facebook.** Add `{ id: 'facebook', label: 'Continue with Facebook' }` to `AUTH_PROVIDERS` in `libs/auth/auth-client.ts`, add an `[auth.external.facebook]` block to `supabase/config.toml` with its client id and secret read from `.env`, and restart the stack. Facebook can omit the email address; the profile trigger then falls back to `<id>@no-email.invalid`.
 
 PostgREST caveat: `supabase start` also exposes the database over REST on :54321 with the anon key. Row-level security protects `users`, tracking and comments, and the `api_*` functions are not callable by `anon` or `authenticated`. Other public tables (competitions, labels and so on) are not covered by row-level security and remain writable with the anon key. That is acceptable while the stack runs only on your machine; enable row-level security on them before exposing it.
@@ -794,18 +813,18 @@ A real Google OAuth round trip needs your Google credentials and a browser, so i
 ### Verify yourself
 These checks were not run by the automated work and need your machine:
 1. **Restart the Supabase stack** so `supabase/config.toml` (confirmations, password length, Google) takes effect.
-2. **Set `ADMIN_EMAILS` in the real `.env`.** Only `.env.example` was edited. Without it nobody is admin and the backoffice is unreachable. Restart the API afterwards.
+2. **Set `ADMIN_EMAILS` in the real `.env`.** Only `.env.example` was edited. Without it nobody is admin and the backoffice is unreachable. Restart read-api and ingest-api afterwards.
 3. **Google sign-in round trip** with your own OAuth credentials, in both apps.
 4. **Email links.** Sign up and reset a password, then follow the links in the inbox at http://127.0.0.1:54324.
 5. **Token issuer and signing key.** The API accepts only tokens whose issuer is `${SUPABASE_URL}/auth/v1` and that are signed with an asymmetric key published at `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`. Only a locally injected key set was tested, never a live GoTrue token. If the local stack signs with the legacy HS256 secret, or `SUPABASE_URL` differs from the issuer GoTrue stamps, every API call returns 401 after a successful sign-in. Check `SUPABASE_URL` first, then that the JWKS URL returns a key.
 6. **Browser journeys.** The `npm run e2e:*` scripts were not run. The journeys were run through `npx glassbox` against servers on ports 4201 and 4301. Run `npm run e2e` with both apps serving on 4200 and 4300.
 7. **Account export.** Sign in with email and with Google, open Account, download the file and check it matches your data and has no password hash.
 8. **Account deletion.** Create a second user with a reply under your comment, delete the first account, and check the reply is gone, the second user's own data remains, and the first user is signed out and cannot sign in again.
-9. **Admin rule.** As an `ADMIN_EMAILS` user check deletion is blocked with the message. Remove the address, restart the API, and check deletion works.
+9. **Admin rule.** As an `ADMIN_EMAILS` user check deletion is blocked with the message. Remove the address, restart read-api and ingest-api, and check deletion works.
 10. **Hosted Supabase.** Confirm the `DATABASE_URL` role may delete from `auth.users`. It can on local Supabase.
 11. **Signed-in browser journey.** The e2e journey only covers an anonymous visit to `/account`. The signed-in flow is manual.
 
-Known behaviour: on `/api/competitions/list` and `/api/competitions/:id`, authentication is optional. If the auth service is unavailable the API returns the anonymous view without `trackingState` and does not report an error, so a signed-in user may briefly see no tracking states during an outage.
+Known behaviour: on `/api/competitions/list` and `/api/competitions/:id`, authentication is optional. If the auth service is unavailable read-api returns the anonymous view without `trackingState` and does not report an error, so a signed-in user may briefly see no tracking states during an outage.
 ## Privacy and data
 What the app stores about a signed-in user:
 - email address, and for email sign-ups a hashed password (Supabase `auth.users`);
@@ -827,8 +846,8 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | --- | --- |
 | `npm start` / `start:public` | Serve the public app on :4200 |
 | `npm run start:backoffice` | Serve the backoffice on :4300 |
-| `npm run dev` | Start the API, public app and backoffice together, after warning about a missing Supabase or LM Studio |
-| `npm run restart` | Stop the API and apps, reset the dev database (deletes dev data), re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
+| `npm run dev` | Start read-api, ingest-api, capture-api, the public app and the backoffice together, after warning about a missing Supabase or LM Studio. Generates an `INGEST_SERVICE_KEY` for the run when `.env` has none |
+| `npm run restart` | Stop the three services and both apps, reset the dev database (deletes dev data), re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comp-pulse-extension/dist` |
 | `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` because libs have no test target and lib spec globs were not picked up |

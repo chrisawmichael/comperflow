@@ -39,9 +39,11 @@ export const DRAFT_EXTRA_REQUIRED: readonly string[] = Object.keys(DRAFT_EXTRA_P
 
 /** Prompt rules describing how to fill the extra fields. Appended to the capture prompt. */
 export const DRAFT_EXTRA_PROMPT_RULES = `- competitionType: how people enter. One of ${COMPETITION_TYPE_SLUGS.join(', ')}, or null if unclear.
-  Use "simple-form" for a plain entry form on the promoter's own site, "gleam" or "rafflecopter" when that widget is used,
+  Use "simple-form" for a plain entry form on the promoter's own site, and also when the entry link goes to an ordinary web page and the page names no other way to enter
+  (a forum post tagged "Website" is entered this way). Use "gleam" or "rafflecopter" when that widget is used,
   a social slug (facebook, instagram, twitter, tiktok, youtube) when entry is by following, commenting or sharing there,
-  "email" or "text-to-win" for entry by email or SMS, "instant-win" for instant-win games, "creative" for photo, caption or video contests.
+  "email" or "text-to-win" for entry by email or SMS (a forum post tagged "Email" is entered by email), "instant-win" for instant-win games, "creative" for photo, caption or video contests.
+  Use "other" only for a way to enter that the page names and that is not in this list (for example by phone). When the page does not say how to enter, use null, never "other".
 - startDate is the ISO date (YYYY-MM-DD) the competition opens, or null when not stated.
 - drawDate is the ISO date (YYYY-MM-DD) the winner is drawn or announced, or null when not stated. Never copy the closing date into it.
 - winnersCount is the number of winners as an integer, or null when not stated.

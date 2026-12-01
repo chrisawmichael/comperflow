@@ -3,6 +3,7 @@ import {
   MAX_CAPTURED_LISTINGS,
   MAX_CAPTURE_TEXT_CHARS,
   isCompetitionCategory,
+  isMailtoLink,
   type CaptureForum,
   type CapturePageType,
   type CaptureResult,
@@ -128,7 +129,8 @@ Rules:
 - For "forum", return one item per distinct competition mentioned, using that competition's own
   entry URL when the thread gives one. Never reuse the thread URL for more than one item.
 - For "other", competitions must be an empty array.
-- url is where to enter. When the competition is entered by sending an email, url is a mailto: link: the address, then the subject line the page requires,
+- url is where to enter. For a "competition" page, url is this page's own address, even when the page links to other pages (menus, breadcrumbs, related articles);
+  the only exception is a competition entered by email. For a "forum" page, url is each competition's own entry link. When the competition is entered by sending an email, url is a mailto: link: the address, then the subject line the page requires,
   with spaces written as %20, for example "mailto:${EXAMPLE_MAILTO_ADDRESS}?subject=${EXAMPLE_MAILTO_SUBJECT}". When the page requires no subject, url is "mailto:" and the address alone.
   Never put the entrant's answers, name, address or any other message text in the link.
 - labels: choose from ${LABEL_SLUGS.join(', ')}. Label what the prize itself is, as the page states it: one label for each kind of thing the winner receives.
@@ -310,9 +312,7 @@ function toDraft(
     return null;
   }
 
-  const rawUrl = typeof record['url'] === 'string' ? record['url'].trim() : '';
-  const usableUrl = isEntryUrl(rawUrl) && !isCopiedExampleMailto(rawUrl, page.text);
-  const url = usableUrl ? rawUrl : pageType === 'competition' ? page.url : '';
+  const url = entryUrlFor(record['url'], page, pageType);
   if (!url) {
     // A forum item with no entry link cannot be identified without inventing a URL.
     return null;
@@ -340,6 +340,22 @@ function toDraft(
     entryRequirements: (extras.entryRequirements ?? []).filter((item) => !isCopiedExample(item, [EXAMPLE_REQUIREMENT], page.text)),
     entryQuestions: dropCopiedExampleQuestions(extras.entryQuestions, page.text),
   };
+}
+
+/**
+ * The listing's entry link. A competition page is itself where people enter, so its listing
+ * always uses the page address: the model's url is used only when it is a mailto: link (entry
+ * by email). Otherwise the model could pick any link on the page, such as a "Competitions"
+ * breadcrumb, and the listing would no longer match a capture of the same page from a forum.
+ * A forum item needs its own entry link; without one it is skipped (empty string).
+ */
+function entryUrlFor(raw: unknown, page: CapturedPage, pageType: CapturePageType): string {
+  const candidate = typeof raw === 'string' ? raw.trim() : '';
+  const usable = isEntryUrl(candidate) && !isCopiedExampleMailto(candidate, page.text);
+  if (pageType === 'competition') {
+    return usable && isMailtoLink(candidate) ? candidate : page.url;
+  }
+  return usable ? candidate : '';
 }
 
 /** Null when the value is a prompt example the page does not contain; otherwise the value. */
@@ -626,6 +642,15 @@ export function captureWarnings(
   maxCompetitions: number,
 ): string[] {
   const warnings: string[] = [];
+  // A page can keep its whole body, question and entry form included, inside an embed.
+  const framesUnread = page.framesUnread ?? 0;
+  if (framesUnread > 0) {
+    warnings.push(
+      framesUnread === 1
+        ? 'Part of this page is in a frame that could not be read: it may be sandboxed or blank, or it did not answer in time. Anything inside it was not captured.'
+        : `${framesUnread} frames on this page could not be read: they may be sandboxed or blank, or they did not answer in time. Anything inside them was not captured.`,
+    );
+  }
   if (page.textTruncated) {
     warnings.push(
       `This page is longer than the ${MAX_CAPTURE_TEXT_CHARS.toLocaleString('en-GB')} characters one capture reads, ` +

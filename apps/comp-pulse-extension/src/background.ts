@@ -4,6 +4,7 @@ interface ExtensionMessage {
   readonly type?: unknown;
   readonly payload?: unknown;
   readonly jobId?: unknown;
+  readonly requestId?: unknown;
 }
 
 interface ApiError {
@@ -15,14 +16,22 @@ interface ApiError {
  * page's origin, so a direct fetch to the local API would be rejected by CORS;
  * the worker has host permission for it and is not subject to that check.
  */
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  void handle(message as ExtensionMessage).then(sendResponse);
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // A frame answering a collect: nothing to reply to, the worker settles the panel's request.
+  if ((message as { readonly type?: unknown } | null)?.type === 'cp.frame.text') {
+    recordFrameReport(message, sender);
+    return false;
+  }
+  void handle(message as ExtensionMessage, sender).then(sendResponse);
   // Keep the message channel open for the async reply.
   return true;
 });
 
-async function handle(message: ExtensionMessage): Promise<unknown> {
+async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageSender): Promise<unknown> {
   try {
+    if (message.type === 'cp.frames.collect') {
+      return await collectRequestedFrames(message, sender);
+    }
     if (message.type === 'cp.capture') {
       return await start('/api/extension/capture', message.payload);
     }
@@ -79,10 +88,95 @@ async function poll(path: string): Promise<unknown> {
   return { ok: true, job: body };
 }
 
+interface FrameReport {
+  readonly url: string;
+  readonly text: string;
+  readonly textTruncated: boolean;
+  /** Direct iframes of that frame's own document. */
+  readonly iframes: number;
+  /** True for the top document, whose text the panel already has. */
+  readonly top: boolean;
+}
+
+interface PendingCollect {
+  readonly tabId: number;
+  readonly reports: FrameReport[];
+  readonly timer: ReturnType<typeof setTimeout>;
+  readonly finish: () => void;
+}
+
+/**
+ * A capture asks for every frame's text. A content script cannot message another frame, and a
+ * broadcast message surfaces only one reply, so frames each send their text back to the worker
+ * and the worker waits a moment for them before answering the panel.
+ */
+const pendingCollects = new Map<string, PendingCollect>();
+
+/** Frames answer in milliseconds; one that misses this window is reported as not read. */
+const FRAME_REPORT_MS = 700;
+
+/** Longest text accepted from one frame: a frame cannot enlarge the payload on its own. */
+const MAX_FRAME_TEXT_CHARS = 60_000;
+
+async function collectRequestedFrames(
+  message: ExtensionMessage,
+  sender: chrome.runtime.MessageSender,
+): Promise<unknown> {
+  if (typeof message.requestId !== 'string' || message.requestId === '') {
+    return { ok: false, error: 'A request id is required' };
+  }
+  const tabId = sender.tab?.id;
+  if (tabId === undefined) {
+    return { ok: true, frames: [] };
+  }
+  return { ok: true, frames: await collectFrames(tabId, message.requestId) };
+}
+
+function collectFrames(tabId: number, requestId: string): Promise<readonly FrameReport[]> {
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      const pending = pendingCollects.get(requestId);
+      if (!pending) {
+        return;
+      }
+      pendingCollects.delete(requestId);
+      clearTimeout(pending.timer);
+      resolve(pending.reports);
+    };
+    const timer = setTimeout(finish, FRAME_REPORT_MS);
+    pendingCollects.set(requestId, { tabId, reports: [], timer, finish });
+    // Rejects when no frame has a content script (a restricted page). Nothing to wait for then.
+    void chrome.tabs.sendMessage(tabId, { type: 'cp.frames.collect', requestId }).catch(finish);
+  });
+}
+
+/** Clamped iframe count: a page cannot inflate how many frames the capture thinks it missed. */
+function frameCount(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(Math.max(Math.trunc(raw), 0), 200) : 0;
+}
+
+/** Keeps one frame's answer, when it belongs to a collect this tab is waiting for. */
+function recordFrameReport(message: unknown, sender: chrome.runtime.MessageSender): void {
+  const item = (typeof message === 'object' && message !== null ? message : {}) as Record<string, unknown>;
+  const requestId = typeof item['requestId'] === 'string' ? item['requestId'] : '';
+  const pending = pendingCollects.get(requestId);
+  const tabId = sender.tab?.id;
+  if (!pending || tabId === undefined || pending.tabId !== tabId) {
+    return;
+  }
+  pending.reports.push({
+    url: typeof item['url'] === 'string' ? item['url'] : '',
+    text: typeof item['text'] === 'string' ? item['text'].slice(0, MAX_FRAME_TEXT_CHARS) : '',
+    textTruncated: item['textTruncated'] === true,
+    iframes: frameCount(item['iframes']),
+    top: sender.frameId === 0,
+  });
+}
+
 function unreachable(): { ok: false; error: string } {
   return {
     ok: false,
-    error: `Could not reach Comp-Pulse at ${API_BASE}. Is capture-api running (npm run capture-api, or npm run dev)?`,
+    error: `Could not reach Comp-Pulse at ${API_BASE}. Is capture-api running (npm run api:capture, or npm run dev)? After a rebuild, reload the extension in chrome://extensions.`,
   };
 }
 

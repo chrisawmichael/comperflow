@@ -19,9 +19,9 @@
         "http://127.0.0.1/*",
         "https://127.0.0.1/*"
       ],
-      "js": ["page-text.js", "content.js"],
+      "js": ["page-text.js", "frame-text.js", "content.js"],
       "run_at": "document_idle",
-      "all_frames": false
+      "all_frames": true
     }
   ],
   "action": {

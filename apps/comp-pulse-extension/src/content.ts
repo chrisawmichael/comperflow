@@ -54,12 +54,13 @@ const MAX_TEXT = 60_000;
 
 /**
  * Every frame answers this, the top one included: its text is what a capture always sent, and its
- * iframe count is how the top frame learns that a frame never answered. A frame cannot message
- * another frame, so the service worker relays the request (background.ts).
+ * iframe count is how the top frame learns that a frame never answered. A content script cannot
+ * message another frame, and a broadcast surfaces only one reply, so each frame sends its text
+ * back to the service worker on its own (background.ts collects them).
  */
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  const request = message as { readonly type?: unknown } | null;
-  if (request?.type !== 'cp.frames.collect') {
+  const request = message as { readonly type?: unknown; readonly requestId?: unknown } | null;
+  if (request?.type !== 'cp.frames.collect' || typeof request.requestId !== 'string') {
     return;
   }
   let text = '';
@@ -71,12 +72,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   } catch {
     text = '';
   }
-  sendResponse({
+  void chrome.runtime.sendMessage({
+    type: 'cp.frame.text',
+    requestId: request.requestId,
     url: location.href,
     text,
     textTruncated,
     iframes: document.querySelectorAll('iframe').length,
   });
+  // Acknowledge at once, so the broadcast does not settle before the text arrives.
+  sendResponse({ ok: true });
 });
 
 (() => {
@@ -238,20 +243,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
    * in the list, so the missing count comes from the iframes the answered frames report: their own
    * direct iframes minus the frames that answered.
    */
-  async function framesFromOtherFrames(): Promise<{ frames: CapturedFrame[]; unread: number }> {
+  async function framesFromOtherFrames(): Promise<{ frames: CapturedFrame[]; unread: number; topReported: boolean }> {
     const requestId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     let reply: unknown;
     try {
       reply = await chrome.runtime.sendMessage({ type: 'cp.frames.collect', requestId });
     } catch {
-      return { frames: [], unread: 0 };
+      return { frames: [], unread: 0, topReported: false };
     }
     const record = (typeof reply === 'object' && reply !== null ? reply : {}) as Record<string, unknown>;
     if (record['ok'] !== true || !Array.isArray(record['frames'])) {
-      return { frames: [], unread: 0 };
+      return { frames: [], unread: 0, topReported: false };
     }
     const frames: CapturedFrame[] = [];
     let iframes = 0;
+    let topReported = false;
     for (const raw of record['frames']) {
       if (typeof raw !== 'object' || raw === null) {
         continue;
@@ -261,6 +267,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       iframes += count;
       // The top frame is this document: its text is already the payload's own.
       if (item['top'] === true) {
+        topReported = true;
         continue;
       }
       frames.push({
@@ -270,7 +277,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         iframes: count,
       });
     }
-    return { frames, unread: Math.max(0, iframes - frames.length) };
+    return { frames, unread: Math.max(0, iframes - frames.length), topReported };
   }
 
   /**
@@ -291,7 +298,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       parent = document.body ? document.body.innerText : '';
     }
     const parentTruncated = parent.length > MAX_TEXT;
-    const { frames, unread } = await framesFromOtherFrames();
+    // Counted here, not from the reports: the panel knows its own document.
+    const iframesOnPage = document.querySelectorAll('iframe').length;
+    const { frames, unread, topReported } = await framesFromOtherFrames();
     const merged = appendFrameTexts(parent.slice(0, MAX_TEXT), frames, MAX_TEXT);
     // The raw HTML is no longer sent: the server never read it, and it is a
     // poor input for the model compared with the annotated text above.
@@ -301,8 +310,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       text: merged.text,
       // A frame read only in part is the same loss as page text cut at the limit.
       textTruncated: parentTruncated || merged.framesCut > 0,
-      // Frames that never answered: sandboxed, blank, or still loading when asked.
-      framesUnread: unread,
+      // Frames that never answered: sandboxed, blank, still loading, or the collect itself failed.
+      framesUnread: topReported ? unread : Math.max(unread, iframesOnPage),
+      // For diagnosis: 0 means this page had no frame to read when the payload was built.
+      framesOnPage: iframesOnPage,
     };
   }
 
@@ -475,10 +486,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     setStatus(kind === 'capture' ? 'Capturing page…' : 'Opening the competition…', 'busy');
 
     try {
-      const message =
-        kind === 'capture'
-          ? { type: 'cp.capture', payload: await pagePayload() }
-          : { type: 'cp.enter', payload: { url: location.href, title: document.title } };
+      const payload = kind === 'capture' ? await pagePayload() : null;
+      if (payload) {
+        const onPage = Number(payload['framesOnPage'] ?? 0);
+        if (onPage > 0) {
+          addLog(`Frames: ${onPage} on the page, ${Number(payload['framesUnread'] ?? 0)} unread`);
+        }
+      }
+      const message = payload
+        ? { type: 'cp.capture', payload }
+        : { type: 'cp.enter', payload: { url: location.href, title: document.title } };
 
       const reply = await send(message);
       if (!reply.ok || !reply.jobId) {
@@ -518,11 +535,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   /** Copies exactly what Capture page would send, without calling the API. */
   async function copyPayload(): Promise<void> {
-    const json = JSON.stringify(await pagePayload(), null, 2);
+    const payload = await pagePayload();
+    const json = JSON.stringify(payload, null, 2);
     const copied = await writeClipboard(json);
     clearLog();
+    const onPage = Number(payload['framesOnPage'] ?? 0);
     if (copied) {
-      setStatus(`Copied payload (${json.length.toLocaleString('en-GB')} characters).`, 'ok');
+      setStatus(
+        `Copied payload (${json.length.toLocaleString('en-GB')} characters` +
+          (onPage > 0 ? `, ${onPage} frame${onPage === 1 ? '' : 's'} on the page` : '') +
+          ').',
+        'ok',
+      );
     } else {
       setStatus('Could not copy to the clipboard.', 'error');
     }

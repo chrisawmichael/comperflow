@@ -34,6 +34,7 @@ import {
   isCopiedExampleMailto,
 } from './prompt-examples';
 import { DRAFT_EXTRA_PROMPT_RULES, DRAFT_EXTRA_PROPERTIES, DRAFT_EXTRA_REQUIRED, parseDraftExtras, toShortText } from './draft-fields';
+import { completeHolidayLabels } from './holiday-labels';
 import {
   buildEmbeddingInput,
   inferCategory,
@@ -139,8 +140,9 @@ Rules:
   holidays only when the page says the prize includes travel or at least one overnight stay (a hotel stay, break, holiday, flights or a cruise). A day out, an event, a show,
   an attraction or a meal with no overnight stay is not a holiday, even when the winner may travel to it: tickets to it get tickets, a restaurant meal gets food-drink.
   A theme park break with a hotel night and park tickets gets holidays and tickets.
-  A holiday, hotel stay or break always gets holidays, plus uk-holidays when the destination is in the UK (England, Scotland, Wales, Northern Ireland, including the Scottish islands),
-  or foreign-holidays when it is abroad. Add neither when the page names no destination, and never both unless the prize offers both.
+  A holiday, hotel stay or break gets holidays and one destination label: uk-holidays when the destination is in the UK (England, Scotland, Wales, Northern Ireland, including the Scottish islands),
+  or foreign-holidays when it is abroad. Never give a holiday holidays alone when the page names its destination. Add neither destination label when the page names no destination,
+  and never both unless the prize offers both a UK and an overseas stay.
   tickets covers tickets, days out, events, shows, attractions and experiences (an illuminations trail, a concert, a spa day, a driving experience).
   cars also covers bikes, scooters and other transport; books also covers films, music and magazine subscriptions; fashion covers clothing, accessories and jewellery.
   When no label fits the main prize, use other. Never pick a label because it is the closest; a label that does not describe the prize is wrong.
@@ -319,7 +321,12 @@ function toDraft(
   }
 
   const description = typeof record['description'] === 'string' ? record['description'].trim().slice(0, MAX_MODEL_DESCRIPTION_CHARS) : '';
-  const labels = toLabels(record['labels'], `${title} ${description}`);
+  // Complete from the listing's own words, not the whole page: a forum thread can
+  // name several destinations for different competitions.
+  const labels = completeHolidayLabels(
+    toLabels(record['labels'], `${title} ${description}`),
+    `${title} ${description} ${typeof record['prizeDescription'] === 'string' ? record['prizeDescription'] : ''}`,
+  );
   const extras = parseDraftExtras(record);
   const frequency = normalizeFrequency(
     typeof record['entryFrequency'] === 'string' ? record['entryFrequency'] : '',

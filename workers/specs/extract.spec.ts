@@ -150,6 +150,22 @@ describe('books label', () => {
   });
 });
 
+describe('holiday destination labels', () => {
+  it('pairs holidays with uk-holidays or foreign-holidays', () => {
+    const uk = parseExtraction(JSON.stringify({ title: 'Win a cottage break in Cornwall', labels: ['holidays'] }), post);
+    assert.deepEqual([...uk.labels].sort(), ['holidays', 'uk-holidays']);
+
+    const abroad = parseExtraction(
+      JSON.stringify({ title: 'Win a trip to Japan', labels: ['holidays'] }),
+      { ...post, body: 'Flights and seven nights in a Tokyo hotel.' },
+    );
+    assert.deepEqual([...abroad.labels].sort(), ['foreign-holidays', 'holidays']);
+  });
+  it('tells the model a holiday is never labelled holidays alone', () => {
+    assert.match(buildExtractionPrompt(post), /never "holidays" alone/);
+  });
+});
+
 describe('parseExtraction entry links', () => {
   it('keeps a mailto link with its subject for an email-entry competition', () => {
     const url = 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049';

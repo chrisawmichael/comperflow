@@ -933,6 +933,41 @@ describe('label rules for what the prize is', () => {
     assert.match(prompt, /Never label what the winner might also do, need or spend the prize on/);
     assert.match(prompt, /holidays only when the page says the prize includes travel or at least one overnight stay/);
     assert.match(prompt, /tickets covers tickets, days out, events, shows, attractions and experiences/);
+    assert.match(prompt, /Never give a holiday holidays alone when the page names its destination/);
+  });
+});
+describe('holiday destination labels', () => {
+  const labelsFor = (item: Record<string, unknown>) =>
+    [...parsePageAnalysis(reply(item), page).competitions[0].labels].sort();
+
+  it('files a UK holiday that came back as holidays under holidays and uk-holidays', () => {
+    assert.deepEqual(
+      labelsFor({ title: 'Win a weekend in Cornwall', description: 'Two nights in a Cornish hotel.', labels: ['holidays'] }),
+      ['holidays', 'uk-holidays'],
+    );
+  });
+  it('files a holiday abroad that came back as holidays under holidays and foreign-holidays', () => {
+    assert.deepEqual(
+      labelsFor({
+        title: 'Win a trip to Japan',
+        description: 'Flights and a week in a Tokyo hotel.',
+        labels: ['holidays'],
+        prizeDescription: 'A week in Tokyo',
+      }),
+      ['foreign-holidays', 'holidays'],
+    );
+  });
+  it('adds holidays to a destination label that came back on its own', () => {
+    assert.deepEqual(
+      labelsFor({ title: 'Win a break in the Lake District', labels: ['uk-holidays'] }),
+      ['holidays', 'uk-holidays'],
+    );
+  });
+  it('leaves a holiday with no stated destination as holidays', () => {
+    assert.deepEqual(
+      labelsFor({ title: 'Win a holiday for two', description: 'A holiday for two people.', labels: ['holidays'] }),
+      ['holidays'],
+    );
   });
 });
 describe('a post listing several competitions (TV Choice issue 49)', () => {

@@ -14,10 +14,11 @@ interface JobRecord {
 /**
  * In-memory job registry for the extension's long-running work.
  *
- * Analysis of a forum thread can take a minute, so the button returns a job id
- * immediately and the panel polls. Jobs are intentionally process-local: this is
- * a single-user local tool, and losing a pending capture on restart is better
- * than a job table that pretends the work is durable.
+ * The entry agent drives a browser and can take a minute, so its route returns a
+ * job id immediately and the panel polls. Captures do not use this: they wait in the
+ * capture queue and answer their own request with their own result.
+ * Jobs are intentionally process-local: this is a single-user local tool, and losing
+ * a pending job on restart is better than a job table that pretends the work is durable.
  */
 export class JobRegistry {
   private readonly jobs = new Map<string, JobRecord>();

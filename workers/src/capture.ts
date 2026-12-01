@@ -455,8 +455,18 @@ export type EnrichFromTerms = (input: {
 }) => Promise<readonly string[]>;
 
 /**
- * Reads the terms of one ingested draft, unless the response was a duplicate, the draft has no
- * terms link, that link was already read (`readTermsUrls`), or the per-capture limit is reached.
+ * True when the capture matched a listing that already knows its closing date, so there is nothing
+ * for the terms to add. A duplicate is the only decision that changes nothing.
+ */
+function alreadyHasClosingDate(response: IngestCompetitionResponse): boolean {
+  return response.decision === 'duplicate' && Boolean(response.competition?.endDate);
+}
+
+/**
+ * Reads the terms of one ingested draft, unless the capture matched a listing that already has a
+ * closing date, the draft has no terms link, that link was already read (`readTermsUrls`), or the
+ * per-capture limit is reached. A duplicate is read when the stored listing still has no closing
+ * date: the page did not give one, so the terms are the only place it can come from.
  * Returns the names of the fields it set, or null when it did not run. Rejects when reading fails.
  */
 export async function enrichDraftFromTerms(
@@ -467,7 +477,7 @@ export async function enrichDraftFromTerms(
 ): Promise<readonly string[] | null> {
   const termsUrl = response.competition?.termsUrl ?? draft.termsUrl ?? null;
   if (
-    response.decision === 'duplicate' ||
+    alreadyHasClosingDate(response) ||
     !termsUrl ||
     readTermsUrls.has(termsUrl) ||
     readTermsUrls.size >= MAX_TERMS_READS

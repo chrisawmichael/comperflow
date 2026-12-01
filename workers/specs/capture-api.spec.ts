@@ -147,30 +147,21 @@ const readTermsRequest = (url: string, token: string | undefined, body: unknown)
   fetch(`${url}/api/review/read-terms`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
 const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
 
-interface JobView {
-  status: string;
-  result?: {
-    captured: { status: string; decision: string; competitionId: string | null; filled: string[]; termsRead: boolean }[];
-    errors: string[];
-    warnings: string[];
-  };
+/** The capture route answers with the finished capture itself, not a job to poll. */
+interface CaptureView {
+  captured: { status: string; decision: string; competitionId: string | null; filled: string[]; termsRead: boolean }[];
+  errors: string[];
+  warnings: string[];
 }
 
-async function runCapture(url: string, request: Record<string, unknown> = {}): Promise<JobView> {
-  const started = await fetch(`${url}/api/extension/capture`, {
+async function runCapture(url: string, request: Record<string, unknown> = {}): Promise<CaptureView> {
+  const response = await fetch(`${url}/api/extension/capture`, {
     method: 'POST',
     headers: json(),
     body: JSON.stringify({ url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car', ...request }),
   });
-  const { jobId } = (await started.json()) as { jobId: string };
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const job = (await (await fetch(`${url}/api/extension/jobs/${jobId}`)).json()) as JobView;
-    if (job.status !== 'running' && job.status !== 'queued') {
-      return job;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error('capture job did not finish');
+  assert.equal(response.status, 200);
+  return (await response.json()) as CaptureView;
 }
 
 describe('capture-api surface', () => {
@@ -412,19 +403,18 @@ describe('capture-api capture', () => {
   it('warns when the page text was cut, whether the extension says so or the text is too long', async () => {
     await withServer(async (url) => {
       const plain = await runCapture(url);
-      assert.deepEqual(plain.result?.warnings, []);
+      assert.deepEqual(plain.warnings, []);
       const flagged = await runCapture(url, { textTruncated: true });
-      assert.match(flagged.result?.warnings.join(' ') ?? '', /longer than the 60,000 characters/);
+      assert.match(flagged.warnings.join(' '), /longer than the 60,000 characters/);
       const long = await runCapture(url, { text: `Win a car. ${'x'.repeat(60_001)}` });
-      assert.match(long.result?.warnings.join(' ') ?? '', /longer than the 60,000 characters/);
+      assert.match(long.warnings.join(' '), /longer than the 60,000 characters/);
     });
   });
 
   it('reads the terms and fills gaps through ingest-api only', async () => {
     await withServer(async (url) => {
-      const job = await runCapture(url);
-      assert.equal(job.status, 'succeeded');
-      const item = job.result?.captured[0];
+      const result = await runCapture(url);
+      const item = result.captured[0];
       assert.equal(item?.termsRead, true);
       assert.deepEqual(item?.filled, ['endDate', 'drawDate', 'minAge']);
       assert.equal(item?.status, 'pending');
@@ -435,11 +425,10 @@ describe('capture-api capture', () => {
   it('still returns the listing, with no error entry, when enrichment fails', async () => {
     await withServer(
       async (url) => {
-        const job = await runCapture(url);
-        assert.equal(job.status, 'succeeded');
-        assert.equal(job.result?.captured.length, 1);
-        assert.equal(job.result?.captured[0].termsRead, false);
-        assert.deepEqual(job.result?.errors, []);
+        const result = await runCapture(url);
+        assert.equal(result.captured.length, 1);
+        assert.equal(result.captured[0].termsRead, false);
+        assert.deepEqual(result.errors, []);
       },
       { ingest: ingestStub(true) },
     );
@@ -461,8 +450,8 @@ describe('capture-api capture', () => {
       const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir }), client });
       await withServer(
         async (url) => {
-          const job = await runCapture(url, { status: 'live', competitionStatus: 'live' });
-          assert.equal(job.status, 'succeeded');
+          const result = await runCapture(url, { status: 'live', competitionStatus: 'live' });
+          assert.equal(result.captured.length, 1);
         },
         { ingest: client, submitter },
       );
@@ -478,7 +467,7 @@ describe('capture-api capture', () => {
     }
   });
 
-  it('returns a succeeded job with a queued item and a file in the outbox while ingest-api is down', async () => {
+  it('answers with a queued item and a file in the outbox while ingest-api is down', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'capture-api-spec-'));
     try {
       const down = createIngestClient({
@@ -491,11 +480,10 @@ describe('capture-api capture', () => {
       const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir }), client: down });
       await withServer(
         async (url) => {
-          const job = await runCapture(url);
-          assert.equal(job.status, 'succeeded');
-          assert.equal(job.result?.captured[0].decision, 'queued');
-          assert.equal(job.result?.captured[0].competitionId, null);
-          assert.deepEqual(job.result?.errors, []);
+          const result = await runCapture(url);
+          assert.equal(result.captured[0].decision, 'queued');
+          assert.equal(result.captured[0].competitionId, null);
+          assert.deepEqual(result.errors, []);
           assert.deepEqual(await (await fetch(`${url}/api/extension/outbox`)).json(), { pending: 1, dead: 0 });
         },
         { ingest: down, submitter },
@@ -506,13 +494,12 @@ describe('capture-api capture', () => {
     }
   });
 
-  it('reports a permanent rejection as an error on the job', async () => {
+  it('reports a permanent rejection as an error in the answer', async () => {
     await withServer(
       async (url) => {
-        const job = await runCapture(url);
-        assert.equal(job.status, 'succeeded');
-        assert.equal(job.result?.captured.length, 0);
-        assert.match(job.result?.errors[0] ?? '', /bad draft/);
+        const result = await runCapture(url);
+        assert.equal(result.captured.length, 0);
+        assert.match(result.errors[0], /bad draft/);
       },
       {
         submitter: submitterStub(async () => {
@@ -520,5 +507,55 @@ describe('capture-api capture', () => {
         }),
       },
     );
+  });
+});
+
+describe('capture-api capture queue', () => {
+  /** An LLM that records how many calls are in flight at once. */
+  const slowLlm = (counter: { running: number; peak: number }) => ({
+    ...llm,
+    complete: async (request: { user: string }) => {
+      counter.running += 1;
+      counter.peak = Math.max(counter.peak, counter.running);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return request.user.includes('<terms>') ? JSON.stringify(FINDINGS) : captureReply;
+      } finally {
+        counter.running -= 1;
+      }
+    },
+  });
+
+  it('queues a burst, runs one capture at a time, and still answers every request', async () => {
+    const counter = { running: 0, peak: 0 };
+    const logs: string[] = [];
+    await withServer(
+      async (url) => {
+        const answers = await Promise.all([runCapture(url), runCapture(url), runCapture(url)]);
+        for (const answer of answers) {
+          assert.equal(answer.captured.length, 1);
+          assert.deepEqual(answer.errors, []);
+        }
+      },
+      { llm: slowLlm(counter) as never, log: (message) => logs.push(message) },
+    );
+    assert.equal(counter.peak, 1, 'only one capture may reach the model at a time');
+    const queueLogs = logs.filter((line) => line.startsWith('[Queue]'));
+    assert.equal(queueLogs.filter((line) => line.includes('Enqueued')).length, 3);
+    assert.equal(queueLogs.filter((line) => line.includes('Started')).length, 3);
+    assert.equal(queueLogs.filter((line) => line.includes('Finished')).length, 3);
+    // The last capture waited behind the other two, so its enqueue line shows a queue.
+    assert.ok(queueLogs.some((line) => /waiting: [23]\)/.test(line)), queueLogs.join('\n'));
+  });
+
+  it('runs captures together when LLM_CONCURRENCY allows more than one', async () => {
+    const counter = { running: 0, peak: 0 };
+    await withServer(
+      async (url) => {
+        await Promise.all([runCapture(url), runCapture(url)]);
+      },
+      { llm: slowLlm(counter) as never, llmConcurrency: 2 },
+    );
+    assert.equal(counter.peak, 2);
   });
 });

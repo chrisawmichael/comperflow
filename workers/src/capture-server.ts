@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { createCaptureApiServer } from './capture-api';
 import { enrichDraftFromTerms } from './capture';
+import { resolveLlmConcurrency } from './capture-queue';
 import { entryProfileFromEnv, resolveEntryBrowserPath } from './entry';
 import { resolvePort, runService } from './http-kit';
 import { createIngestClient } from './ingest-client';
@@ -53,6 +54,20 @@ const server = createCaptureApiServer({
   },
 });
 
+/**
+ * A queued capture can wait many minutes behind the tabs sent before it, so the HTTP timeouts
+ * must outlast the whole queue rather than a single request: 15 minutes for the request itself,
+ * and the same for the headers phase and for idle keep-alive sockets (Node's defaults are 60s
+ * and 5s, which would cut a waiting capture off).
+ *
+ * `setTimeout` is left at Node's default of no timeout for the same reason: the socket is idle
+ * while the capture waits in line.
+ */
+const REQUEST_TIMEOUT_MS = 900_000;
+server.requestTimeout = REQUEST_TIMEOUT_MS;
+server.headersTimeout = REQUEST_TIMEOUT_MS;
+server.keepAliveTimeout = REQUEST_TIMEOUT_MS;
+
 runService(server, {
   name: 'capture-api',
   port,
@@ -60,6 +75,7 @@ runService(server, {
   onListening: () => {
     console.log(`Models — capture: ${llm.chatModel} | entry: ${agentLlm.chatModel} (${llm.name})`);
     console.log(`Outbox: ${outboxDir} -> ${ingestUrl}`);
+    console.log(`Capture queue: ${resolveLlmConcurrency()} capture(s) at once (LLM_CONCURRENCY)`);
     submitter.start();
   },
   onShutdown: () => submitter.stop(),

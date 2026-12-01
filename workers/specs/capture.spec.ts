@@ -614,9 +614,21 @@ describe('enrichDraftFromTerms', () => {
       { competitionId: 'id-1', termsUrl: 'https://acme.example/terms', title: 'Win a car', promoter: 'Acme' },
     ]);
   });
-  it('skips duplicates and drafts with no terms link', async () => {
+  it('reads the terms of a duplicate whose listing still has no closing date', async () => {
     const enrich = async () => ['endDate'];
-    assert.equal(await enrichDraftFromTerms(enrich, termsDraft, response('duplicate'), new Set()), null);
+    assert.deepEqual(
+      await enrichDraftFromTerms(enrich, termsDraft, response('duplicate', { endDate: null }), new Set()),
+      ['endDate'],
+    );
+    // A response that does not describe the stored listing cannot show a closing date either.
+    assert.deepEqual(await enrichDraftFromTerms(enrich, termsDraft, response('duplicate'), new Set()), ['endDate']);
+  });
+  it('skips a duplicate that already has a closing date and drafts with no terms link', async () => {
+    const enrich = async () => ['endDate'];
+    assert.equal(
+      await enrichDraftFromTerms(enrich, termsDraft, response('duplicate', { endDate: '2026-12-04' }), new Set()),
+      null,
+    );
     assert.equal(await enrichDraftFromTerms(enrich, { title: 't' } as never, response('inserted'), new Set()), null);
   });
 });
@@ -667,13 +679,31 @@ describe('capture terms enrichment', () => {
     });
     assert.deepEqual(urls, ['https://acme.example/stored']);
   });
-  it('skips duplicates, listings without a terms URL, and missing enrichment', async () => {
+  it('reads the terms of a duplicate that has no closing date yet', async () => {
+    const urls: string[] = [];
+    const result = await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('duplicate', { status: 'pending', title: 'Win a car', promoter: 'Acme', endDate: null }) as never,
+      enrichFromTerms: async ({ termsUrl }) => {
+        urls.push(termsUrl);
+        return ['endDate'];
+      },
+    });
+    assert.deepEqual(urls, ['https://acme.example/terms']);
+    assert.equal(result.captured[0].termsRead, true);
+    assert.deepEqual(result.captured[0].filled, ['endDate']);
+  });
+  it('skips duplicates that already have a closing date, listings without a terms URL, and missing enrichment', async () => {
     let calls = 0;
     const enrichFromTerms = async () => {
       calls += 1;
       return [];
     };
-    const duplicate = await capturePage(page, { llm: llm as never, ingest: ingest('duplicate') as never, enrichFromTerms });
+    const duplicate = await capturePage(page, {
+      llm: llm as never,
+      ingest: ingest('duplicate', { status: 'live', title: 'Win a car', promoter: 'Acme', endDate: '2026-12-04' }) as never,
+      enrichFromTerms,
+    });
     const noUrl = await capturePage(page, {
       llm: { complete: async () => reply({}), embed: async () => [] } as never,
       ingest: ingest('inserted') as never,

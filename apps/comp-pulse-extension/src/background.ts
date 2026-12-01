@@ -33,7 +33,7 @@ async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageS
       return await collectRequestedFrames(message, sender);
     }
     if (message.type === 'cp.capture') {
-      return await start('/api/extension/capture', message.payload);
+      return await capture(message.payload);
     }
     if (message.type === 'cp.enter') {
       return await start('/api/extension/enter', message.payload);
@@ -50,7 +50,70 @@ async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageS
   }
 }
 
-/** Starts a job. The API answers 202 with `{ jobId }`. */
+/**
+ * Longest a capture request may run before the worker stops waiting for its answer.
+ * Captures are queued by the API (one at a time by default), so a burst of 10+ tabs can wait
+ * many minutes for its turn; this matches the API's own 15-minute request timeout.
+ */
+const CAPTURE_TIMEOUT_MS = 900_000;
+
+/** Captures this worker is waiting on: queued at the API or still being analysed. */
+let pendingCaptures = 0;
+
+/**
+ * Shows how many captures are in flight on the toolbar icon, and nothing when none are.
+ * The count lives in the worker so it survives the popup closing, which is when it is needed.
+ */
+function updateBadge(): void {
+  try {
+    void chrome.action
+      .setBadgeText({ text: pendingCaptures > 0 ? String(pendingCaptures) : '' })
+      .catch(() => undefined);
+  } catch {
+    // A reloaded extension leaves this worker orphaned; a badge is not worth failing a capture over.
+  }
+}
+
+/**
+ * Sends one capture and waits for that capture's own result. The request is made here, in the
+ * service worker, so closing the popup never aborts a capture that is still in the queue.
+ */
+async function capture(payload: unknown): Promise<unknown> {
+  pendingCaptures += 1;
+  updateBadge();
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/api/extension/capture`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload ?? {}),
+        // Never cut off a capture that is still waiting behind others in the queue.
+        signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        return {
+          ok: false,
+          error:
+            'Comp-Pulse did not answer within 15 minutes. The capture may still have been saved; check the backoffice.',
+        };
+      }
+      return unreachable();
+    }
+    const body = await readBody(response);
+    if (!response.ok) {
+      return failure(response, body);
+    }
+    // The route replies with the finished capture itself (page type, saved listings, errors).
+    return { ok: true, result: body };
+  } finally {
+    pendingCaptures -= 1;
+    updateBadge();
+  }
+}
+
+/** Starts a job. The entry route answers 202 with `{ jobId }`. */
 async function start(path: string, payload: unknown): Promise<unknown> {
   let response: Response;
   try {

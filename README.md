@@ -266,6 +266,7 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `LLM_PROVIDER` | `lmstudio` | `lmstudio` or `ollama` |
 | `LM_STUDIO_HOST` | `http://127.0.0.1:1234/v1` | LM Studio base URL |
 | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Capture / classification |
+| `LLM_CONCURRENCY` | `1` | How many captures capture-api runs at once; the rest wait in a FIFO queue (clamped to 32) |
 | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Entry agent |
 | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Forum threads |
 | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Escalation only |
@@ -493,7 +494,7 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 
 ### Jobs
 
-`/api/extension/capture` and `/api/extension/enter` answer `202` immediately with a job id and do the work in the background:
+`/api/extension/enter` answers `202` immediately with a job id and does the work in the background:
 
 ```json
 { "jobId": "6d0f0b5e-4d0e-4b7d-9f1a-2c1f0f5f8f3a" }
@@ -515,6 +516,8 @@ Poll `GET /api/extension/jobs/:id` until `status` is `succeeded` or `failed`:
 
 Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory and are lost on restart; the created listings are not.
 
+`/api/extension/capture` is different: it holds the request open and answers `200` with the finished capture (below), so a burst of tabs still gets each capture's own answer. Captures go through a FIFO queue so they never reach the local model at once; `LLM_CONCURRENCY` sets how many run together (default `1`). A queued capture can wait many minutes, so capture-api sets its request, headers and keep-alive timeouts to 15 minutes.
+
 ### POST /api/extension/capture
 
 ```json
@@ -525,7 +528,7 @@ Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory an
 }
 ```
 
-`url`, `title` and `text` are required. Text is truncated to 60,000 characters. `html` is optional, truncated to 400,000 characters and not used for extraction; the extension does not send it. The body limit is 2 MB. Returns `503 llm_unavailable` when no provider is configured.
+`url`, `title` and `text` are required. Text is truncated to 60,000 characters. `html` is optional, truncated to 400,000 characters and not used for extraction; the extension does not send it. The body limit is 2 MB. The response is the finished capture described below, sent when this capture's turn in the queue comes up, so it can take minutes; there is no job id to poll. Returns `503 llm_unavailable` when no provider is configured.
 
 Capture result:
 

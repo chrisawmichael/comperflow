@@ -15,6 +15,8 @@ interface Reply {
   readonly ok: boolean;
   readonly jobId?: string;
   readonly job?: JobSnapshot;
+  /** A finished capture's own result: the capture route answers directly instead of a job id. */
+  readonly result?: unknown;
   readonly error?: string;
 }
 
@@ -433,7 +435,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
   }
 
-  async function follow(jobId: string, kind: 'capture' | 'enter'): Promise<void> {
+  /** Follows an entry job to its end. Captures do not need this: their request carries the result. */
+  async function follow(jobId: string): Promise<void> {
     const started = Date.now();
     while (Date.now() - started < TIMEOUT_MS) {
       await delay(POLL_MS);
@@ -446,29 +449,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       const job = reply.job;
       if (job.status === 'queued' || job.status === 'running') {
-        if (kind === 'capture') {
-          setStatus(
-            job.status === 'queued'
-              ? 'Sent. Waiting for the model…'
-              : 'Reading the page and saving listings…',
-            'busy',
-          );
-        } else {
-          setStatus(job.status === 'queued' ? 'Queued…' : 'Working…', 'busy');
-        }
+        setStatus(job.status === 'queued' ? 'Queued…' : 'Working…', 'busy');
         continue;
       }
       if (job.status === 'failed') {
-        setStatus(`${kind === 'capture' ? 'Capture' : 'Entry'} failed.`, 'error');
+        setStatus('Entry failed.', 'error');
         addLog(`! ${job.error ?? 'The job failed with no message.'}`);
         return;
       }
 
-      const result = job.result;
-      if (kind === 'capture' && result) {
-        renderCapture(result as CaptureResultView);
-      } else if (kind === 'enter' && result) {
-        renderEntry(result as EntryResultView);
+      if (job.result) {
+        renderEntry(job.result as EntryResultView);
       } else {
         setStatus('Finished without a result.', 'error');
       }
@@ -497,17 +488,33 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         ? { type: 'cp.capture', payload }
         : { type: 'cp.enter', payload: { url: location.href, title: document.title } };
 
+      if (kind === 'capture') {
+        // The capture waits in the API's queue, so this reply can take minutes. The request is
+        // made by the service worker, so closing the popup does not cancel it.
+        setStatus('Sent. Waiting for the model…', 'busy');
+      }
       const reply = await send(message);
-      if (!reply.ok || !reply.jobId) {
+      if (!reply.ok) {
         setStatus('Request failed.', 'error');
-        addLog(`! ${reply.error ?? 'Comp-Pulse returned no job id.'}`);
+        addLog(`! ${reply.error ?? 'Comp-Pulse returned no answer.'}`);
         return;
       }
-      setStatus(
-        kind === 'capture' ? 'Sent. Waiting for the model…' : 'Started. Opening the competition…',
-        'busy',
-      );
-      await follow(reply.jobId, kind);
+      if (kind === 'capture') {
+        // The capture route answers with this capture's own result, not a job to follow.
+        if (reply.result) {
+          renderCapture(reply.result as CaptureResultView);
+        } else {
+          setStatus('Finished without a result.', 'error');
+        }
+        return;
+      }
+      if (!reply.jobId) {
+        setStatus('Request failed.', 'error');
+        addLog('! Comp-Pulse returned no job id.');
+        return;
+      }
+      setStatus('Started. Opening the competition…', 'busy');
+      await follow(reply.jobId);
     } finally {
       setBusy(false);
     }

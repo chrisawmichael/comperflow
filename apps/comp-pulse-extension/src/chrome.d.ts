@@ -41,6 +41,10 @@ declare namespace chrome {
       ): void;
     };
   }
+  namespace action {
+    /** `text: ''` clears the badge. Promise-based in MV3. */
+    function setBadgeText(details: { readonly text: string }): Promise<void>;
+  }
   namespace tabs {
     interface Tab {
       readonly id?: number;

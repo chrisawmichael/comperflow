@@ -8,6 +8,7 @@ import {
   MAX_CAPTURE_HTML_CHARS,
   MAX_CAPTURE_TEXT_CHARS,
   MAX_TERMS_TEXT_CHARS,
+  type CaptureResult,
   type CapturedPage,
   type EntryQuestion,
   type ExtractedCompetitionDraft,
@@ -15,6 +16,7 @@ import {
   type TermsReadResponse,
 } from '@comp-pulse/shared-models';
 import { capturePage, type EnrichFromTerms } from './capture';
+import { createCaptureQueue, resolveLlmConcurrency } from './capture-queue';
 import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import { enforceRateLimit } from './auth-guards';
@@ -53,6 +55,8 @@ export interface CaptureApiServerOptions {
   readonly termsFetcher?: (url: string) => Promise<PublicText>;
   /** Terms enrichment after a capture. Defaults to one built from `llm`, `termsFetcher` and `ingest`. */
   readonly enrichFromTerms?: EnrichFromTerms;
+  /** Captures run at once. Defaults to `LLM_CONCURRENCY`, itself defaulting to 1. */
+  readonly llmConcurrency?: number;
   readonly allowedOrigins?: readonly string[];
   readonly maxBodyBytes?: number;
   readonly log?: (message: string) => void;
@@ -80,6 +84,9 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
   const log = options.log ?? (() => undefined);
   const maxBodyBytes = options.maxBodyBytes ?? 1_000_000;
   const jobs = new JobRegistry();
+  // Captures are queued, not run on arrival: a burst of tabs waits its turn instead of
+  // overwhelming the local model. The HTTP request stays open until its own capture settles.
+  const captureQueue = createCaptureQueue({ concurrency: options.llmConcurrency ?? resolveLlmConcurrency(), log });
   const termsLimiter = createRateLimiter({
     limit: options.termsRateLimit?.limit ?? 10,
     windowMs: options.termsRateLimit?.windowMs ?? 10 * 60_000,
@@ -135,7 +142,7 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
     return { source: pasted === '' ? 'url' : 'text', findings };
   }
 
-  async function captureRoute(req: IncomingMessage): Promise<{ jobId: string }> {
+  async function captureRoute(req: IncomingMessage): Promise<CaptureResult> {
     const llm = requireLlm(options.llm);
     const body = await readJson(req, Math.max(maxBodyBytes, CAPTURE_BODY_LIMIT));
     const url = requireString(body, 'url');
@@ -159,7 +166,8 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
       html: typeof body['html'] === 'string' ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS) : undefined,
       capturedAt: new Date().toISOString(),
     };
-    const job = jobs.start('capture', () =>
+    // The reply is this capture's own outcome, sent only when its queued task settles.
+    return captureQueue.run(() =>
       capturePage(page, {
         llm,
         answerLlm: options.agentLlm,
@@ -168,7 +176,6 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
         onWarning: (message) => log(`Capture warning: ${message}`),
       }),
     );
-    return { jobId: job.id };
   }
 
   async function enterRoute(req: IncomingMessage): Promise<{ jobId: string }> {
@@ -218,7 +225,8 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
       },
     },
     { method: 'POST', path: '/api/review/read-terms', handle: ({ req }) => readTermsRoute(req) },
-    { method: 'POST', path: '/api/extension/capture', handle: async (ctx) => ctx.json(202, await captureRoute(ctx.req)) },
+    // 200 with this capture's own result, however long it waited in the queue.
+    { method: 'POST', path: '/api/extension/capture', handle: ({ req }) => captureRoute(req) },
     { method: 'POST', path: '/api/extension/enter', handle: async (ctx) => ctx.json(202, await enterRoute(ctx.req)) },
   ];
 

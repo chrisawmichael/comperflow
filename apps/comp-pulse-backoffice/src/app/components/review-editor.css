@@ -1,8 +1,19 @@
+/* The host is the grid cell: fill it so the card can use the column's whole height, and allow it
+   to shrink with the row so the fields scroll inside the card. */
+:host {
+  display: flex;
+  min-height: 0;
+}
+
 .editor {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
-  min-height: 32rem;
+  /* Fills the column; the fields scroll inside it, and the action bar keeps its place at the end
+     (margin-top: auto below) so it stays reachable without growing the page. */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   padding: 1rem;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);

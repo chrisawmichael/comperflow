@@ -1,6 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ReviewStore } from '../store/review-store';
-import { QUEUE_FILTERS, actionLabel, actionButtonStyle, formatDate, formatPrize, type ReviewQueueFilter } from '../models/review';
+import {
+  QUEUE_FILTERS,
+  actionLabel,
+  actionButtonStyle,
+  formatDate,
+  formatLabels,
+  formatPrize,
+  type ReviewQueueFilter,
+} from '../models/review';
 
 @Component({
   selector: 'cp-review-queue',
@@ -15,6 +23,7 @@ export class ReviewQueue {
   protected readonly actionLabel = actionLabel;
   protected readonly actionStyle = actionButtonStyle;
   protected readonly formatPrize = formatPrize;
+  protected readonly formatLabels = formatLabels;
 
   protected setFilter(filter: ReviewQueueFilter): void {
     this.store.setQueueFilter(filter);

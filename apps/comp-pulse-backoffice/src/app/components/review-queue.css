@@ -1,8 +1,17 @@
+/* The host is the grid cell: fill it so the panel can use the column's whole height, and allow it to
+   shrink with the row so the item list scrolls inside the panel. */
+:host {
+  display: flex;
+  min-height: 0;
+}
+
 .queue {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  min-height: 24rem;
+  /* Grows into the host, and may shrink: the item list scrolls rather than the panel overflowing. */
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 0.85rem;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -87,7 +96,10 @@
   gap: 0.4rem;
   margin: 0;
   padding: 0;
-  max-height: 34rem;
+  /* The only part of the panel that grows: it takes the height left under the search and bulk bar
+     and scrolls inside it, so the panel never grows taller than its column. */
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   list-style: none;
 }
@@ -194,6 +206,14 @@
   gap: 0.3rem;
   color: var(--color-text-secondary);
   font-size: 0.72rem;
+}
+
+/* One comma-separated line: plain inline text, so the label names wrap as words rather than
+   shrinking into side-by-side columns. */
+.item__labels {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 
 .item__promoter {

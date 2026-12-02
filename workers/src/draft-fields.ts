@@ -51,7 +51,10 @@ export const DRAFT_EXTRA_PROMPT_RULES = `- competitionType: how people enter. On
 - eligibility is who may enter, copied briefly (for example "UK residents only"), or null when not stated.
 - purchaseRequired is true when a purchase is needed to enter, false when the page says no purchase is necessary or entry is free, null when not stated.
 - accountRequired is true when entrants must register or log in, false when not, null when not stated.
-- entryRequirements lists the actions needed to enter as short phrases (for example "${EXAMPLE_REQUIREMENT}", "Tag a friend"). Use [] when none are stated.
+- entryRequirements lists every action needed to enter, one item per action, as short phrases (for example "${EXAMPLE_REQUIREMENT}", "Tag a friend in the comments").
+  Copy the steps of a "How to enter", "To enter" or "Entry requirements" block in the page's order, keeping the words that make a step doable ("Tag a friend in the comments", not "Tag a friend").
+  Include a bonus or extra entry (such as "Share this post to your Story and tag us") as its own item, even when it is unnumbered, sits below the numbered steps or offers one more chance rather than the main entry.
+  Use [] when none are stated.
 - termsUrl is a link to the terms and conditions when the page gives one, otherwise null.
 ${ENTRY_QUESTIONS_PROMPT_RULES}`;
 

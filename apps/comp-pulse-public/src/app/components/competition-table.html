@@ -49,6 +49,7 @@
             @if (row.competition.description) {
               <cp-clamped-text [text]="row.competition.description" [entryUrl]="row.competition.url" [lines]="2" />
             }
+            <cp-entry-requirements [requirements]="row.competition.entryRequirements" />
             <cp-sibling-routes [siblings]="row.competition.siblings" />
             @for (entry of row.competition.entryQuestions; track $index) {
               <cp-entry-question [question]="entry.question" [answer]="entry.answer" [kind]="entry.kind" />

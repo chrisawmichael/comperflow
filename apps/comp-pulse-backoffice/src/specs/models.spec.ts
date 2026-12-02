@@ -9,6 +9,7 @@ import {
   draftFromCompetition,
   formatDate,
   formatDateTime,
+  formatLabels,
   formatPrize,
   moreDetailsCount,
   overridesFromDraft,
@@ -239,9 +240,12 @@ describe('moreDetailsCount', () => {
   it('counts the filled fields, treating "no" as filled', () => {
     expect(moreDetailsCount(empty)).toBe(0);
     expect(moreDetailsCount({ ...empty, winnersCount: '2', minAge: '18', eligibility: ' ' })).toBe(2);
-    expect(moreDetailsCount({ ...empty, purchaseRequired: 'no', entryRequirements: '\n  \n' })).toBe(1);
+    expect(moreDetailsCount({ ...empty, purchaseRequired: 'no' })).toBe(1);
     expect(moreDetailsCount({ ...empty, startDate: '2030-05-01', drawDate: '2030-05-25' })).toBe(2);
-    expect(moreDetailsCount(draft)).toBe(8);
+    expect(moreDetailsCount(draft)).toBe(7);
+  });
+  it('does not count entry requirements, which are a main field', () => {
+    expect(moreDetailsCount({ ...empty, entryRequirements: 'Follow us\nShare the post' })).toBe(0);
   });
 });
 describe('detailIssue', () => {
@@ -379,6 +383,13 @@ describe('review lifecycle helpers', () => {
     expect(actionButtonStyle('archive')).toBe('neutral');
     expect(statusLabel('pending')).toBe('Pending review');
     expect(statusLabel('archived')).toBe('Archived');
+  });
+
+  it('formats the queue labels as one comma-separated line', () => {
+    expect(
+      formatLabels([makeLabel('vouchers', 'Vouchers & Gift Cards'), makeLabel('tech', 'Tech & Gadgets')]),
+    ).toBe('Vouchers & Gift Cards, Tech & Gadgets');
+    expect(formatLabels([])).toBe('');
   });
 
   it('formats prizes and dates', () => {

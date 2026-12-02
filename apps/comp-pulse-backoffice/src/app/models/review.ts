@@ -2,6 +2,7 @@ import type {
   Competition,
   CompetitionCategory,
   CompetitionChannel,
+  CompetitionLabel,
   CompetitionStatus,
   EntryFrequency,
   ReviewAction,
@@ -212,7 +213,7 @@ function isWholeNumber(value: string, max: number): boolean {
   const parsed = Number(text);
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= max;
 }
-/** How many of the collapsed "More details" fields have a value. */
+/** How many of the collapsed "More details" fields have a value. Entry requirements are not one: they sit in the main fields. */
 export function moreDetailsCount(draft: ReviewDraft): number {
   return [
     draft.startDate.trim(),
@@ -222,7 +223,6 @@ export function moreDetailsCount(draft: ReviewDraft): number {
     draft.eligibility.trim(),
     draft.purchaseRequired,
     draft.accountRequired,
-    requirementLines(draft.entryRequirements).join(''),
   ].filter((value) => value !== '').length;
 }
 /** The tag shown beside a Known URL: why it belongs to the listing. */
@@ -406,6 +406,11 @@ export function formatPrize(value: number | null): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(value);
+}
+
+/** The queue's labels as one comma-separated line, so they read as a list rather than columns. */
+export function formatLabels(labels: readonly CompetitionLabel[]): string {
+  return labels.map((label) => label.name).join(', ');
 }
 
 export function formatDate(value: string | null): string {

@@ -5,6 +5,13 @@
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  /* The window is the frame: the masthead, stats, banners and footer keep their own height and the
+     workspace takes what is left, so both columns fill the available vertical space instead of
+     growing the page. dvh ignores a mobile browser's collapsing toolbars. */
+  height: 100vh;
+  height: 100dvh;
+  /* A window shorter than this scrolls the page instead of squashing the columns to nothing. */
+  min-height: 32rem;
 }
 
 .masthead {
@@ -159,7 +166,12 @@
   display: grid;
   grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr);
   gap: 0.9rem;
-  align-items: start;
+  /* Takes every pixel left between the masthead/stats/banners and the footer. The single row is
+     bounded by that height, which is what lets both columns stretch to it and scroll inside it. */
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: stretch;
 }
 
 .footer {
@@ -179,8 +191,14 @@
 }
 
 @media (max-width: 900px) {
+  /* One column: the page scrolls again, and each panel is as tall as its own content. */
+  .shell {
+    height: auto;
+  }
+
   .workspace {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
   }
 
   .stat {

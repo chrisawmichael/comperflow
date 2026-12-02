@@ -78,15 +78,6 @@
             <option value="no" [selected]="draft.accountRequired === 'no'">No</option>
           </select>
         </label>
-        <label class="field field--wide">
-          <span>Entry requirements (one per line)</span>
-          <textarea
-            rows="3"
-            data-testid="draft-entry-requirements"
-            [value]="draft.entryRequirements"
-            (input)="setText('entryRequirements', $event)"
-          ></textarea>
-        </label>
       </div>
     }
   </section>

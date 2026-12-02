@@ -514,6 +514,13 @@ describe('capture draft details', () => {
     assert.match(buildPageAnalysisPrompt(page), /competitionType: how people enter/);
     assert.match(buildPageAnalysisPrompt(page), /drawDate is the ISO date/);
   });
+
+  it('asks for every entry action, a bonus entry included', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /entryRequirements lists every action needed to enter/);
+    assert.match(prompt, /How to enter/);
+    assert.match(prompt, /bonus or extra entry/);
+  });
 });
 
 describe('capture single-call ingest', () => {

@@ -25,6 +25,7 @@
       @if (card.competition.description) {
         <cp-clamped-text class="tile__description" [text]="card.competition.description" [entryUrl]="card.competition.url" [lines]="3" />
       }
+      <cp-entry-requirements [requirements]="card.competition.entryRequirements" />
 
       <cp-sibling-routes [siblings]="card.competition.siblings" />
       @for (entry of card.competition.entryQuestions; track $index) {

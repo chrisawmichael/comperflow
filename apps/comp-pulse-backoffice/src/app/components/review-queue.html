@@ -103,11 +103,9 @@
             @if (item.promoter) {
               <span class="item__promoter">{{ item.promoter }}</span>
             }
-            <span class="item__meta">
-              @for (label of item.labels; track label.slug) {
-                <span class="item__label">{{ label.name }}</span>
-              }
-            </span>
+            @if (item.labels.length > 0) {
+              <span class="item__labels">{{ formatLabels(item.labels) }}</span>
+            }
             <span class="item__meta">
               <span class="tabular">{{ formatDate(item.endDate) }}</span>
               <span class="dot" aria-hidden="true">·</span>

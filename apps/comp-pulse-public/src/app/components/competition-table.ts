@@ -3,6 +3,7 @@ import { entryLinkTarget, isMailtoLink, type Competition, type CompetitionSort, 
 import { tableKeyAction } from '../keyboard/table-keys';
 import { ClampedText } from './clamped-text';
 import { EntryQuestion } from './entry-question';
+import { EntryRequirements } from './entry-requirements';
 import { SiblingRoutes } from './sibling-routes';
 import { TrackingToggle } from './tracking-toggle';
 import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } from '../models/view';
@@ -10,7 +11,7 @@ import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } fr
 @Component({
   selector: 'cp-competition-table',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ClampedText, EntryQuestion, SiblingRoutes, TrackingToggle],
+  imports: [ClampedText, EntryQuestion, EntryRequirements, SiblingRoutes, TrackingToggle],
   templateUrl: './competition-table.html',
   styleUrl: './competition-table.css',
   host: {

@@ -19,7 +19,8 @@
       "@comp-pulse/ingest-core": ["./libs/ingest-core/index.ts"],
       "@comp-pulse/auth": ["./libs/auth/index.ts"],
       "@comp-pulse/theme": ["./libs/theme/index.ts"],
-      "@comp-pulse/store-features": ["./libs/store-features/index.ts"]
+      "@comp-pulse/store-features": ["./libs/store-features/index.ts"],
+      "@comp-pulse/loading": ["./libs/loading/index.ts"]
     }
   },
   "angularCompilerOptions": {

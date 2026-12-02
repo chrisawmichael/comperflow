@@ -66,6 +66,7 @@ describe('ReviewEditor', () => {
       'draft-prize',
       'draft-prize-description',
       'draft-description',
+      'draft-entry-requirements',
       'more-details',
     ];
     const elements = order.map((id) => byId(root, id));
@@ -101,12 +102,23 @@ describe('ReviewEditor', () => {
       'draft-eligibility',
       'draft-purchase-required',
       'draft-account-required',
-      'draft-entry-requirements',
     ]) {
       expect(byId(root, id), id).not.toBeNull();
     }
     expect((byId(root, 'draft-winners') as HTMLInputElement).value).toBe('2');
     expect((byId(root, 'draft-purchase-required') as HTMLSelectElement).value).toBe('no');
+  });
+
+  it('shows the captured entry requirements in the main fields', async () => {
+    api.queueResponse = {
+      items: [makeCompetition({ entryRequirements: ['Like & save this post', 'Follow @mydorisuk'] })],
+      total: 1,
+    };
+    const { root } = await openEditor();
+    const requirements = byId(root, 'draft-entry-requirements') as HTMLTextAreaElement;
+    expect(requirements).not.toBeNull();
+    expect(requirements.value).toBe('Like & save this post\nFollow @mydorisuk');
+    expect(requirements.closest('[data-testid="more-details"]')).toBeNull();
   });
 
   it('writes edits to the draft and marks it dirty', async () => {

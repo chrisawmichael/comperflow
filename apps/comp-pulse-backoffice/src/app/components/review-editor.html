@@ -209,6 +209,15 @@
             (input)="setText('description', $event)"
           ></textarea>
         </label>
+        <label class="field field--wide">
+          <span>How to enter (one action per line)</span>
+          <textarea
+            rows="3"
+            data-testid="draft-entry-requirements"
+            [value]="draft.entryRequirements"
+            (input)="setText('entryRequirements', $event)"
+          ></textarea>
+        </label>
 
         <cp-entry-questions-editor
           class="field--wide"

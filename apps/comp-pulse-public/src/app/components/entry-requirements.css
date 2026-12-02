@@ -1,0 +1,31 @@
+:host {
+  display: block;
+}
+.steps {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.4rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 2px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-inset);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.steps__label {
+  color: var(--color-text-tertiary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+ul {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+  padding-left: 1.05rem;
+  color: var(--color-text-secondary);
+}
+li {
+  margin: 0;
+}

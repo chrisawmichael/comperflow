@@ -3,6 +3,7 @@ export { CompetitionTable } from './competition-table';
 export { CompetitionTiles } from './competition-tiles';
 export { CopyButton } from './copy-button';
 export { EntryQuestion } from './entry-question';
+export { EntryRequirements } from './entry-requirements';
 export { FilterBar } from './filter-bar';
 export { FilterChips } from './filter-chips';
 export { SiblingRoutes } from './sibling-routes';

@@ -460,13 +460,13 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 | Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
 | Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
-| Signed in | `POST /api/tracking`, `POST /api/comments`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
-| Admin | `POST /api/review/queue`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
+| Signed in | `POST /api/tracking`, `POST /api/comments`, `POST /api/reports`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
+| Admin | `POST /api/review/queue`, `POST /api/review/reports`, `POST /api/review/report`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
 
 The extension routes stay open on purpose. capture-api binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If capture-api is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
-Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id and review/queue. ingest-api serves ingest/*, review/action, review/delete, tracking, comments and me/delete. capture-api serves extension/*, review/read-terms and health. Capture items report `decision: queued` when ingest-api was unreachable.
+Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id, review/queue and review/reports. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms and health. Capture items report `decision: queued` when ingest-api was unreachable.
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
@@ -484,7 +484,10 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | GET | `/api/competitions/:id` | `api_get_competition` | One competition with channels, forums and comments |
 | POST | `/api/tracking` | `api_set_tracking` | Set the tri-state tracking value |
 | POST | `/api/comments` | `api_add_comment` | Add a comment or reply |
+| POST | `/api/reports` | `api_report_competition` | Report a problem with a listing (signed in, rate limited) |
 | POST | `/api/review/queue` | `api_review_queue` | Backoffice queue |
+| POST | `/api/review/reports` | `api_review_reports` | Backoffice report queue (admin) |
+| POST | `/api/review/report` | `api_resolve_report` | Resolve, dismiss or reopen a report (admin) |
 | POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen, or `save` to edit without changing status |
 | POST | `/api/review/delete` | `api_delete_competition` | Permanently delete a listing (`{ competitionId }`) |
 | POST | `/api/review/read-terms` | `api_get_competition` (through read-api) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
@@ -626,7 +629,31 @@ With a valid token the response includes that user's `trackingState`. Returns `{
 { "competitionId": "…", "content": "Closing date moved", "parentId": null }
 ```
 
-Returns `201` with the created comment.
+Returns `201` with the created comment in the same shape `GET /api/competitions/:id` sends (`id`, `competitionId`, `userId`, `userName`, `parentId`, `content`, `isPinned`, `createdAt`, `updatedAt`), so it can be appended to the thread without a refetch. `parentId` must name a comment on the same listing. Content is trimmed and limited to 2000 characters; the author always comes from the token, never the body.
+
+### POST /api/reports
+
+```json
+{ "competitionId": "…", "reason": "dead-link", "note": "The entry page is 404" }
+```
+
+`reason` is one of `wrong-prize`, `dead-link`, `wrong-end-date`, `duplicate`, `spam`, `other`; `note` is optional and trimmed to 500 characters. Returns `201` with `{ id, competitionId, reason, note, status, createdAt }`. One open report per person, listing and reason: sending the same reason again updates the note instead of queueing a duplicate. Signed in, 10 per person per 10 minutes.
+
+### POST /api/review/reports
+
+```json
+{ "status": "open", "limit": 50, "offset": 0 }
+```
+
+Admin. `status` is `open`, `resolved`, `dismissed` or `all`, defaulting to `open`. Returns `{ items, total }` newest first, each item carrying the listing's `competitionTitle`, `competitionUrl` and `competitionStatus`, the `reason`, `note`, `status`, `createdAt`, `resolvedAt` and the reporter's `reporterName`.
+
+### POST /api/review/report
+
+```json
+{ "reportId": "…", "status": "resolved" }
+```
+
+Admin. `status` is `resolved`, `dismissed` or `open` (to reopen). Returns `{ id, status, resolvedAt }`. The admin who closed it is recorded in the table but not returned.
 
 ### POST /api/review/queue
 

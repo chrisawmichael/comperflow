@@ -2,6 +2,7 @@ import type {
   Competition,
   CompetitionChannel,
   CompetitionCategory,
+  CompetitionComment,
   CompetitionForum,
   CompetitionStatus,
   EntryFrequency,
@@ -157,6 +158,8 @@ export interface CompetitionDetailResponse {
   readonly channels: CompetitionChannel[];
   /** Forum threads the listing was captured from. Shown in the backoffice only. */
   readonly forums: CompetitionForum[];
+  /** The comment thread, pinned first then oldest first. */
+  readonly comments: CompetitionComment[];
 }
 
 export interface DashboardStats {

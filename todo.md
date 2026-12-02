@@ -18,6 +18,9 @@ Working list for Comp-Pulse. Check items off as they land; "verify" means it has
 
 - [x] "How to enter" list on both the table row and the tile, hidden when a listing has none.
 - [ ] Verify the "How to enter" block in the running public app.
+- [ ] Move directory filtering to the server. `api_list_competitions` already takes `search`, `label`, `competitionType`, `trackingState`, `includeEnded`, `sort`, `sortDirection`, `limit` and `offset`, and returns `total`, `counts` and `labelFacets`; `CompetitionStore` only sends `sort`, `sortDirection` and `limit`, then filters the ≤500 rows in memory. That is a correctness problem before it is a speed one: search only ever matches the rows already downloaded, so anything past the cap is invisible. Use the returned `total` for "Showing" and drop the local `filterCompetitions` pass.
+- [ ] Extend `api_list_competitions` for the chips as they work today: several included labels/routes plus exclusions in one request (`labels[]`, `competitionTypes[]`, `excludeLabels[]`, `excludeCompetitionTypes[]`), and a route facet so the entry-route counts come from the server like `labelFacets` does.
+- [ ] Debounce the query once it hits the API: 200–300 ms on the search box, flushed on Enter and blur, and a short ~150 ms coalescing window for rapid chip clicks. The pill's pressed state must change instantly — only the request waits — and in-flight responses are cancelled when a newer filter arrives.
 
 ## Capture
 
@@ -28,6 +31,13 @@ Working list for Comp-Pulse. Check items off as they land; "verify" means it has
 - [ ] Fix the MSE My Doris listing by hand: its URL is the forum thread, not the Instagram post.
 - [ ] Backfill entry requirements for listings captured before the prompt change (the MSE My Doris listing is missing its bonus Story step). Gap fill now merges new steps into an existing list (migration `20250101002200_merge_entry_requirements.sql`), so re-capturing the page is enough.
 - [ ] Verify a quiz whose body lives in an embedded iframe; never infer an answer. The extension already reads every frame (`frame-text.ts`, `all_frames`), so this is a reload-and-capture check, not new code.
+
+## Comments and reporting
+
+- [x] Comments under competitions. Each listing now has a page at `/competitions/:id`, linked from every table row and tile as "Details & comments" with the comment count. It renders `api_get_competition`'s thread (pinned first, replies grouped under their root), posts through `POST /api/comments`, and shows a sign-in prompt to anonymous visitors. `api_add_comment` now returns the full comment including `userName` and caps content at 2000 characters. Not built: editing or deleting your own comment, and moderation beyond the pinned flag.
+- [x] Report button on every listing for errors: `competition_reports` (migration 23) with one open report per person, listing and reason — sending the same reason again updates the note — behind `POST /api/reports` (signed in, 10 per 10 minutes). The page offers the six reasons and an optional note; new backoffice "Reader reports" panel lists open reports with the reporter and note and resolves, dismisses or reopens them. Not built: anonymous reporting, and a report does not yet flag the listing for re-capture or change its status.
+- [ ] Verify comments and reporting end to end in a signed-in browser: post and reply, reload, check the count on the row, report a listing, then resolve it in the backoffice. The specs and the database tests cover each piece, but no sign-in has been driven through the UI.
+- [ ] Decide whether a report should also mark the listing for the next capture pass or drop it from the directory. Today a report only reaches the queue.
 
 ## Security
 

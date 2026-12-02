@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { entryLinkTarget, isMailtoLink, type Competition, type CompetitionSort, type SortDirection, type TrackingState } from '@comp-pulse/shared-models';
 import { tableKeyAction } from '../keyboard/table-keys';
 import { ClampedText } from './clamped-text';
@@ -11,7 +12,7 @@ import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } fr
 @Component({
   selector: 'cp-competition-table',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ClampedText, EntryQuestion, EntryRequirements, SiblingRoutes, TrackingToggle],
+  imports: [ClampedText, EntryQuestion, EntryRequirements, RouterLink, SiblingRoutes, TrackingToggle],
   templateUrl: './competition-table.html',
   styleUrl: './competition-table.css',
   host: {

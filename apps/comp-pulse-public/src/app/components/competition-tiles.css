@@ -134,3 +134,20 @@
   color: var(--color-text-tertiary);
   font-weight: 700;
 }
+
+.discuss {
+  align-self: flex-start;
+  color: var(--color-accent);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.discuss:hover {
+  text-decoration: underline;
+}
+
+.discuss__count {
+  color: var(--color-text-tertiary);
+  font-weight: 500;
+}

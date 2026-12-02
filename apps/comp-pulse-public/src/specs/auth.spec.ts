@@ -170,6 +170,14 @@ describe('LoginPage', () => {
     expect(element('provider-google').textContent).toContain('Continue with Google');
   });
 
+  it('shows a decorative brand icon on every provider button', () => {
+    for (const id of ['google']) {
+      const icon = element(`provider-${id}`).querySelector('svg');
+      expect(icon).not.toBeNull();
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
   it('starts the provider flow when its button is clicked', () => {
     element<HTMLButtonElement>('provider-google').click();
     expect(auth.signInWithProvider).toHaveBeenCalledWith('google');

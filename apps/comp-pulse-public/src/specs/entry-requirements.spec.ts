@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { provideRouter } from '@angular/router';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { CompetitionTable } from '../app/components/competition-table';
 import { CompetitionTiles } from '../app/components/competition-tiles';
 import { makeCompetition } from './fixtures';
@@ -25,6 +26,8 @@ function texts(root: HTMLElement): (string | null)[] {
 }
 
 describe('entry requirements', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+
   it('lists how to enter on a tile', () => {
     const tile = renderTile(STEPS);
     expect(texts(tile)).toEqual(STEPS);

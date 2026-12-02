@@ -12,10 +12,14 @@ const to = (target) => ({ target, secure: false, changeOrigin: false });
 
 module.exports = {
   '/api/review/read-terms': to(capture),
+  // The plural list is matched before the singular resolve route, so it must stay above it.
+  '/api/review/reports': to(read),
+  '/api/review/report': to(ingest),
   '/api/review/action': to(ingest),
   '/api/review/delete': to(ingest),
   '/api/tracking': to(ingest),
   '/api/comments': to(ingest),
+  '/api/reports': to(ingest),
   '/api/me/delete': to(ingest),
   '/api/extension': to(capture),
   '/api': to(read),

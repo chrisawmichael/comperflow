@@ -1,8 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
+  AddCommentRequest,
+  CompetitionComment,
+  CompetitionDetailResponse,
   ListCompetitionsRequest,
   ListCompetitionsResponse,
+  ReportCompetitionRequest,
+  ReportCompetitionResponse,
   SetTrackingRequest,
   SetTrackingResponse,
 } from '@comp-pulse/shared-models';
@@ -18,5 +23,18 @@ export class CompetitionApiService {
 
   setTracking(request: SetTrackingRequest): Observable<SetTrackingResponse> {
     return this.http.post<SetTrackingResponse>('/api/tracking', request);
+  }
+
+  competitionDetail(competitionId: string): Observable<CompetitionDetailResponse> {
+    return this.http.get<CompetitionDetailResponse>(`/api/competitions/${competitionId}`);
+  }
+
+  /** Signs the caller in on the server: the API takes the author from the token, not the body. */
+  addComment(request: AddCommentRequest): Observable<CompetitionComment> {
+    return this.http.post<CompetitionComment>('/api/comments', request);
+  }
+
+  reportCompetition(request: ReportCompetitionRequest): Observable<ReportCompetitionResponse> {
+    return this.http.post<ReportCompetitionResponse>('/api/reports', request);
   }
 }

@@ -27,6 +27,8 @@ export interface IngestApiServerOptions {
   readonly allowedOrigins?: readonly string[];
   /** Per-user limit for account delete. Default 5 per 10 minutes. */
   readonly accountRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
+  /** Per-user limit for reports. Default 10 per 10 minutes. */
+  readonly reportRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
   readonly maxBodyBytes?: number;
   readonly log?: (message: string) => void;
 }
@@ -43,6 +45,11 @@ export function createIngestApiServer(options: IngestApiServerOptions): Server {
     limit: options.accountRateLimit?.limit ?? 5,
     windowMs: options.accountRateLimit?.windowMs ?? 10 * 60_000,
     now: options.accountRateLimit?.now,
+  });
+  const reportLimiter = createRateLimiter({
+    limit: options.reportRateLimit?.limit ?? 10,
+    windowMs: options.reportRateLimit?.windowMs ?? 10 * 60_000,
+    now: options.reportRateLimit?.now,
   });
   const draftBodyLimit = Math.max(maxBodyBytes, DRAFT_BODY_LIMIT);
 
@@ -110,6 +117,29 @@ export function createIngestApiServer(options: IngestApiServerOptions): Server {
         const user = await requireUser(ctx.req);
         const body = await readJson(ctx.req, 64 * 1024);
         return ctx.json(201, await call('api_add_comment', { ...body, userId: user.userId }));
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/reports',
+      async handle(ctx) {
+        const user = await requireUser(ctx.req);
+        enforceRateLimit(reportLimiter, user.userId);
+        const body = await readJson(ctx.req, 4 * 1024);
+        requireUuid(requireString(body, 'competitionId'), 'competitionId');
+        requireString(body, 'reason');
+        return ctx.json(201, await call('api_report_competition', { ...body, userId: user.userId }));
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/review/report',
+      async handle({ req }) {
+        const admin = await requireAdmin(req);
+        const body = await readJson(req, maxBodyBytes);
+        requireUuid(requireString(body, 'reportId'), 'reportId');
+        requireString(body, 'status');
+        return call('api_resolve_report', { ...body, userId: admin.userId });
       },
     },
     {

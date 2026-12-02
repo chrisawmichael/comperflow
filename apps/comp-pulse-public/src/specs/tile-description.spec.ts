@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { provideRouter } from '@angular/router';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { CompetitionTiles } from '../app/components/competition-tiles';
 import { makeCompetition } from './fixtures';
 function renderTile(description: string): HTMLElement {
@@ -9,6 +10,8 @@ function renderTile(description: string): HTMLElement {
   return fixture.nativeElement as HTMLElement;
 }
 describe('tile description', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+
   it('uses the expandable clamped text, as the table does', () => {
     const tile = renderTile('Win theatre tokens.');
     const clamped = tile.querySelector('cp-clamped-text [data-testid="description"]');

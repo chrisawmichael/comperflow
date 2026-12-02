@@ -155,8 +155,8 @@ Three processes, each with its own allowlist of SQL functions (`READ_FUNCTIONS`,
 flowchart TB
   EXT["Extension"] -->|"/api/extension/capture · enter · jobs/:id · outbox"| CAPI
   PUB["Public :4200"] -->|"/api/config · /api/me · /api/competitions/*<br/>Bearer token"| RAPI
-  PUB -->|"/api/tracking · /api/comments · /api/me/delete"| IAPI
-  BO["Backoffice :4300"] -->|"/api/stats · /api/review/queue · /api/labels"| RAPI
+  PUB -->|"/api/tracking · /api/comments · /api/reports · /api/me/delete"| IAPI
+  BO["Backoffice :4300"] -->|"/api/stats · /api/review/queue · /api/review/reports · /api/labels"| RAPI
   BO -->|"/api/review/action · /api/review/delete"| IAPI
   BO -->|"/api/review/read-terms"| CAPI
   CAPI["capture-api :3100<br/>capture.ts · entry.ts · jobs.ts<br/>no database connection"] --> LLM["llm.ts"]
@@ -179,8 +179,8 @@ flowchart TB
 Route ownership (all keep the `/api/` prefix):
 | Service | Routes |
 | --- | --- |
-| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue` |
-| ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`. JWT: `POST /api/review/action`, `/api/review/delete` (admin), `/api/tracking`, `/api/comments`, `/api/me/delete`; `GET /api/health` |
+| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue`, `/api/review/reports` |
+| ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`. JWT: `POST /api/review/action`, `/api/review/delete`, `/api/review/report` (admin), `/api/tracking`, `/api/comments`, `/api/reports`, `/api/me/delete`; `GET /api/health` |
 | capture-api :3100 | `POST /api/extension/capture`, `/api/extension/enter`, `/api/review/read-terms` (admin); `GET /api/extension/jobs/:id`, `/api/extension/outbox`, `/api/health` |
 ### Auth flow
 

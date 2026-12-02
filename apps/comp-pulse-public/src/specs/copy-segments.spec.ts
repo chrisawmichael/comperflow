@@ -1,6 +1,7 @@
 import type { Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { provideRouter } from '@angular/router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompetitionTable } from '../app/components/competition-table';
 import { CompetitionTiles } from '../app/components/competition-tiles';
 import { descriptionSegments } from '../app/models/copy-segments';
@@ -8,6 +9,7 @@ import { makeCompetition } from './fixtures';
 const URL = 'mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049';
 const ANSWERS = 'Across\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE\n2 SPECIALISE';
 const DESCRIPTION = `Email your answers to crossword@radiotimes.com putting CROSSWORD WEEK 49 in the subject line.\n\n${ANSWERS}`;
+beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
 describe('description copy segments', () => {
   it('puts copy targets after the address, the subject and the answers heading', () => {
     const segments = descriptionSegments(DESCRIPTION, URL);

@@ -63,6 +63,12 @@ export const AUTH_PAGE_STYLES = `
     color: var(--color-text-primary);
     font-weight: 600;
   }
+  .provider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+  }
   .link {
     padding: 0;
     border: 0;

@@ -209,6 +209,7 @@ export class FakeBackofficeApi {
       this.queueResponse.items.find((item) => item.id === competitionId) ?? makeCompetition({ id: competitionId });
     return of<CompetitionDetailResponse>({
       competition,
+      comments: [],
       forums: this.forums,
       channels: this.channels ?? [
         {

@@ -1,0 +1,98 @@
+<section class="reports" aria-labelledby="reports-heading" data-testid="report-queue">
+  <header class="reports__head">
+    <h2 id="reports-heading">Reader reports <span class="count" data-testid="report-total">{{ total() }}</span></h2>
+    <div class="tabs" role="group" aria-label="Report status">
+      <button
+        type="button"
+        data-testid="reports-open"
+        [class.is-active]="status() === 'open'"
+        [attr.aria-pressed]="status() === 'open'"
+        (click)="show('open')"
+      >
+        Open
+      </button>
+      <button
+        type="button"
+        data-testid="reports-all"
+        [class.is-active]="status() === 'all'"
+        [attr.aria-pressed]="status() === 'all'"
+        (click)="show('all')"
+      >
+        All
+      </button>
+    </div>
+  </header>
+
+  @if (notice(); as message) {
+    <p class="notice" role="status" data-testid="report-notice">
+      {{ message }}
+      <button type="button" class="link" (click)="notice.set(null)" aria-label="Dismiss message">Dismiss</button>
+    </p>
+  }
+  @if (error(); as message) {
+    <p class="error" role="alert" data-testid="report-error">
+      {{ message }}
+      <button type="button" class="link" (click)="error.set(null)" aria-label="Dismiss error">Dismiss</button>
+    </p>
+  }
+
+  @if (loading()) {
+    <p class="muted" data-testid="reports-loading">Loading reports…</p>
+  } @else if (items().length === 0) {
+    <p class="muted" data-testid="reports-empty">No {{ status() === 'open' ? 'open ' : '' }}reports.</p>
+  } @else {
+    <ul class="list">
+      @for (report of items(); track report.id) {
+        <li class="item" data-testid="report-item" [attr.data-report-id]="report.id">
+          <div class="item__main">
+            <a
+              class="item__title"
+              [href]="report.competitionUrl"
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              data-testid="report-title"
+              >{{ report.competitionTitle }}</a
+            >
+            <p class="item__meta">
+              <span class="reason" data-testid="report-reason">{{ reasonLabel(report.reason) }}</span>
+              <span>{{ report.reporterName || 'Unknown reporter' }}</span>
+              <time [attr.datetime]="report.createdAt">{{ when(report.createdAt) }}</time>
+              @if (report.status !== 'open') {
+                <span class="status" data-testid="report-status">{{ report.status }}</span>
+              }
+            </p>
+            @if (report.note) {
+              <p class="item__note" data-testid="report-note">{{ report.note }}</p>
+            }
+          </div>
+          <div class="item__actions">
+            @if (report.status === 'open') {
+              <button
+                type="button"
+                class="resolve"
+                [disabled]="busyId() === report.id"
+                (click)="resolve(report, 'resolved')"
+                data-testid="report-resolve"
+              >
+                Resolved
+              </button>
+              <button
+                type="button"
+                class="dismiss"
+                [disabled]="busyId() === report.id"
+                (click)="resolve(report, 'dismissed')"
+                data-testid="report-dismiss"
+              >
+                Dismiss
+              </button>
+            } @else {
+              <button type="button" class="reopen" [disabled]="busyId() === report.id" (click)="resolve(report, 'open')">
+                Reopen
+              </button>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+  }
+</section>

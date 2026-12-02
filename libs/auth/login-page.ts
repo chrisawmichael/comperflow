@@ -6,6 +6,7 @@ import { AUTH_PAGE_STYLES } from './auth-page-styles';
 import { AuthFormStore } from './auth-form-store';
 import { MIN_PASSWORD_LENGTH, type AuthOutcome } from './auth-outcome';
 import { AuthStore } from './auth-store';
+import { ProviderIcon } from './provider-icon';
 import { rememberReturnUrl, safeReturnUrl, takeReturnUrl } from './return-url';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -14,6 +15,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 @Component({
   selector: 'cp-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ProviderIcon],
   providers: [AuthFormStore],
   template: `
     <section class="card" aria-labelledby="login-title">
@@ -40,12 +42,13 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         @for (provider of providers; track provider.id) {
           <button
             type="button"
-            class="secondary"
+            class="secondary provider"
             [attr.data-testid]="'provider-' + provider.id"
             [disabled]="form.busy()"
             (click)="useProvider(provider.id)"
           >
-            {{ provider.label }}
+            <cp-provider-icon [provider]="provider.id" />
+            <span>{{ provider.label }}</span>
           </button>
         }
         <p class="divider">or use your email</p>

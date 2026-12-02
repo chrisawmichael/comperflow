@@ -19,6 +19,12 @@
       @if (card.competition.promoter) {
         <p class="tile__promoter">{{ card.competition.promoter }}</p>
       }
+      <a
+        class="discuss"
+        [routerLink]="['/competitions', card.competition.id]"
+        data-testid="competition-details"
+        >Details &amp; comments@if (card.competition.commentsCount) {<span class="discuss__count"> ({{ card.competition.commentsCount }})</span>}</a
+      >
       @if (card.competition.prizeDescription) {
         <p class="prize-line" data-testid="prize-description"><span class="prize-line__label">Prize:</span> {{ card.competition.prizeDescription }}</p>
       }

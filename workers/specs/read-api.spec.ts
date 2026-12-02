@@ -145,6 +145,7 @@ describe('read-api', () => {
       ['GET', '/api/stats'],
       ['GET', '/api/label-suggestions'],
       ['POST', '/api/review/queue'],
+      ['POST', '/api/review/reports'],
     ] as const) {
       const init = (token?: string) => ({ method, headers: json(token), body: method === 'POST' ? '{}' : undefined });
       assert.equal((await fetch(`${baseUrl}${path}`, init())).status, 401, path);

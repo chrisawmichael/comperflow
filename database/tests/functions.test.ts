@@ -1375,3 +1375,169 @@ describe('api_ingest_competition — forum link and gap fill in one call', () =>
     assert.equal(rows.rowCount, 0);
   });
 });
+
+describe('comments and reports', () => {
+  it('returns a new comment in the same shape as the thread and bounds its length', async () => {
+    const author = await createAuthUser('dbtest-commenter@example.com');
+    const comment = await call<{
+      id: string;
+      competitionId: string;
+      userId: string;
+      userName: string;
+      parentId: string | null;
+      content: string;
+      isPinned: boolean;
+      createdAt: string;
+      updatedAt: string;
+    }>('api_add_comment', {
+      competitionId: SEEDED_GAMING_ID,
+      userId: author,
+      content: '  Database test comment  ',
+    });
+    assert.equal(comment.competitionId, SEEDED_GAMING_ID);
+    assert.equal(comment.userName, 'dbtest-commenter');
+    assert.equal(comment.parentId, null);
+    assert.equal(comment.content, 'Database test comment');
+    assert.equal(comment.isPinned, false);
+
+    const thread = await call<{ comments: { id: string; competitionId: string }[] }>('api_get_competition', {
+      competitionId: SEEDED_GAMING_ID,
+    });
+    assert.ok(thread.comments.some((c) => c.id === comment.id && c.competitionId === SEEDED_GAMING_ID));
+
+    await assert.rejects(
+      call('api_add_comment', {
+        competitionId: SEEDED_GAMING_ID,
+        userId: author,
+        content: 'x'.repeat(2001),
+      }),
+      /too long/,
+    );
+    await assert.rejects(
+      call('api_add_comment', { competitionId: SEEDED_GAMING_ID, userId: author, content: '   ' }),
+      /cannot be empty/,
+    );
+  });
+
+  it('files one open report per person and reason, and updates its note instead of duplicating', async () => {
+    const reporter = await createAuthUser('dbtest-reporter@example.com');
+    const first = await call<{ id: string; status: string; note: string | null }>('api_report_competition', {
+      competitionId: SEEDED_GAMING_ID,
+      userId: reporter,
+      reason: 'dead-link',
+      note: 'The entry page is 404',
+    });
+    assert.equal(first.status, 'open');
+    assert.equal(first.note, 'The entry page is 404');
+
+    const again = await call<{ id: string; note: string | null }>('api_report_competition', {
+      competitionId: SEEDED_GAMING_ID,
+      userId: reporter,
+      reason: 'dead-link',
+      note: 'Still down',
+    });
+    assert.equal(again.id, first.id);
+    assert.equal(again.note, 'Still down');
+
+    const otherReason = await call<{ id: string }>('api_report_competition', {
+      competitionId: SEEDED_GAMING_ID,
+      userId: reporter,
+      reason: 'wrong-end-date',
+    });
+    assert.notEqual(otherReason.id, first.id);
+
+    await assert.rejects(
+      call('api_report_competition', { competitionId: SEEDED_GAMING_ID, userId: reporter, reason: 'made-up' }),
+      /Unknown report reason/,
+    );
+    await assert.rejects(
+      call('api_report_competition', {
+        competitionId: '00000000-0000-4000-8000-0000000000ff',
+        userId: reporter,
+        reason: 'spam',
+      }),
+      /Competition not found/,
+    );
+  });
+
+  it('lists reports for triage, filters by status and resolves and reopens them', async () => {
+    const reporter = await createAuthUser('dbtest-triage@example.com');
+    const report = await call<{ id: string }>('api_report_competition', {
+      competitionId: SEEDED_GAMING_ID,
+      userId: reporter,
+      reason: 'wrong-prize',
+      note: 'Says a car, terms say a £50 voucher',
+    });
+
+    const open = await call<{
+      items: { id: string; competitionTitle: string; reporterName: string; reason: string; note: string }[];
+      total: number;
+    }>('api_review_reports', { status: 'open', limit: 200 });
+    const listed = open.items.find((item) => item.id === report.id);
+    assert.ok(listed);
+    assert.equal(listed.reason, 'wrong-prize');
+    assert.equal(listed.reporterName, 'dbtest-triage');
+    assert.ok(listed.competitionTitle.length > 0);
+    assert.ok(open.total >= 1);
+
+    const resolved = await call<{ status: string; resolvedAt: string | null }>('api_resolve_report', {
+      reportId: report.id,
+      status: 'resolved',
+      userId: DEMO_USER_ID,
+    });
+    assert.equal(resolved.status, 'resolved');
+    assert.ok(resolved.resolvedAt);
+
+    const stillOpen = await call<{ items: { id: string }[] }>('api_review_reports', { status: 'open', limit: 200 });
+    assert.ok(!stillOpen.items.some((item) => item.id === report.id));
+
+    const reopened = await call<{ status: string; resolvedAt: string | null }>('api_resolve_report', {
+      reportId: report.id,
+      status: 'open',
+      userId: DEMO_USER_ID,
+    });
+    assert.equal(reopened.status, 'open');
+    assert.equal(reopened.resolvedAt, null);
+
+    await assert.rejects(
+      call('api_resolve_report', { reportId: report.id, status: 'closed', userId: DEMO_USER_ID }),
+      /Unknown report status/,
+    );
+    await assert.rejects(
+      call('api_resolve_report', {
+        reportId: '00000000-0000-4000-8000-0000000000ff',
+        status: 'resolved',
+        userId: DEMO_USER_ID,
+      }),
+      /Report not found/,
+    );
+  });
+
+  it('deletes a person\'s reports with their account', async () => {
+    const reporter = await createAuthUser('dbtest-report-cascade@example.com');
+    await call('api_report_competition', {
+      competitionId: SEEDED_GAMING_ID,
+      userId: reporter,
+      reason: 'duplicate',
+    });
+    await db.query('DELETE FROM auth.users WHERE id = $1', [reporter]);
+    const rows = await db.query('SELECT 1 FROM competition_reports WHERE user_id = $1', [reporter]);
+    assert.equal(rows.rowCount, 0);
+  });
+
+  it('anon and authenticated cannot execute the report functions or read the table', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      for (const fn of ['api_report_competition(jsonb)', 'api_resolve_report(jsonb)', 'api_review_reports(jsonb)']) {
+        const result = await db.query<{ allowed: boolean }>(
+          'SELECT has_function_privilege($1, $2, \'EXECUTE\') AS allowed',
+          [role, fn],
+        );
+        assert.equal(result.rows[0].allowed, false, `${role} ${fn}`);
+      }
+    }
+    // RLS is on with no policies, so a direct client sees no rows rather than an error.
+    const reporter = await createAuthUser('dbtest-report-rls@example.com');
+    const rows = await asAuthenticated(reporter, () => db.query('SELECT 1 FROM competition_reports'));
+    assert.equal(rows.rowCount, 0);
+  });
+});

@@ -10,6 +10,10 @@ import type {
   ReviewCompetitionResponse,
   ReviewQueueRequest,
   ReviewQueueResponse,
+  ReviewReportsRequest,
+  ReviewReportsResponse,
+  ResolveReportRequest,
+  ResolveReportResponse,
   TermsReadRequest,
   TermsReadResponse,
 } from '@comp-pulse/shared-models';
@@ -21,6 +25,14 @@ export class BackofficeApiService {
 
   reviewQueue(request: ReviewQueueRequest = {}): Observable<ReviewQueueResponse> {
     return this.http.post<ReviewQueueResponse>('/api/review/queue', request);
+  }
+
+  reports(request: ReviewReportsRequest = {}): Observable<ReviewReportsResponse> {
+    return this.http.post<ReviewReportsResponse>('/api/review/reports', request);
+  }
+
+  resolveReport(request: ResolveReportRequest): Observable<ResolveReportResponse> {
+    return this.http.post<ResolveReportResponse>('/api/review/report', request);
   }
 
   review(request: ReviewCompetitionRequest): Observable<ReviewCompetitionResponse> {

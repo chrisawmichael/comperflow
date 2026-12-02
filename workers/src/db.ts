@@ -29,6 +29,7 @@ export const READ_FUNCTIONS = [
   'api_auth_identity',
   'api_export_my_data',
   'api_review_queue',
+  'api_review_reports',
   'api_dashboard_stats',
   'api_label_suggestions',
   'api_list_labels',
@@ -45,6 +46,8 @@ export const INGEST_FUNCTIONS = [
   'api_review_competition',
   'api_delete_competition',
   'api_add_comment',
+  'api_report_competition',
+  'api_resolve_report',
   'api_auth_identity',
 ] as const;
 

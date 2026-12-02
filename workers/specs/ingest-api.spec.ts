@@ -261,6 +261,42 @@ describe('ingest-api user routes', () => {
     assert.equal((await fetch(`${baseUrl}/api/comments`, { method: 'POST', headers: json(), body: '{}' })).status, 401);
   });
 
+  it('accepts a report from a signed-in person and rate limits them', async () => {
+    now += 120_000;
+    const report = (token?: string) =>
+      fetch(`${baseUrl}/api/reports`, {
+        method: 'POST',
+        headers: json(token),
+        body: JSON.stringify({ competitionId: COMP_ID, reason: 'dead-link', userId: 'spoof' }),
+      });
+    assert.equal((await report()).status, 401);
+    captured = [];
+    assert.equal((await report('user-token')).status, 201);
+    assert.equal(captured[0].fn, 'api_report_competition');
+    assert.equal(captured[0].payload['userId'], USER_ID);
+    assert.equal(captured[0].payload['reason'], 'dead-link');
+    for (let i = 0; i < 9; i += 1) {
+      await report('user-token');
+    }
+    assert.equal((await report('user-token')).status, 429);
+  });
+
+  it('triages a report only for admins and records the admin who did it', async () => {
+    const resolve = (token?: string) =>
+      fetch(`${baseUrl}/api/review/report`, {
+        method: 'POST',
+        headers: json(token),
+        body: JSON.stringify({ reportId: COMP_ID, status: 'resolved' }),
+      });
+    assert.equal((await resolve()).status, 401);
+    assert.equal((await resolve('user-token')).status, 403);
+    captured = [];
+    assert.equal((await resolve('admin-token')).status, 200);
+    assert.equal(captured[0].fn, 'api_resolve_report');
+    assert.equal(captured[0].payload['userId'], ADMIN_ID);
+    assert.equal(captured[0].payload['status'], 'resolved');
+  });
+
   it('refuses account delete for admins and rate limits users', async () => {
     const del = (token: string) =>
       fetch(`${baseUrl}/api/me/delete`, {

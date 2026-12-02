@@ -47,14 +47,14 @@ export interface AuthClient {
 export type AuthClientFactory = (config: AuthConfigResponse) => Promise<AuthClient>;
 
 /** Identity providers offered on the login page. Each must also be enabled in supabase/config.toml. */
-export type AuthProviderId = 'google' | 'facebook';
+export type AuthProviderId = 'google';
 
 export interface AuthProviderOption {
   readonly id: AuthProviderId;
   readonly label: string;
 }
 
-/** Adding Facebook later is one entry here plus `[auth.external.facebook]` in config.toml. */
+/** Adding a provider is one entry here plus `[auth.external.<id>]` in config.toml. */
 export const AUTH_PROVIDERS: readonly AuthProviderOption[] = [{ id: 'google', label: 'Continue with Google' }];
 
 function toSession(session: { access_token: string; user: { id: string } } | null): AuthSessionInfo | null {

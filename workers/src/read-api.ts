@@ -138,6 +138,14 @@ export function createReadApiServer(options: ReadApiServerOptions): Server {
     },
     {
       method: 'POST',
+      path: '/api/review/reports',
+      async handle({ req }) {
+        await requireAdmin(req);
+        return call('api_review_reports', await readJson(req, maxBodyBytes));
+      },
+    },
+    {
+      method: 'POST',
       path: '/api/review/queue',
       async handle({ req }) {
         await requireAdmin(req);

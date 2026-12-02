@@ -29,6 +29,14 @@ export class PageMetaService {
   }
 }
 
+/** Title and description for one competition's page. */
+export function competitionMeta(title: string): PageMeta {
+  return {
+    title: `${title} — ${SITE_NAME}`,
+    description: `${title} on Comp-Pulse: closing date, prize, how to enter and the community's comments.`,
+  };
+}
+
 /** Title and description for the directory, narrowed by the prize types the user included. */
 export function directoryMeta(includedPrizeTypes: readonly string[]): PageMeta {
   if (includedPrizeTypes.length === 0) {

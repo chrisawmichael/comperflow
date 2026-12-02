@@ -1,0 +1,232 @@
+<div class="shell">
+  <header class="masthead">
+    <a class="back" routerLink="/" data-testid="back-to-directory">← All competitions</a>
+    <div class="head-tools">
+      <cp-theme-toggle />
+      <cp-account-menu accountLink="/account" />
+    </div>
+  </header>
+
+  @if (notice(); as message) {
+    <div class="banner banner--ok" role="status" data-testid="notice">
+      <span>{{ message }}</span>
+      <button type="button" (click)="notice.set(null)" aria-label="Dismiss message">Dismiss</button>
+    </div>
+  }
+
+  @if (error(); as message) {
+    <div class="banner banner--error" role="alert" data-testid="error">
+      <span>{{ message }}</span>
+      <a class="banner__link" routerLink="/">Back to the directory</a>
+    </div>
+  } @else if (loading()) {
+    <div class="skeleton" data-testid="loading" aria-live="polite">
+      <div class="skeleton__block"></div>
+      <div class="skeleton__block skeleton__block--short"></div>
+      <span class="visually-hidden">Loading the competition</span>
+    </div>
+  } @else if (competition(); as item) {
+    <article class="card" data-testid="competition-detail">
+      <div class="card__top">
+        @for (label of item.labels; track label.slug) {
+          <span class="category" data-testid="detail-label">{{ label.name }}</span>
+        }
+        @if (item.status !== 'live') {
+          <span class="badge" data-testid="not-live">Not currently listed</span>
+        }
+      </div>
+
+      <h1 data-testid="detail-title">{{ item.title }}</h1>
+
+      @if (item.promoter) {
+        <p class="promoter">{{ item.promoter }}</p>
+      }
+
+      <dl class="facts">
+        <div>
+          <dt>Closing</dt>
+          <dd class="tabular" data-testid="detail-end-date">{{ endDate() }}</dd>
+          <dd class="pill">{{ closing() }}</dd>
+        </div>
+        @if (draw()) {
+          <div>
+            <dt>Draw</dt>
+            <dd class="tabular" data-testid="detail-draw">{{ draw() }}</dd>
+          </div>
+        }
+        <div>
+          <dt>Prize</dt>
+          <dd class="tabular" data-testid="detail-prize">{{ prize() }}</dd>
+        </div>
+        @if (item.entryFrequency) {
+          <div>
+            <dt>Entry</dt>
+            <dd>{{ item.entryFrequency }}</dd>
+          </div>
+        }
+      </dl>
+
+      @if (item.prizeDescription) {
+        <p class="prize-line" data-testid="detail-prize-description">
+          <span class="prize-line__label">Prize:</span> {{ item.prizeDescription }}
+        </p>
+      }
+
+      <cp-entry-requirements [requirements]="item.entryRequirements" />
+
+      @if (item.description) {
+        <cp-clamped-text [text]="item.description" [entryUrl]="item.url" [lines]="6" />
+      }
+
+      <cp-sibling-routes [siblings]="item.siblings" />
+
+      <a
+        class="enter"
+        [href]="item.url"
+        [attr.target]="entryLinkTarget(item.url)"
+        rel="noopener noreferrer nofollow"
+        data-testid="detail-entry-link"
+        >Enter on the promoter's site</a
+      >
+    </article>
+
+    <section class="comments" aria-labelledby="comments-heading">
+      <h2 id="comments-heading" data-testid="comments-heading">
+        Comments <span class="count" data-testid="comment-count">{{ comments().length }}</span>
+      </h2>
+
+      @if (auth.isAuthenticated()) {
+        <form class="composer" (submit)="$event.preventDefault(); postComment()">
+          @if (replyTo(); as parent) {
+            <p class="composer__reply" data-testid="replying-to">
+              Replying to {{ parent.userName || 'a commenter' }}
+              <button type="button" class="link" (click)="cancelReply()" data-testid="cancel-reply">Cancel</button>
+            </p>
+          }
+          <label class="visually-hidden" for="comment-body">Write a comment</label>
+          <textarea
+            id="comment-body"
+            data-testid="comment-input"
+            rows="3"
+            [value]="draft()"
+            [attr.maxlength]="maxComment"
+            placeholder="Ask a question, share an answer, or say how the entry went…"
+            (input)="draft.set($any($event.target).value)"
+          ></textarea>
+          @if (commentError(); as message) {
+            <p class="form-error" role="alert" data-testid="comment-error">{{ message }}</p>
+          }
+          <div class="composer__footer">
+            <span class="hint">{{ draft().length }} / {{ maxComment }}</span>
+            <button type="submit" class="primary" [disabled]="posting()" data-testid="post-comment">
+              {{ posting() ? 'Posting…' : replyTo() ? 'Post reply' : 'Post comment' }}
+            </button>
+          </div>
+        </form>
+      } @else {
+        <p class="sign-in" data-testid="comment-sign-in">
+          Comments need an account.
+          <button type="button" class="link" (click)="signIn()">Sign in to join the discussion</button>
+        </p>
+      }
+
+      @if (threads().length === 0) {
+        <p class="empty" data-testid="comments-empty">No comments yet. Be the first to say something.</p>
+      } @else {
+        <ul class="threads">
+          @for (thread of threads(); track thread.root.id) {
+            <li class="thread" data-testid="comment">
+              <div class="comment">
+                <p class="comment__meta">
+                  <span class="comment__name">{{ thread.root.userName || 'Comp-Pulse user' }}</span>
+                  @if (thread.root.isPinned) {
+                    <span class="badge badge--pinned">Pinned</span>
+                  }
+                  <time [attr.datetime]="thread.root.createdAt">{{ formatCommentDate(thread.root.createdAt) }}</time>
+                </p>
+                <p class="comment__body">{{ thread.root.content }}</p>
+                @if (auth.isAuthenticated()) {
+                  <button type="button" class="link" (click)="replyToComment(thread.root)" data-testid="reply">Reply</button>
+                }
+              </div>
+
+              @if (thread.replies.length > 0) {
+                <ul class="replies">
+                  @for (reply of thread.replies; track reply.id) {
+                    <li class="comment comment--reply" data-testid="comment-reply">
+                      <p class="comment__meta">
+                        <span class="comment__name">{{ reply.userName || 'Comp-Pulse user' }}</span>
+                        <time [attr.datetime]="reply.createdAt">{{ formatCommentDate(reply.createdAt) }}</time>
+                      </p>
+                      <p class="comment__body">{{ reply.content }}</p>
+                      @if (auth.isAuthenticated()) {
+                        <button type="button" class="link" (click)="replyToComment(reply)" data-testid="reply">Reply</button>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </section>
+
+    <section class="report" aria-labelledby="report-heading">
+      <h2 id="report-heading">Something wrong with this listing?</h2>
+
+      @if (reported()) {
+        <p class="empty" data-testid="report-sent">
+          Thanks — your report is with us. We check every one before the next capture.
+        </p>
+      } @else if (!reporting()) {
+        <p>
+          Wrong prize, a broken entry link or a closing date that has moved?
+          <button type="button" class="link" (click)="reporting.set(true)" data-testid="open-report">
+            Report a problem
+          </button>
+        </p>
+      } @else {
+        <form class="report__form" (submit)="$event.preventDefault(); submitReport()">
+          <fieldset>
+            <legend>What is wrong?</legend>
+            @for (reason of reasons; track reason.value) {
+              <label class="choice">
+                <input
+                  type="radio"
+                  name="report-reason"
+                  [value]="reason.value"
+                  [checked]="reportReason() === reason.value"
+                  (change)="reportReason.set(reason.value)"
+                />
+                <span>{{ reason.label }}</span>
+              </label>
+            }
+          </fieldset>
+
+          <label class="report__note">
+            <span>Anything else we should know? (optional)</span>
+            <textarea
+              rows="3"
+              data-testid="report-note"
+              [value]="reportNote()"
+              [attr.maxlength]="maxNote"
+              (input)="reportNote.set($any($event.target).value)"
+            ></textarea>
+          </label>
+
+          @if (reportError(); as message) {
+            <p class="form-error" role="alert" data-testid="report-error">{{ message }}</p>
+          }
+
+          <div class="report__actions">
+            <button type="button" class="secondary" (click)="reporting.set(false)">Cancel</button>
+            <button type="submit" class="primary" [disabled]="sendingReport()" data-testid="send-report">
+              {{ sendingReport() ? 'Sending…' : 'Send report' }}
+            </button>
+          </div>
+        </form>
+      }
+    </section>
+  }
+</div>

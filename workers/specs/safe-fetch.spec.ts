@@ -5,6 +5,7 @@ import {
   TermsFetchError,
   fetchPublicText,
   isBlockedAddress,
+  probePublicUrl,
   type FetchPublicTextOptions,
   type HopRequest,
   type HopResponse,
@@ -271,6 +272,29 @@ describe('fetchPublicText default transport', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('probePublicUrl', () => {
+  it('returns the final address and status without reading the body', async () => {
+    const probe = await probePublicUrl('https://example.com/win?utm_source=x', options(() => page('<html>a page</html>')));
+    assert.equal(probe.status, 200);
+    assert.equal(probe.finalUrl, 'https://example.com/win?utm_source=x');
+  });
+
+  it('follows redirects and reports where it landed', async () => {
+    const probe = await probePublicUrl(
+      'https://example.com/win',
+      options((hop) => (hop.url.pathname === '/win' ? redirect('/competition/win') : page('ok'))),
+    );
+    assert.equal(probe.finalUrl, 'https://example.com/competition/win');
+  });
+
+  it('rejects an error status, which is how a dead link is told from a live one', async () => {
+    await assert.rejects(
+      () => probePublicUrl('https://example.com/gone', options(() => ({ status: 404, headers: {}, body: body('gone') }))),
+      /status 404/,
+    );
   });
 });
 

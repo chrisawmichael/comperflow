@@ -1044,3 +1044,112 @@ describe('a post listing several competitions (TV Choice issue 49)', () => {
     ]);
   });
 });
+
+describe('entry URL cleanup', () => {
+  const tracked = 'https://acme.example/win?utm_source=newsletter&utm_medium=email';
+  const trackedPage = { url: tracked, title: 'Win a car', text: 'Win a car with Acme.' };
+  const plainPage = { url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car with Acme.' };
+  const forumThread = 'https://forum.example/threads/123-win-a-car';
+
+  const forumReply = (url: unknown): string =>
+    JSON.stringify({
+      pageType: 'forum',
+      reason: 'thread',
+      forum: { name: 'Example Forum', slug: 'example-forum' },
+      competitions: [
+        {
+          title: 'Win a car',
+          promoter: 'Acme',
+          description: 'A car giveaway.',
+          url,
+          endDate: '2099-12-31',
+          labels: ['cars'],
+          entryFrequency: 'daily',
+          prizeValue: 20000,
+          prizeDescription: 'A new car',
+          entryQuestions: [],
+        },
+      ],
+    });
+
+  const inserted = () => ({
+    decision: 'inserted',
+    competitionId: 'c',
+    tier: null,
+    similarity: null,
+    channelAppended: false,
+    status: 'pending',
+  });
+
+  it('stores the page address without its tracking parameters', () => {
+    const parsed = parsePageAnalysis(reply({ url: tracked }), trackedPage);
+    assert.equal(parsed.competitions[0].url, 'https://acme.example/win');
+    assert.equal(parsed.originalUrls[0], tracked);
+  });
+
+  it("cleans a forum item's own entry link", () => {
+    const parsed = parsePageAnalysis(forumReply('https://acme.example/win?fbclid=abc'), {
+      url: forumThread,
+      title: 'Win a car thread',
+      text: 'Thread',
+    });
+    assert.equal(parsed.competitions[0].url, 'https://acme.example/win');
+  });
+
+  it('skips a forum item whose link is the thread itself', () => {
+    const parsed = parsePageAnalysis(forumReply(forumThread), {
+      url: forumThread,
+      title: 'Win a car thread',
+      text: 'Thread',
+    });
+    assert.equal(parsed.competitions.length, 0);
+    assert.equal(parsed.skipped, 1);
+  });
+
+  it("tells the model the thread's own address is not an entry link", () => {
+    const prompt = buildPageAnalysisPrompt(trackedPage);
+    assert.match(prompt, /never[\s\S]{0,40}use the thread's own address/);
+  });
+
+  it('keeps the tracked link when the cleaned one does not load', async () => {
+    const warnings: string[] = [];
+    const sent: string[] = [];
+    await capturePage(trackedPage, {
+      llm: { complete: async () => reply({ url: tracked }), embed: async () => [] },
+      ingest: async ({ draft }: { draft: { url: string } }) => {
+        sent.push(draft.url);
+        return inserted();
+      },
+      checkEntryUrl: async () => false,
+      onWarning: (message: string) => warnings.push(message),
+    } as never);
+    assert.deepEqual(sent, [tracked]);
+    assert.match(warnings.join(' '), /without its tracking parameters did not load/);
+  });
+
+  it('keeps the cleaned link when it loads, and only checks links that changed', async () => {
+    const checked: string[] = [];
+    const sent: string[] = [];
+    const deps = (pageToCapture: typeof trackedPage) => ({
+      llm: { complete: async () => reply({ url: pageToCapture.url }), embed: async () => [] },
+      ingest: async ({ draft }: { draft: { url: string } }) => {
+        sent.push(draft.url);
+        return inserted();
+      },
+      checkEntryUrl: async (url: string) => {
+        checked.push(url);
+        return true;
+      },
+    });
+
+    await capturePage(trackedPage, deps(trackedPage) as never);
+    assert.deepEqual(sent, ['https://acme.example/win']);
+    assert.deepEqual(checked, ['https://acme.example/win']);
+
+    sent.length = 0;
+    await capturePage(plainPage, deps(plainPage) as never);
+    assert.deepEqual(sent, ['https://acme.example/win']);
+    // Nothing was stripped from this link, so there was nothing to check.
+    assert.equal(checked.length, 1);
+  });
+});

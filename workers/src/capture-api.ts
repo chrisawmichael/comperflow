@@ -16,6 +16,7 @@ import {
   type TermsReadResponse,
 } from '@comp-pulse/shared-models';
 import { capturePage, type EnrichFromTerms } from './capture';
+import { entryUrlLoads } from './entry-url';
 import { createCaptureQueue, resolveLlmConcurrency } from './capture-queue';
 import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
@@ -55,6 +56,8 @@ export interface CaptureApiServerOptions {
   readonly termsFetcher?: (url: string) => Promise<PublicText>;
   /** Terms enrichment after a capture. Defaults to one built from `llm`, `termsFetcher` and `ingest`. */
   readonly enrichFromTerms?: EnrichFromTerms;
+  /** Checks that a cleaned entry link still loads. Defaults to the SSRF-safe probe. */
+  readonly checkEntryUrl?: (url: string) => Promise<boolean>;
   /** Captures run at once. Defaults to `LLM_CONCURRENCY`, itself defaulting to 1. */
   readonly llmConcurrency?: number;
   readonly allowedOrigins?: readonly string[];
@@ -173,6 +176,7 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
         answerLlm: options.agentLlm,
         ingest: (payload) => options.submitter.submit(payload),
         enrichFromTerms: options.enrichFromTerms ?? createTermsEnricher({ llm, fetchText: fetchTerms, ingest: options.ingest }),
+        checkEntryUrl: options.checkEntryUrl ?? ((url) => entryUrlLoads(url)),
         onWarning: (message) => log(`Capture warning: ${message}`),
       }),
     );

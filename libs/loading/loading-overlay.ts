@@ -9,17 +9,25 @@ const SHOW_DELAY_MS = 150;
   selector: 'cp-loading-overlay',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (visible()) {
-      <div class="lightbox" role="status" aria-live="polite" data-testid="loading-lightbox">
-        <div class="lightbox__panel">
-          <span class="lightbox__spinner" aria-hidden="true" data-testid="loading-spinner"></span>
-          <span class="lightbox__label">Loading…</span>
+    <!-- The status region stays mounted and empty while idle: a live region added together with
+         its text is often not announced, so only its contents are toggled. -->
+    <div class="status" role="status" aria-live="polite" aria-atomic="true">
+      @if (visible()) {
+        <div class="lightbox" data-testid="loading-lightbox">
+          <div class="lightbox__panel">
+            <span class="lightbox__spinner" aria-hidden="true" data-testid="loading-spinner"></span>
+            <span class="lightbox__label">Loading…</span>
+          </div>
         </div>
-      </div>
-    }
+      }
+    </div>
   `,
   styles: `
     :host {
+      display: contents;
+    }
+    /* An empty box in flow while idle; the lightbox inside it is fixed, so neither takes layout space. */
+    .status {
       display: contents;
     }
     .lightbox {
@@ -56,6 +64,12 @@ const SHOW_DELAY_MS = 150;
     @keyframes lightbox-spin {
       to {
         transform: rotate(360deg);
+      }
+    }
+    /* Reduced motion: the ring stays as a static marker and the label carries the message. */
+    @media (prefers-reduced-motion: reduce) {
+      .lightbox__spinner {
+        animation: none;
       }
     }
   `,

@@ -196,6 +196,46 @@ export function canonicalizeUrl(raw: string): string {
   return `${url.protocol}//${url.host}${path}${search ? `?${search}` : ''}`;
 }
 
+/**
+ * The link as it should be stored and shown: the address the page publishes with analytics and
+ * referral parameters removed. Unlike `canonicalizeUrl` this is not a dedup key, so it keeps the
+ * page's own spelling as far as the URL parser allows (host case is normalised, the path, trailing
+ * slash, non-tracking query parameters and the fragment stay). A `mailto:` link, or anything that
+ * cannot be parsed, comes back unchanged.
+ */
+export function stripTrackingParams(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || isMailtoLink(trimmed)) {
+    return trimmed;
+  }
+  let url: URL;
+  try {
+    url = new URL(ensureScheme(trimmed));
+  } catch {
+    return trimmed;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return trimmed;
+  }
+
+  const kept: Array<[string, string]> = [];
+  for (const [key, value] of url.searchParams.entries()) {
+    if (!isTrackingParam(key)) {
+      kept.push([key, value]);
+    }
+  }
+  if (kept.length === [...url.searchParams.keys()].length) {
+    return trimmed;
+  }
+
+  const query = new URLSearchParams();
+  for (const [key, value] of kept) {
+    query.append(key, value);
+  }
+  url.search = query.toString();
+  return url.href;
+}
+
 export function tryCanonicalizeUrl(raw: string): string | null {
   try {
     return canonicalizeUrl(raw);

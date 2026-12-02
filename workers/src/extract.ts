@@ -6,7 +6,7 @@ import {
   type ExtractedCompetitionDraft,
   type RawCompetitionPost,
 } from '@comp-pulse/shared-models';
-import { normalizeTitle, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { normalizeTitle, stripTrackingParams, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
 import { parseEntryQuestions } from './entry-questions';
 import { completeHolidayLabels } from './holiday-labels';
 
@@ -134,7 +134,7 @@ export function parseExtraction(content: string, post: RawCompetitionPost): Extr
   const description = (rawDescription || (post.body ?? '').trim()).slice(0, 240);
 
   const rawUrl = firstString(record, ['url', 'link', 'entryUrl']).trim();
-  const url = isEntryUrl(rawUrl) ? rawUrl : post.url;
+  const url = stripTrackingParams(isEntryUrl(rawUrl) ? rawUrl : post.url);
 
   const inferred = inferCategory(`${title} ${description} ${(post.body ?? '').slice(0, 500)}`);
   const rawLabels = Array.isArray(record['labels'])

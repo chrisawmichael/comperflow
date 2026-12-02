@@ -260,7 +260,16 @@ async function readBody(body: AsyncIterable<Uint8Array>, maxBytes: number): Prom
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function fetchChain(url: string, options: FetchPublicTextOptions, signal: AbortSignal): Promise<PublicText> {
+/**
+ * Checks every hop and follows the redirects itself, then hands the final answer to `handle`.
+ * Shared by the terms reader and the entry-link check so the SSRF rules exist in one place.
+ */
+async function walkPublicUrl<T>(
+  url: string,
+  options: FetchPublicTextOptions,
+  signal: AbortSignal,
+  handle: (response: HopResponse, finalUrl: URL) => T | Promise<T>,
+): Promise<T> {
   const resolve = options.resolve ?? defaultResolve;
   const transport = options.transport ?? defaultTransport;
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
@@ -290,6 +299,13 @@ async function fetchChain(url: string, options: FetchPublicTextOptions, signal: 
       current = parseTarget(next);
       continue;
     }
+    return await handle(response, current);
+  }
+  throw new TermsFetchError('failed', 'That page redirected too many times.');
+}
+
+async function fetchChain(url: string, options: FetchPublicTextOptions, signal: AbortSignal): Promise<PublicText> {
+  return walkPublicUrl(url, options, signal, async (response, finalUrl) => {
     if (response.status < 200 || response.status >= 300) {
       throw new TermsFetchError('failed', `That page answered with status ${response.status}.`);
     }
@@ -301,9 +317,52 @@ async function fetchChain(url: string, options: FetchPublicTextOptions, signal: 
       );
     }
     const text = await readBody(response.body, options.maxBytes ?? MAX_BYTES);
-    return { finalUrl: current.href, contentType, text };
+    return { finalUrl: finalUrl.href, contentType, text };
+  });
+}
+
+export interface PublicUrlProbe {
+  readonly finalUrl: string;
+  readonly status: number;
+}
+
+/** Stops a body that will not be read, so the socket is released instead of drained. */
+function discardBody(body: AsyncIterable<Uint8Array>): void {
+  (body as { destroy?: () => void }).destroy?.();
+}
+
+/**
+ * Loads a public URL only as far as its final address and status, under the same SSRF rules as
+ * `fetchPublicText`, and throws the body away. Used to check a cleaned entry link still works
+ * without paying to download a page the capture already has.
+ */
+export async function probePublicUrl(
+  url: string,
+  options: FetchPublicTextOptions = {},
+): Promise<PublicUrlProbe> {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new TermsFetchError('failed', 'That page took too long to answer.'));
+    }, options.timeoutMs ?? TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      walkPublicUrl(url, options, controller.signal, (response, finalUrl) => {
+        if (response.status < 200 || response.status >= 400) {
+          throw new TermsFetchError('failed', `That page answered with status ${response.status}.`);
+        }
+        discardBody(response.body);
+        return { finalUrl: finalUrl.href, status: response.status };
+      }),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
   }
-  throw new TermsFetchError('failed', 'That page redirected too many times.');
 }
 
 export async function fetchPublicText(url: string, options: FetchPublicTextOptions = {}): Promise<PublicText> {

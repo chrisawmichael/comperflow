@@ -15,7 +15,7 @@ import {
   type IngestCompetitionPayload,
   type IngestCompetitionResponse,
 } from '@comp-pulse/shared-models';
-import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+import { stripTrackingParams, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
 import { MAX_MODEL_DESCRIPTION_CHARS, appendAnswers, crosswordOwner, findCrosswords, formatAnswers } from './crossword';
 import { dropCopiedExampleQuestions } from './entry-questions';
 import { DraftQueuedError } from './outbox-flusher';
@@ -128,7 +128,9 @@ Rules:
 - pageType "other": anything else (news article, product page, directory index, login wall).
 - For "competition", competitions must contain exactly ONE item describing this page.
 - For "forum", return one item per distinct competition mentioned, using that competition's own
-  entry URL when the thread gives one. Never reuse the thread URL for more than one item.
+  entry URL when the thread gives one. Never reuse the thread URL for more than one item, and never
+  use the thread's own address as a competition's url: the thread is where it was discussed, not
+  where people enter. When the thread names no separate entry link, null is the honest answer.
 - For "other", competitions must be an empty array.
 - url is where to enter. For a "competition" page, url is this page's own address, even when the page links to other pages (menus, breadcrumbs, related articles);
   the only exception is a competition entered by email. For a "forum" page, url is each competition's own entry link. When the competition is entered by sending an email, url is a mailto: link: the address, then the subject line the page requires,
@@ -188,6 +190,8 @@ export interface ParsedPageAnalysis {
   readonly sharedLink: number;
   /** Crossword answer lists cut short to fit the description limit. */
   readonly answersTruncated: number;
+  /** Each draft's link as the page gave it, in the same order, for the reachability fallback. */
+  readonly originalUrls: readonly string[];
 }
 
 /** Validates model output rather than trusting it: bad items are dropped, never coerced. */
@@ -203,6 +207,7 @@ export function parsePageAnalysis(
   const forum = pageType === 'forum' ? toForum(record['forum']) : null;
   const rawItems = Array.isArray(record['competitions']) ? record['competitions'] : [];
   const drafts: ExtractedCompetitionDraft[] = [];
+  const originalUrls: string[] = [];
   const seen = new Set<string>();
   let skipped = 0;
   let overLimit = 0;
@@ -213,12 +218,12 @@ export function parsePageAnalysis(
       overLimit += 1;
       continue;
     }
-    const draft = toDraft(raw, page, pageType);
-    if (!draft) {
+    const parsed = toDraft(raw, page, pageType);
+    if (!parsed) {
       skipped += 1;
       continue;
     }
-    const key = tryCanonicalizeUrl(draft.url);
+    const key = tryCanonicalizeUrl(parsed.draft.url);
     if (key === null) {
       skipped += 1;
       continue;
@@ -229,7 +234,8 @@ export function parsePageAnalysis(
       continue;
     }
     seen.add(key);
-    drafts.push(draft);
+    drafts.push(parsed.draft);
+    originalUrls.push(parsed.originalUrl);
   }
 
   const withAnswers = attachCrosswordAnswers(drafts, page);
@@ -242,6 +248,7 @@ export function parsePageAnalysis(
     overLimit,
     sharedLink,
     answersTruncated: withAnswers.truncated,
+    originalUrls,
   };
 }
 
@@ -302,7 +309,7 @@ function toDraft(
   raw: unknown,
   page: CapturedPage,
   pageType: CapturePageType,
-): ExtractedCompetitionDraft | null {
+): { draft: ExtractedCompetitionDraft; originalUrl: string } | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return null;
   }
@@ -314,8 +321,8 @@ function toDraft(
     return null;
   }
 
-  const url = entryUrlFor(record['url'], page, pageType);
-  if (!url) {
+  const link = entryUrlFor(record['url'], page, pageType);
+  if (!link.url) {
     // A forum item with no entry link cannot be identified without inventing a URL.
     return null;
   }
@@ -333,20 +340,38 @@ function toDraft(
   );
 
   return {
-    title,
-    promoter: withoutExample(nullableText(record['promoter'])?.slice(0, 200) ?? null, [EXAMPLE_PROMOTER], page.text),
-    description,
-    url,
-    endDate: toIsoDate(record['endDate']),
-    labels,
-    entryFrequency: frequency,
-    prizeValue: parsePrizeValue(record['prizeValue']),
-    prizeDescription: withoutExample(nullableText(record['prizeDescription']), EXAMPLE_PRIZES, page.text),
-    suggestedLabel: parseSuggestedLabel(record['suggestedLabel'], labels),
-    ...extras,
-    entryRequirements: (extras.entryRequirements ?? []).filter((item) => !isCopiedExample(item, [EXAMPLE_REQUIREMENT], page.text)),
-    entryQuestions: dropCopiedExampleQuestions(extras.entryQuestions, page.text),
+    draft: {
+      title,
+      promoter: withoutExample(nullableText(record['promoter'])?.slice(0, 200) ?? null, [EXAMPLE_PROMOTER], page.text),
+      description,
+      url: link.url,
+      endDate: toIsoDate(record['endDate']),
+      labels,
+      entryFrequency: frequency,
+      prizeValue: parsePrizeValue(record['prizeValue']),
+      prizeDescription: withoutExample(nullableText(record['prizeDescription']), EXAMPLE_PRIZES, page.text),
+      suggestedLabel: parseSuggestedLabel(record['suggestedLabel'], labels),
+      ...extras,
+      entryRequirements: (extras.entryRequirements ?? []).filter((item) => !isCopiedExample(item, [EXAMPLE_REQUIREMENT], page.text)),
+      entryQuestions: dropCopiedExampleQuestions(extras.entryQuestions, page.text),
+    },
+    // What the page said, before tracking parameters were stripped: the fallback when the
+    // cleaned link turns out not to load (see keepWorkingEntryUrls).
+    originalUrl: link.original,
   };
+}
+
+interface EntryLink {
+  /** The address to store: the page's link with analytics and referral parameters removed. */
+  readonly url: string;
+  /** The address as the page gave it, kept for the reachability fallback. */
+  readonly original: string;
+}
+
+/** True when two links point at the same page, whatever tracking either carries. */
+function samePage(a: string, b: string): boolean {
+  const left = tryCanonicalizeUrl(a);
+  return left !== null && left === tryCanonicalizeUrl(b);
 }
 
 /**
@@ -354,15 +379,21 @@ function toDraft(
  * always uses the page address: the model's url is used only when it is a mailto: link (entry
  * by email). Otherwise the model could pick any link on the page, such as a "Competitions"
  * breadcrumb, and the listing would no longer match a capture of the same page from a forum.
- * A forum item needs its own entry link; without one it is skipped (empty string).
+ * A forum item needs its own entry link: the thread's own address is not one (it is where the
+ * competition was discussed, not where people enter), and an item with no link is skipped.
+ * Either way, the stored link drops analytics and referral parameters.
  */
-function entryUrlFor(raw: unknown, page: CapturedPage, pageType: CapturePageType): string {
+function entryUrlFor(raw: unknown, page: CapturedPage, pageType: CapturePageType): EntryLink {
   const candidate = typeof raw === 'string' ? raw.trim() : '';
   const usable = isEntryUrl(candidate) && !isCopiedExampleMailto(candidate, page.text);
   if (pageType === 'competition') {
-    return usable && isMailtoLink(candidate) ? candidate : page.url;
+    const chosen = usable && isMailtoLink(candidate) ? candidate : page.url;
+    return { url: stripTrackingParams(chosen), original: chosen };
   }
-  return usable ? candidate : '';
+  if (!usable || samePage(candidate, page.url)) {
+    return { url: '', original: '' };
+  }
+  return { url: stripTrackingParams(candidate), original: candidate };
 }
 
 /** Null when the value is a prompt example the page does not contain; otherwise the value. */
@@ -493,6 +524,44 @@ export async function enrichDraftFromTerms(
   });
 }
 
+/**
+ * Keeps a cleaned entry link only when it still loads. Cleaning removes analytics and referral
+ * parameters, which almost never changes the page, but a site can answer an error or bounce to its
+ * home page without them; that listing keeps the address the page gave instead. Links that needed
+ * no cleaning are never checked, so the usual capture does no extra fetching.
+ */
+export async function keepWorkingEntryUrls(
+  drafts: readonly ExtractedCompetitionDraft[],
+  originalUrls: readonly string[],
+  check?: (url: string) => Promise<boolean>,
+  onWarning?: (message: string) => void,
+): Promise<ExtractedCompetitionDraft[]> {
+  if (!check) {
+    return [...drafts];
+  }
+  return Promise.all(
+    drafts.map(async (draft, index) => {
+      const original = originalUrls[index] ?? '';
+      if (!original || original === draft.url) {
+        return draft;
+      }
+      let loads = false;
+      try {
+        loads = await check(draft.url);
+      } catch {
+        loads = false;
+      }
+      if (loads) {
+        return draft;
+      }
+      onWarning?.(
+        `Kept the address the page gave for "${draft.title}": the link without its tracking parameters did not load.`,
+      );
+      return { ...draft, url: original };
+    }),
+  );
+}
+
 export interface CaptureDependencies {
   readonly llm: LlmProvider;
   /**
@@ -512,6 +581,11 @@ export interface CaptureDependencies {
    * warning and never fails the capture.
    */
   readonly enrichFromTerms?: EnrichFromTerms;
+  /**
+   * Checks that a cleaned entry link still loads. Absent means no check: the cleaned link is kept.
+   * Only links that lost tracking parameters are checked.
+   */
+  readonly checkEntryUrl?: (url: string) => Promise<boolean>;
   readonly onWarning?: (message: string) => void;
   readonly maxCompetitions?: number;
 }
@@ -542,13 +616,17 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
   const maxCompetitions = deps.maxCompetitions ?? MAX_CAPTURED_LISTINGS;
   const analysis = parsePageAnalysis(content, page, maxCompetitions);
   const warnings = captureWarnings(page, analysis, maxCompetitions);
+  const drafts = await keepWorkingEntryUrls(analysis.competitions, analysis.originalUrls, deps.checkEntryUrl, (message) => {
+    warnings.push(message);
+    deps.onWarning?.(message);
+  });
   const captured: CapturedListing[] = [];
   const errors: string[] = [];
   const source = analysis.pageType === 'forum' ? 'extension-forum' : 'extension';
   const readTermsUrls = new Set<string>();
   let answerLookups = 0;
 
-  for (const extracted of analysis.competitions) {
+  for (const extracted of drafts) {
     let draft = extracted;
     // Second pass, only for quiz questions the capture call left without an answer.
     if (deps.answerLlm && unansweredQuestions(draft.entryQuestions).length > 0 && answerLookups < MAX_ANSWER_LOOKUPS) {

@@ -5,6 +5,7 @@ import {
   hashCanonicalUrl,
   isTrackingParam,
   normalizeTitle,
+  stripTrackingParams,
   tryCanonicalizeUrl,
 } from '../index';
 import { isMailtoLink } from '@comp-pulse/shared-models';
@@ -78,6 +79,38 @@ describe('hashCanonicalUrl', () => {
 
   it('separates genuinely different listings', () => {
     assert.notEqual(hashCanonicalUrl('https://example.com/win-a'), hashCanonicalUrl('https://example.com/win-b'));
+  });
+});
+
+describe('stripTrackingParams', () => {
+  it('removes analytics and referral parameters and keeps the rest', () => {
+    assert.equal(
+      stripTrackingParams('https://www.Example.com/Win/?a=1&utm_source=email&b=2#enter'),
+      'https://www.example.com/Win/?a=1&b=2#enter',
+    );
+    assert.equal(stripTrackingParams('https://example.com/win?utm_source=x&utm_medium=email'), 'https://example.com/win');
+    assert.equal(stripTrackingParams('https://example.com/win?fbclid=abc&igshid=zz'), 'https://example.com/win');
+  });
+
+  it('adds a missing scheme', () => {
+    assert.equal(stripTrackingParams('example.com/win?gclid=1'), 'https://example.com/win');
+  });
+
+  it('leaves a link with nothing to strip exactly as written', () => {
+    const untouched = 'HTTPS://Example.com/Path/?a=1#enter';
+    assert.equal(stripTrackingParams(untouched), untouched);
+  });
+
+  it('returns a mailto: link and an unparseable address unchanged', () => {
+    const mailto = 'mailto:Crossword@RadioTimes.com?subject=CROSSWORD%20WEEK%2049';
+    assert.equal(stripTrackingParams(mailto), mailto);
+    assert.equal(stripTrackingParams('not a url with spaces'), 'not a url with spaces');
+    assert.equal(stripTrackingParams('  '), '');
+  });
+
+  it('is idempotent', () => {
+    const once = stripTrackingParams('https://example.com/win?utm_source=x&utm_medium=y');
+    assert.equal(stripTrackingParams(once), once);
   });
 });
 

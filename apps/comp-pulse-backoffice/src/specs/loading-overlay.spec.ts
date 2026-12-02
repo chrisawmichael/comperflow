@@ -35,6 +35,9 @@ describe('LoadingOverlay', () => {
   const lightbox = (): HTMLElement | null =>
     (fixture.nativeElement as HTMLElement).querySelector('[data-testid="loading-lightbox"]');
 
+  const status = (): HTMLElement | null =>
+    (fixture.nativeElement as HTMLElement).querySelector('[role="status"]');
+
   const render = (): void => {
     TestBed.tick();
     fixture.detectChanges();
@@ -53,6 +56,24 @@ describe('LoadingOverlay', () => {
 
   it('stays hidden while no request is running', () => {
     expect(lightbox()).toBeNull();
+  });
+
+  it('keeps the status region mounted and empty while idle, so the message is announced when it appears', () => {
+    const region = status();
+    expect(region).not.toBeNull();
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region?.textContent?.trim()).toBe('');
+
+    activity.start();
+    render();
+    vi.advanceTimersByTime(200);
+    render();
+    expect(status()).toBe(region);
+    expect(status()?.textContent).toContain('Loading');
+
+    activity.finish();
+    render();
+    expect(status()?.textContent?.trim()).toBe('');
   });
 
   it('shows a spinner lightbox once a request is still running after the delay', () => {

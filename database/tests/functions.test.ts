@@ -757,6 +757,32 @@ describe('backoffice review workflow', () => {
       /unknown competition/i,
     );
   });
+  it('adds the entry steps a listing lacks without rewriting the ones it has', async () => {
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-requirements-1',
+      draft: draft({ title: 'DBTest Entry Steps', entryRequirements: ['Follow @acme'] }),
+    });
+    const filled = await call<{ filled: string[]; competition: Competition }>('api_fill_competition_gaps', {
+      competitionId: first.competitionId,
+      draft: draft({
+        title: 'DBTest Entry Steps',
+        // The first step differs only in case, so it is the same step; the second is new.
+        entryRequirements: ['follow @ACME', 'Share this post to your Story and tag @acme'],
+      }),
+    });
+    assert.deepEqual(filled.filled, ['entryRequirements']);
+    assert.deepEqual(filled.competition.entryRequirements, [
+      'Follow @acme',
+      'Share this post to your Story and tag @acme',
+    ]);
+    const again = await call<{ filled: string[] }>('api_fill_competition_gaps', {
+      competitionId: first.competitionId,
+      draft: draft({ title: 'DBTest Entry Steps', entryRequirements: ['Share this post to your Story and tag @acme'] }),
+    });
+    assert.deepEqual(again.filled, []);
+  });
+
   it('keeps an answer-only capture and lets a later capture add the question', async () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',

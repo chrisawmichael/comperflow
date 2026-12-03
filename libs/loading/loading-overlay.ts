@@ -6,7 +6,7 @@ const SHOW_DELAY_MS = 150;
 
 /** Full-screen lightbox with a spinner while any HTTP request is in flight. */
 @Component({
-  selector: 'cp-loading-overlay',
+  selector: 'cf-loading-overlay',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- The status region stays mounted and empty while idle: a live region added together with

@@ -1,0 +1,84 @@
+<div class="shell">
+  <header class="masthead">
+    <div class="brand">
+      <h1 class="brand__lockup">
+        <svg class="brand__logo" viewBox="0 0 250 48" role="img" aria-label="ComperFlow" focusable="false">
+          <defs>
+            <linearGradient id="cf-badge" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0F766E" />
+              <stop offset="100%" stop-color="#0D4F4B" />
+            </linearGradient>
+          </defs>
+          <rect x="2" y="4" width="40" height="40" rx="10" fill="url(#cf-badge)" />
+          <path d="M21 15.5A8.5 8.5 0 1 0 21 32.5" stroke="#FFFFFF" stroke-width="4" stroke-linecap="butt" />
+          <path d="M24 32.5V15.5H34.5" stroke="#6EE7B7" stroke-width="4" stroke-linecap="butt" stroke-linejoin="miter" />
+          <path d="M24 24H31.5" stroke="#6EE7B7" stroke-width="4" />
+          <polygon points="30.5,19.8 36,24 30.5,28.2" fill="#6EE7B7" />
+          <text class="cf-wordmark" x="54" y="31.5" fill="currentColor">Comper<tspan class="cf-accent">Flow</tspan></text>
+        </svg>
+      </h1>
+      <p class="tagline"><span class="brand__suffix">Backoffice / review gate</span> · Nothing reaches the public directory without a human decision.</p>
+    </div>
+
+    <div class="head-tools">
+      <cf-theme-toggle />
+      <cf-account-menu signOutTo="/login" />
+      <button type="button" class="refresh" data-testid="backoffice-refresh" [disabled]="store.loading()" (click)="store.refresh()">
+        {{ store.loading() ? 'Syncing…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+
+  <section class="stats" aria-label="Catalogue health" data-testid="stats">
+    <div class="stat stat--pending">
+      <span class="stat__value tabular" data-testid="stat-pending">{{ store.stats()?.pending ?? '—' }}</span>
+      <span class="stat__label">Pending</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value tabular" data-testid="stat-live">{{ store.stats()?.live ?? '—' }}</span>
+      <span class="stat__label">Live</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value tabular" data-testid="stat-rejected">{{ store.stats()?.rejected ?? '—' }}</span>
+      <span class="stat__label">Rejected</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value tabular" data-testid="stat-merged">{{ store.stats()?.mergedChannels ?? '—' }}</span>
+      <span class="stat__label">Merged URLs</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value tabular" data-testid="stat-forum-sources">{{ store.stats()?.forumSources ?? '—' }}</span>
+      <span class="stat__label">Forum sources</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value tabular" data-testid="stat-comments">{{ store.stats()?.totalComments ?? '—' }}</span>
+      <span class="stat__label">Comments</span>
+    </div>
+  </section>
+  <cf-label-suggestions />
+  <cf-report-queue />
+
+
+  @if (store.error(); as message) {
+    <div class="banner banner--error" role="alert" data-testid="error-banner">
+      <span>{{ message }}</span>
+      <button type="button" (click)="store.dismissError()" aria-label="Dismiss error">Dismiss</button>
+    </div>
+  }
+
+  @if (store.notice(); as message) {
+    <div class="banner banner--ok" role="status" data-testid="notice-banner">
+      <span>{{ message }}</span>
+      <button type="button" (click)="store.dismissNotice()" aria-label="Dismiss notice">Dismiss</button>
+    </div>
+  }
+
+  <main class="workspace">
+    <cf-review-queue />
+    <cf-review-editor />
+  </main>
+  <footer class="footer">
+    <p>ComperFlow Backoffice · runs against the local pgvector container.</p>
+    <p class="footer__meta">Approving a listing makes it visible in the public directory immediately.</p>
+  </footer>
+</div>

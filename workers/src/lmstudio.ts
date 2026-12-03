@@ -4,7 +4,7 @@ import {
   DEFAULT_LM_STUDIO_HOST,
   EMBEDDING_DIMENSIONS,
   type Embedding,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { LlmError, LlmTruncatedError, describeError, type CompletionRequest, type LlmProvider } from './llm-types';
 
 export interface LmStudioOptions {

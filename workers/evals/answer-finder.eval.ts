@@ -5,11 +5,11 @@
  * answering its own test. "on-page" questions are answered by a sentence on the fixture page;
  * "not-on-page" questions are not, and the right result is null (a related fact is a failure).
  *
- * Run: npm run eval:answers --workspace comp-pulse-workers [-- agent|chat] [runs] [question filter]
+ * Run: npm run eval:answers --workspace comperflow-workers [-- agent|chat] [runs] [question filter]
  * Needs LM Studio running with the model loaded (llm:up -- --entry for the agent model).
  */
 import { readFileSync } from 'node:fs';
-import type { CapturedPage } from '@comp-pulse/shared-models';
+import type { CapturedPage } from '@comperflow/shared-models';
 import { findMissingAnswers } from '../src/answer-finder';
 import { createLlmProvider } from '../src/llm';
 import { secretEscapesPage } from '../specs/fixtures/secret-escapes-form';

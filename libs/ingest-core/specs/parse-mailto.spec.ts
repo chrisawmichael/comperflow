@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isMailtoLink, parseMailto } from '@comp-pulse/shared-models';
+import { isMailtoLink, parseMailto } from '@comperflow/shared-models';
 describe('parseMailto', () => {
   it('reads a plain address', () => {
     assert.deepEqual(parseMailto('mailto:win@example.com'), { address: 'win@example.com', subject: '' });

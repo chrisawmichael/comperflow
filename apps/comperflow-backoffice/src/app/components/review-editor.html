@@ -1,0 +1,296 @@
+<section class="editor" aria-label="Review editor">
+  @if (store.selected(); as selected) {
+    <header class="editor__head">
+      <div>
+        <span class="status" [attr.data-status]="selected.status" data-testid="selected-status">
+          {{ statusLabel(selected.status) }}
+        </span>
+        <h2 data-testid="selected-title">{{ selected.title }}</h2>
+        <p class="meta">
+          <code>{{ selected.id }}</code>
+        </p>
+      </div>
+      <a class="open" [href]="selected.url" [attr.target]="linkTarget(selected.url)" rel="noopener noreferrer nofollow" data-testid="open-listing">
+        {{ isMailtoLink(selected.url) ? 'Open email ↗' : 'Open entry page ↗' }}
+      </a>
+    </header>
+
+    <dl class="facts">
+      <div>
+        <dt>First seen</dt>
+        <dd>{{ formatDateTime(selected.firstSeenAt) }}</dd>
+      </div>
+      <div>
+        <dt>Last updated</dt>
+        <dd>{{ formatDateTime(selected.updatedAt) }}</dd>
+      </div>
+      <div>
+        <dt>Known URLs</dt>
+        <dd class="tabular" data-testid="selected-channels">{{ store.channels().length }}</dd>
+      </div>
+      <div>
+        <dt>Prize value</dt>
+        <dd class="prize">{{ formatPrize(selected.prizeValue) }}</dd>
+      </div>
+    </dl>
+
+    <div class="channels">
+      <h3>Known URLs</h3>
+      @if (store.loadingChannels()) {
+        <p class="channels__empty">Loading known URLs…</p>
+      } @else if (store.channels().length === 0) {
+        <p class="channels__empty">No channel data recorded.</p>
+      } @else {
+        <ul>
+          @for (channel of store.channels(); track channel.id) {
+            <li>
+              <span class="source">{{ channel.source }}</span>
+              <span class="origin" data-testid="channel-origin">{{ channelOrigin(channel) }}</span>
+              <a [href]="channel.url" [attr.target]="linkTarget(channel.url)" rel="noopener noreferrer nofollow">{{ channel.canonicalUrl }}</a>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+
+    @if (store.forums().length > 0) {
+      <div class="channels" data-testid="selected-forums">
+        <h3>Captured from</h3>
+        <ul>
+          @for (forum of store.forums(); track forum.id) {
+            <li>
+              <span class="source">{{ forum.forumName }}</span>
+              <a [href]="forum.threadUrl" target="_blank" rel="noopener noreferrer nofollow">
+                {{ forum.threadTitle || forum.threadUrl }}
+              </a>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+    @if (store.draft(); as draft) {
+      <div class="form" role="group" aria-label="Listing fields">
+        <label class="field field--wide">
+          <span>Title</span>
+          <input
+            type="text"
+            data-testid="draft-title"
+            [value]="draft.title"
+            (input)="setText('title', $event)"
+          />
+        </label>
+
+        <label class="field field--wide">
+          <span>Promoter</span>
+          <input type="text" data-testid="draft-promoter" [value]="draft.promoter" (input)="setText('promoter', $event)" />
+        </label>
+        <fieldset class="field field--wide" data-testid="draft-labels">
+          <legend>Labels</legend>
+          <div class="label-grid">
+            @for (option of labels; track option.value) {
+              <label class="label-option">
+                <input
+                  type="checkbox"
+                  [attr.data-testid]="'draft-label-' + option.value"
+                  [checked]="hasLabel(option.value)"
+                  (change)="toggleLabel(option.value, $event)"
+                />
+                <span>{{ option.label }}</span>
+              </label>
+            }
+          </div>
+          @if (draft.labels.includes('other') && draft.suggestedLabel) {
+            <div class="suggested-label">
+              <p data-testid="draft-suggested-label">Suggested label: {{ draft.suggestedLabel }}</p>
+              <button type="button" data-testid="draft-suggested-label-dismiss" (click)="dismissSuggestedLabel()">Dismiss</button>
+            </div>
+          }
+        </fieldset>
+
+        <div class="field field--wide">
+          <label for="draft-url"><span>Entry URL</span></label>
+          <div class="terms-row">
+            <input
+              id="draft-url"
+              type="url"
+              data-testid="draft-url"
+              [value]="draft.url"
+              (input)="setText('url', $event)"
+            />
+            @if (isWebUrl(draft.url) || isMailtoLink(draft.url)) {
+              <a
+                class="open"
+                data-testid="entry-link"
+                [href]="draft.url.trim()"
+                [attr.target]="linkTarget(draft.url.trim())"
+                rel="noopener noreferrer nofollow"
+              >
+                Open ↗
+              </a>
+            }
+          </div>
+        </div>
+        <div class="field field--wide">
+          <label for="draft-terms-url"><span>Terms and conditions URL</span></label>
+          <div class="terms-row">
+            <input
+              id="draft-terms-url"
+              type="url"
+              data-testid="draft-terms-url"
+              [value]="draft.termsUrl"
+              (input)="setText('termsUrl', $event)"
+            />
+            @if (isWebUrl(draft.termsUrl)) {
+              <a
+                class="open"
+                data-testid="terms-link"
+                [href]="draft.termsUrl.trim()"
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+              >
+                Open ↗
+              </a>
+            }
+          </div>
+          <cf-terms-reader />
+        </div>
+        <label class="field">
+          <span>Competition type</span>
+          <select data-testid="draft-competition-type" (change)="setText('competitionType', $event)">
+            <option value="" [selected]="draft.competitionType === ''">Not set</option>
+            @for (option of typeOptions; track option.value) {
+              <option [value]="option.value" [selected]="draft.competitionType === option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span>Entry frequency</span>
+          <select data-testid="draft-entry-frequency" (change)="setText('entryFrequency', $event)">
+            <option value="" [selected]="draft.entryFrequency === ''">Not set</option>
+            @for (option of frequencyOptions; track option.value) {
+              <option [value]="option.value" [selected]="draft.entryFrequency === option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span>Closing date</span>
+          <input
+            type="date"
+            data-testid="draft-end-date"
+            [value]="draft.endDate"
+            (input)="setText('endDate', $event)"
+          />
+        </label>
+        <label class="field">
+          <span>Prize value (£)</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            data-testid="draft-prize"
+            [value]="draft.prizeValue"
+            (input)="setText('prizeValue', $event)"
+          />
+        </label>
+        <label class="field field--wide">
+          <span>Prize description</span>
+          <input
+            type="text"
+            data-testid="draft-prize-description"
+            [value]="draft.prizeDescription"
+            (input)="setText('prizeDescription', $event)"
+          />
+        </label>
+        <label class="field field--wide">
+          <span>Description</span>
+          <textarea
+            rows="3"
+            data-testid="draft-description"
+            [value]="draft.description"
+            (input)="setText('description', $event)"
+          ></textarea>
+        </label>
+        <label class="field field--wide">
+          <span>How to enter (one action per line)</span>
+          <textarea
+            rows="3"
+            data-testid="draft-entry-requirements"
+            [value]="draft.entryRequirements"
+            (input)="setText('entryRequirements', $event)"
+          ></textarea>
+        </label>
+
+        <cf-entry-questions-editor
+          class="field--wide"
+          [questions]="draft.entryQuestions"
+          (change)="store.updateDraft('entryQuestions', $event)"
+        />
+        <cf-review-more-details class="field--wide" />
+      </div>
+
+      @if (store.publishIssue(); as issue) {
+        <p class="issue" data-testid="publish-issue">{{ issue }}</p>
+      }
+
+      @if (store.confirmingDelete()) {
+        <div class="confirm" role="alertdialog" aria-label="Confirm delete" data-testid="delete-confirm">
+          <p>
+            Delete “{{ selected.title }}” permanently? Its known URLs, comments and every user's tracking
+            for it are removed too. This cannot be undone.
+          </p>
+          <div class="confirm__actions">
+            <button type="button" class="btn btn--danger" data-testid="delete-confirm-yes" [disabled]="store.deleting()" (click)="store.confirmDelete()">
+              {{ store.deleting() ? 'Deleting…' : 'Delete permanently' }}
+            </button>
+            <button type="button" class="btn btn--ghost" data-testid="delete-confirm-cancel" [disabled]="store.deleting()" (click)="store.cancelDelete()">
+              Cancel
+            </button>
+          </div>
+        </div>
+      } @else {
+        <footer class="actions">
+          <button
+            type="button"
+            class="btn btn--neutral"
+            data-testid="action-save"
+            [disabled]="store.saving() || !store.dirty() || (store.selected()?.status === 'live' ? !!store.publishIssue() : !!store.detailIssue())"
+            (click)="store.saveEdits()"
+          >
+            Save changes
+          </button>
+          @for (action of store.actions(); track action) {
+            <button
+              type="button"
+              class="btn"
+              [class.btn--primary]="actionStyle(action) === 'primary'"
+              [class.btn--danger]="actionStyle(action) === 'danger'"
+              [class.btn--neutral]="actionStyle(action) === 'neutral'"
+              [attr.data-testid]="'action-' + action"
+              [disabled]="store.saving() || (action === 'approve' && !!store.publishIssue())"
+              (click)="store.submit(action)"
+            >
+              {{ actionLabel(action) }}
+            </button>
+          }
+          <button type="button" class="btn btn--ghost" data-testid="action-reset" (click)="store.resetDraft()">
+            Reset edits
+          </button>
+          <button type="button" class="btn btn--danger btn--right" data-testid="action-delete" (click)="store.requestDelete()">
+            Delete
+          </button>
+          <span class="saving" data-testid="saving">{{ store.saving() ? 'Saving…' : '' }}</span>
+        </footer>
+      }
+      @if (selected.status === 'pending') {
+        <p class="keys-hint" data-testid="review-keyboard-hint">
+          <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> approve · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Backspace</kbd> or
+          <kbd>Delete</kbd> reject · then the next pending listing opens
+        </p>
+      }
+    }
+  } @else {
+    <div class="placeholder" data-testid="editor-empty">
+      <h2>Select a listing</h2>
+      <p>Choose an item from the queue to inspect its extraction, edit fields and move it through the review lifecycle.</p>
+    </div>
+  }
+</section>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Starts the LM Studio server and loads the models Comp-Pulse needs.
+ * Starts the LM Studio server and loads the models ComperFlow needs.
  *
  *   npm run llm:up              capture model + embedding model
  *   npm run llm:up -- --entry   also load the entry-agent model (large)

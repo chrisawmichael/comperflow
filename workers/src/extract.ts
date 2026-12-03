@@ -5,8 +5,8 @@ import {
   type EntryFrequency,
   type ExtractedCompetitionDraft,
   type RawCompetitionPost,
-} from '@comp-pulse/shared-models';
-import { normalizeTitle, stripTrackingParams, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+} from '@comperflow/shared-models';
+import { normalizeTitle, stripTrackingParams, tryCanonicalizeUrl } from '@comperflow/ingest-core';
 import { parseEntryQuestions } from './entry-questions';
 import { completeHolidayLabels } from './holiday-labels';
 

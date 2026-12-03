@@ -6,7 +6,7 @@ import type {
   IngestCompetitionResponse,
   IngestResult,
   RawCompetitionPost,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { buildEmbeddingInput } from './extract';
 
 export interface IngestDependencies {

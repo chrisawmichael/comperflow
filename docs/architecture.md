@@ -1,4 +1,4 @@
-# Comp-Pulse Architecture
+# ComperFlow Architecture
 
 **Status.** Built. capture-api (:3100, no database connection), ingest-api (:3200, the only writer) and read-api (:3300) are three separate processes, and capture-api keeps undelivered drafts in a durable file outbox keyed on the canonical draft URL hash (`draftOutboxKey`). Section 5 shows the built wiring and section 11 the decisions taken locally. Not built: hosted deployment, per-service database roles, and extension-side auth (the extension routes stay open on `127.0.0.1`).
 
@@ -94,7 +94,7 @@ flowchart TB
   EXT["Extension worker<br/>POST /enter<br/>url + competitionId?"]
   CAPI["capture-api<br/>reads stored entryQuestions<br/>through read-api<br/>answers 202 + jobId<br/>mailto: url → blocked, no Chrome"]
   AGENT["entry.ts agent<br/>max 20 steps<br/>allowSubmit = false<br/>refuses submit controls<br/>pool of ENTRY_* values only"]
-  CHROME["Chrome · glassbox over CDP<br/>snapshot of ≤60 elements<br/>each tagged cp-agent-N"]
+  CHROME["Chrome · glassbox over CDP<br/>snapshot of ≤60 elements<br/>each tagged cf-agent-N"]
   MODEL["agent role<br/>qwen3.5-122b-a10b<br/>one action per step:<br/>fill · select · click<br/>done · refuse"]
   RESULT["result + full transcript<br/>ready-to-submit · blocked<br/>no-form · failed<br/>nothing is submitted"]
 
@@ -103,7 +103,7 @@ flowchart TB
   AGENT -->|"3. snapshot, then execute"| CHROME
   CHROME -->|"4. page state"| AGENT
   AGENT -->|"5. ask for one action"| MODEL
-  MODEL -->|"6. action + cp-agent id"| AGENT
+  MODEL -->|"6. action + cf-agent id"| AGENT
   AGENT -->|"7. stop"| RESULT
 
   classDef client fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -118,7 +118,7 @@ flowchart TB
   class RESULT store
 ```
 
-The agent prompt numbers each question with its known answer and labels tie-breakers; an answer is used only for its own question. Refusals are the safety contract: a submit-like control, login wall, CAPTCHA, age gate, or a required field with no `ENTRY_*` value all end the run as `blocked`. The model picks a tagged `cp-agent-N` id, never a selector.
+The agent prompt numbers each question with its known answer and labels tie-breakers; an answer is used only for its own question. Refusals are the safety contract: a submit-like control, login wall, CAPTCHA, age gate, or a required field with no `ENTRY_*` value all end the run as `blocked`. The model picks a tagged `cf-agent-N` id, never a selector.
 
 ---
 
@@ -257,8 +257,8 @@ stateDiagram-v2
 
 | Node | Lives in | Owns | Speaks to | If it dies |
 | --- | --- | --- | --- | --- |
-| Extension panel | `apps/comp-pulse-extension/src/content.ts` | Shadow-DOM UI: Capture page and Enter competition buttons, Copy payload, status line, log; `popup.ts` toggles it per site | `background.ts` via messages | Panel gone; page unaffected |
-| Extension worker | `background.ts`, `config.ts`, `manifest.json` | All network calls, `API_BASE`, host permissions | capture-api | "Could not reach Comp-Pulse" |
+| Extension panel | `apps/comperflow-extension/src/content.ts` | Shadow-DOM UI: Capture page and Enter competition buttons, Copy payload, status line, log; `popup.ts` toggles it per site | `background.ts` via messages | Panel gone; page unaffected |
+| Extension worker | `background.ts`, `config.ts`, `manifest.json` | All network calls, `API_BASE`, host permissions | capture-api | "Could not reach ComperFlow" |
 | capture-api | `workers/src/capture-api.ts` (route list on `http-kit.ts` `createJsonService`, `node:http`, no framework) | Routing (405/404 come from the route table), CORS, body caps, 202 + job id, error codes | jobs, LLM, ingest-api, read-api | No capture or entry at all |
 | Job registry | `workers/src/jobs.ts` | Status snapshots, background execution | in-process only | Job status lost; rows already written survive |
 | Terms reader | `workers/src/terms.ts`, `terms-enrich.ts`, `safe-fetch.ts`, `terms-text.ts` | SSRF-safe fetch of a terms link and one model call for dates and details. Capture uses it to fill empty fields; `POST /api/review/read-terms` uses it for suggestions only | LLM, public web | Terms not read; capture still succeeds |
@@ -314,8 +314,8 @@ Only the cross-tier hop needs versioning and stability. Everything else stays in
 | read-api | 3300 local / hosted URL | data | yes |
 | LM Studio | 1234 | local | n/a |
 | Postgres | 54322 (Supabase local), or hosted | data | yes |
-| comp-pulse-public | 4200 | client | n/a |
-| comp-pulse-backoffice | 4300 | client | n/a |
+| comperflow-public | 4200 | client | n/a |
+| comperflow-backoffice | 4300 | client | n/a |
 ---
 ## 11. Decisions taken locally
 1. **Three separate processes.** The only-writer rule is enforced by process and by code: each service builds its function caller from its own allowlist, so read-api cannot call a write function.

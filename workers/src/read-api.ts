@@ -3,7 +3,7 @@
  * READ_FUNCTIONS, so it cannot write even by mistake.
  */
 import type { Server } from 'node:http';
-import { DEFAULT_LIST_LIMIT } from '@comp-pulse/shared-models';
+import { DEFAULT_LIST_LIMIT } from '@comperflow/shared-models';
 import { createAuthGuards, enforceRateLimit, type AuthConfig } from './auth-guards';
 import type { FunctionCaller } from './db';
 import {
@@ -86,7 +86,7 @@ export function createReadApiServer(options: ReadApiServerOptions): Server {
           throw new ApiHttpError(404, 'not_found', 'Account not found');
         }
         return ctx.json(200, result, {
-          'content-disposition': `attachment; filename="comp-pulse-data-${new Date().toISOString().slice(0, 10)}.json"`,
+          'content-disposition': `attachment; filename="comperflow-data-${new Date().toISOString().slice(0, 10)}.json"`,
         });
       },
     },

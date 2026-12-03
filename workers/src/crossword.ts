@@ -4,7 +4,7 @@
  * description (they are not quiz questions). The detection is plain code, not the model, so a
  * small model cannot drop or invent an answer.
  */
-import { parseMailto } from '@comp-pulse/shared-models';
+import { parseMailto } from '@comperflow/shared-models';
 
 /** Longest listing description: one sentence from the model plus a crossword answer list. */
 export const MAX_DESCRIPTION_CHARS = 1200;

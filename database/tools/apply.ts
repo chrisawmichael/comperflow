@@ -15,7 +15,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SUPABASE_DIR = join(HERE, '..', '..', 'supabase');
 
 const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
-const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
+const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/comperflow_test';
 
 /** Every migration, oldest first (the timestamp prefix sorts them). New migrations are picked up without editing this file. */
 const MIGRATION_FILES = readdirSync(join(SUPABASE_DIR, 'migrations'))
@@ -75,7 +75,7 @@ async function applyTo(connectionString: string, files: string[]): Promise<void>
 
 /**
  * Entry point. Targets DATABASE_URL (the dev database) and TEST_DATABASE_URL
- * (comp_pulse_test). Requires `npm run db:up` to be running first.
+ * (comperflow_test). Requires `npm run db:up` to be running first.
  */
 async function main(): Promise<void> {
   const devUrl = process.env['DATABASE_URL'] ?? DEFAULT_DATABASE_URL;

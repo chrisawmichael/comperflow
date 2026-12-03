@@ -1,8 +1,8 @@
 {
-  "name": "comp-pulse-workers",
+  "name": "comperflow-workers",
   "version": "1.0.0",
   "private": true,
-  "description": "Local AI processing hub and JSON API for Comp-Pulse",
+  "description": "Local AI processing hub and JSON API for ComperFlow",
   "type": "module",
   "scripts": {
     "capture-api": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/capture-server.ts",
@@ -17,8 +17,8 @@
     "eval:answers": "node --env-file-if-exists=../.env --import tsx evals/answer-finder.eval.ts"
   },
   "dependencies": {
-    "@comp-pulse/ingest-core": "*",
-    "@comp-pulse/shared-models": "*",
+    "@comperflow/ingest-core": "*",
+    "@comperflow/shared-models": "*",
     "@mechris3/glassbox": "^0.5.2",
     "jose": "^6.2.18",
     "p-limit": "^6.2.0",

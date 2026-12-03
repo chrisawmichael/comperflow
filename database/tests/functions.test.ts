@@ -2,7 +2,7 @@
  * Integration tests against the real pgvector container.
  * Run with `npm run db:test` (alias: `npm run test:db`).
  *
- * A dedicated `comp_pulse_test` database is used so the demo data stays clean.
+ * A dedicated `comperflow_test` database is used so the demo data stays clean.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -22,7 +22,7 @@ import type {
 } from '../../libs/shared-models';
 
 const TEST_DATABASE_URL =
-  process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
+  process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comperflow_test';
 
 const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
 const SEEDED_GAMING_ID = '20000000-0000-4000-8000-000000000004';

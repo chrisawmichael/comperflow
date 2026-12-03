@@ -2,7 +2,7 @@
  * HTTP client for ingest-api's service-key routes. capture-api has no database
  * connection, so every write goes through here.
  */
-import type { IngestCompetitionPayload, IngestCompetitionResponse } from '@comp-pulse/shared-models';
+import type { IngestCompetitionPayload, IngestCompetitionResponse } from '@comperflow/shared-models';
 
 export interface IngestClientOptions {
   readonly baseUrl: string;

@@ -7,7 +7,7 @@ import type {
   IngestCompetitionPayload,
   IngestCompetitionResponse,
   RawCompetitionPost,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { ingestPosts } from '../src/pipeline';
 
 const posts: RawCompetitionPost[] = [

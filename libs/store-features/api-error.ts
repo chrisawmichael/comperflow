@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from '@comp-pulse/shared-models';
+import type { ApiErrorBody } from '@comperflow/shared-models';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

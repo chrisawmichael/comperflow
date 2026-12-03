@@ -5,7 +5,7 @@
 # Angular build output (npm run build)
 /dist
 # Compiled Chrome extension output (npm run build:extension)
-/apps/comp-pulse-extension/dist
+/apps/comperflow-extension/dist
 
 # Capture-api outbox (queued drafts)
 /.data/

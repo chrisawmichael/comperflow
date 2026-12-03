@@ -8,7 +8,7 @@ import {
   DEFAULT_LM_STUDIO_THREAD_MODEL,
   DEFAULT_OLLAMA_HOST,
   type LlmProviderName,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { LmStudioClient } from './lmstudio';
 import { OllamaClient } from './ollama';
 import type { LlmProvider } from './llm-types';

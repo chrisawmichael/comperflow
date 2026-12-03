@@ -1,5 +1,5 @@
 -- =============================================================================
--- Comp-Pulse relational schema (migration 1 of 4)
+-- ComperFlow relational schema (migration 1 of 4)
 -- =============================================================================
 -- WHAT: every extension, enum, table, index, trigger and view the app stores
 --       data in. It contains no business logic; that lives in the next
@@ -9,7 +9,7 @@
 --   * `npm run db:reset` (supabase db reset) applies it to the local Supabase
 --     Postgres (port 54322) and then runs supabase/seed.sql.
 --   * `npm run db:apply` applies the same file to the isolated
---     `comp_pulse_test` database used by `npm run test:db`.
+--     `comperflow_test` database used by `npm run test:db`.
 --   * Never edit an applied migration for a real change. Add a new one with
 --     `supabase migration new <name>`.
 -- All statements are idempotent (IF NOT EXISTS / DO blocks) so re-running the

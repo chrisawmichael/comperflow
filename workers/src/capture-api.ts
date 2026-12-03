@@ -14,7 +14,7 @@ import {
   type ExtractedCompetitionDraft,
   type TermsFindings,
   type TermsReadResponse,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { capturePage, type EnrichFromTerms } from './capture';
 import { entryUrlLoads } from './entry-url';
 import { createCaptureQueue, resolveLlmConcurrency } from './capture-queue';

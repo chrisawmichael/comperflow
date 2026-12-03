@@ -1,0 +1,11 @@
+{
+  "name": "comperflow-public",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "ng serve comperflow-public",
+    "build": "ng build comperflow-public",
+    "test": "ng test comperflow-public --watch=false",
+    "e2e": "glassbox run -c e2e/glassbox.config.ts -u http://localhost:4200"
+  }
+}

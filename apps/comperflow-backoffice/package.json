@@ -1,0 +1,11 @@
+{
+  "name": "comperflow-backoffice",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "ng serve comperflow-backoffice --port 4300",
+    "build": "ng build comperflow-backoffice",
+    "test": "ng test comperflow-backoffice --watch=false",
+    "e2e": "glassbox run -c e2e/glassbox.config.ts -u http://localhost:4300"
+  }
+}

@@ -1,8 +1,8 @@
-# Comp-Pulse
+# ComperFlow
 
 ## Overview
 
-Comp-Pulse is a modern, high-performance competition directory and tracking utility. It aggregates free-to-enter draws, quizzes, and competitions across the UK market, serving both 'power compers' and casual users with a fast and elegant interface.
+ComperFlow is a modern, high-performance competition directory and tracking utility. It aggregates free-to-enter draws, quizzes, and competitions across the UK market, serving both 'power compers' and casual users with a fast and elegant interface.
 
 ## Contents
 
@@ -27,21 +27,21 @@ Shared state lives in NgRx Signals `signalStore`s (`@ngrx/signals`): `Competitio
 ## Project Structure
 
 ```text
-comp-pulse/
+comperflow/
 ├── apps/
-│   ├── comp-pulse-public/          # Public user directory & tracking PWA
+│   ├── comperflow-public/          # Public user directory & tracking PWA
 │   │   ├── src/
 │   │   │   ├── app/                # components, services, signals, models, NgRx Signals store
 │   │   │   └── specs/              # Unit & component specs
 │   │   ├── e2e/                    # glassbox journeys + page objects (anonymous browse, email sign-up)
 │   │   ├── vercel.json             # SPA rewrite: every path serves index.html
 │   │   └── package.json
-│   ├── comp-pulse-backoffice/      # Private admin curation & review panel
+│   ├── comperflow-backoffice/      # Private admin curation & review panel
 │   │   ├── src/app/                # review queue, editor, NgRx Signals stores
 │   │   ├── src/specs/
 │   │   └── e2e/                    # glassbox journeys + page objects (anonymous redirect to /login)
 │   ├── proxy.conf.cjs              # Dev proxy for both apps: routes each /api path to its service
-│   └── comp-pulse-extension/       # Chrome MV3 capture & entry panel
+│   └── comperflow-extension/       # Chrome MV3 capture & entry panel
 │       ├── manifest.json
 │       ├── specs/                  # page-text spec (run by test:core)
 │       ├── scripts/
@@ -148,8 +148,8 @@ comp-pulse/
 
 1. Clone the repository:
    ```sh
-   git clone https://github.com/chrisawmichael/comp-pulse.git
-   cd comp-pulse
+   git clone https://github.com/chrisawmichael/comperflow.git
+   cd comperflow
    ```
 2. Install dependencies:
    ```sh
@@ -167,7 +167,7 @@ comp-pulse/
    ```sh
    npm run db:up           # supabase start
    npm run db:reset        # supabase db reset: migrations + seed
-   npm run db:apply        # test database (comp_pulse_test) used by npm run test:db
+   npm run db:apply        # test database (comperflow_test) used by npm run test:db
    ```
 6. Start LM Studio's server and load the models (see [Local AI Configuration](#local-ai-configuration)):
    ```sh
@@ -287,22 +287,22 @@ Only the `ENTRY_*` values are ever typed into a competition form; when a require
 
 ## Chrome Extension
 
-`apps/comp-pulse-extension` is an MV3 companion that adds a floating panel to every web page with two buttons.
+`apps/comperflow-extension` is an MV3 companion that adds a floating panel to every web page with two buttons.
 
 ### Build and install
 
 ```sh
-npm run build:extension   # compiles into apps/comp-pulse-extension/dist
+npm run build:extension   # compiles into apps/comperflow-extension/dist
 ```
 
 1. Open `chrome://extensions`.
 2. Enable **Developer mode**.
-3. Choose **Load unpacked** and select `apps/comp-pulse-extension/dist`.
+3. Choose **Load unpacked** and select `apps/comperflow-extension/dist`.
 4. Rebuild and press the extension's reload button after any change.
 
 The toolbar icon opens a popup that turns the panel off everywhere or on the current site only (stored in `chrome.storage.local`, applied without a page reload).
 
-The extension needs capture-api running (`npm run api:capture`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the panel shows "queued, will retry". It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comp-pulse-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
+The extension needs capture-api running (`npm run api:capture`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the panel shows "queued, will retry". It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comperflow-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
 
 ### The panel
 
@@ -371,7 +371,7 @@ The agent opens the URL in a real Chrome window driven over the DevTools Protoco
 2. Ask the model for a single action: `fill`, `select`, `click`, `done` or `refuse`.
 3. Execute it against the tagged element and repeat, up to 20 steps.
 
-The model picks a tagged id rather than writing a selector, and any id outside the `cp-agent-N` pattern is rejected before it reaches the browser.
+The model picks a tagged id rather than writing a selector, and any id outside the `cf-agent-N` pattern is rejected before it reaches the browser.
 
 **It does not submit.** `allowSubmit` is hard-off in `capture-server.ts`, and the agent additionally refuses to click anything that looks like a submit control. When everything is filled in it stops and reports `ready-to-submit` with the full transcript, so you can review and press the button yourself.
 
@@ -392,7 +392,7 @@ To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data d
 | Symptom | Cause |
 | --- | --- |
 | No panel on a page | Chrome blocks content scripts on `chrome://`, the Web Store and PDF viewers; reload the page after installing |
-| "Could not reach Comp-Pulse" | capture-api not running (`npm run api:capture` or `npm run dev`), not on the port in `config.ts`, or the extension was not reloaded in `chrome://extensions` after a rebuild |
+| "Could not reach ComperFlow" | capture-api not running (`npm run api:capture` or `npm run dev`), not on the port in `config.ts`, or the extension was not reloaded in `chrome://extensions` after a rebuild |
 | `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER` |
 | "produced a N-dimension embedding" | The embedding model is not 768-dim; load nomic-embed-text or migrate the column |
 | "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens` or switch model |
@@ -584,7 +584,7 @@ Entry result:
   "status": "ready-to-submit",
   "message": "The form is filled in and the agent stopped at the submit button. Nothing was submitted.",
   "steps": [
-    { "step": 1, "action": "fill", "target": "cp-agent-3", "value": "ada@example.com", "reason": "Email field." }
+    { "step": 1, "action": "fill", "target": "cf-agent-3", "value": "ada@example.com", "reason": "Email field." }
   ],
   "finalUrl": "https://example.com/win-a-car"
 }
@@ -710,7 +710,7 @@ Fetch limits (SSRF protection; a `mailto:` link is not a web page and is refused
 `GET /api/me` needs a token and returns `{ "id": "…", "email": "…", "isAdmin": false }`. `GET /api/config` is open and returns `{ "supabaseUrl": "…", "supabaseAnonKey": "…" }`, or `503 auth_unavailable` when `SUPABASE_ANON_KEY` is not set. The anon key is public by design.
 
 ### GET /api/me/export
-Needs a token. Returns the caller's data as JSON with `content-disposition: attachment; filename="comp-pulse-data-YYYY-MM-DD.json"`:
+Needs a token. Returns the caller's data as JSON with `content-disposition: attachment; filename="comperflow-data-YYYY-MM-DD.json"`:
 ```json
 { "exportedAt": "…", "profile": { "id": "…", "email": "…", "displayName": "…", "createdAt": "…" },
   "signIn": { "emailConfirmedAt": "…", "lastSignInAt": "…", "methods": [{ "provider": "google", "providerId": "…", "createdAt": "…", "lastSignInAt": "…" }] },
@@ -800,14 +800,14 @@ Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file
 `api_attach_forum_source` (called inside `api_ingest_competition` when the draft payload has a `forum`) upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
 ### How to Run the SQL Files
-The SQL lives in `supabase/migrations/` and `supabase/seed.sql`. Postgres runs in the Supabase container as `supabase_db_comp-pulse` on port 54322.
+The SQL lives in `supabase/migrations/` and `supabase/seed.sql`. Postgres runs in the Supabase container as `supabase_db_comperflow` on port 54322.
 #### 1. Rebuild the dev database
 Drops the dev database and re-applies every migration, then the seed:
 ```sh
 npm run db:reset
 ```
 #### 2. Apply to the test database
-Applies the same files to the isolated `comp_pulse_test` database, creating it if needed:
+Applies the same files to the isolated `comperflow_test` database, creating it if needed:
 ```sh
 npm run db:apply
 ```
@@ -884,15 +884,15 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run dev` | Start read-api, ingest-api, capture-api, the public app and the backoffice together, after warning about a missing Supabase or LM Studio. Generates an `INGEST_SERVICE_KEY` for the run when `.env` has none |
 | `npm run restart` | Stop the three services and both apps, reset the dev database (deletes dev data), re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
 | `npm run build` | Build both Angular apps |
-| `npm run build:extension` | Build the Chrome extension into `apps/comp-pulse-extension/dist` |
-| `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` because libs have no test target and lib spec globs were not picked up |
-| `npm run test:core` | `node --test` specs for `libs/ingest-core`, `workers` and the extension page text (`apps/comp-pulse-extension/specs`) |
-| `npm run eval:answers --workspace comp-pulse-workers -- [agent\|chat] [runs] [filter]` | Measure the capture answer lookup against the real model: 17 questions over the saved fixture pages, including traps where the page has a related fact but not the answer. Needs LM Studio and the model loaded. Takes about 30 minutes on the agent model |
+| `npm run build:extension` | Build the Chrome extension into `apps/comperflow-extension/dist` |
+| `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` because libs have no test target and lib spec globs were not picked up |
+| `npm run test:core` | `node --test` specs for `libs/ingest-core`, `workers` and the extension page text (`apps/comperflow-extension/specs`) |
+| `npm run eval:answers --workspace comperflow-workers -- [agent\|chat] [runs] [filter]` | Measure the capture answer lookup against the real model: 17 questions over the saved fixture pages, including traps where the page has a related fact but not the answer. Needs LM Studio and the model loaded. Takes about 30 minutes on the agent model |
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
 | `npm run e2e` | glassbox journeys for both apps |
 | `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture-api restart drops in-flight capture and entry jobs (stored listings and the outbox are kept) |
-| `npm run read-api:once` / `ingest-api:once` / `capture-api:once --workspace comp-pulse-workers` | Start one service without watching |
+| `npm run read-api:once` / `ingest-api:once` / `capture-api:once --workspace comperflow-workers` | Start one service without watching |
 | `npm run ingest` | Run the CLI ingestion pipeline |
 | `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --entry` adds the entry model) |
 | `npm run llm:down` | Unload all LM Studio models |

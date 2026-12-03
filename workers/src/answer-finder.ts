@@ -19,7 +19,7 @@
  * inside that sentence, or it is dropped. A miss leaves the question
  * unanswered, as before.
  */
-import { MAX_CAPTURE_TEXT_CHARS, MAX_ENTRY_TEXT_CHARS, type EntryQuestion } from '@comp-pulse/shared-models';
+import { MAX_CAPTURE_TEXT_CHARS, MAX_ENTRY_TEXT_CHARS, type EntryQuestion } from '@comperflow/shared-models';
 import type { JsonSchema, LlmProvider } from './llm-types';
 
 /**

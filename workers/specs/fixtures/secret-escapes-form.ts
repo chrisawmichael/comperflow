@@ -5,7 +5,7 @@
  * The real page has about fifty near-identical hotel cards after the form. They are stood in for here
  * by generated cards of the same shape and length; the form and the text around it are as sent.
  */
-import type { CapturedPage } from '@comp-pulse/shared-models';
+import type { CapturedPage } from '@comperflow/shared-models';
 
 const UTM = 'utm_source=hub&utm_medium=SE_marketing&utm_campaign=Black_Friday_Sale_comp_UK_2026';
 

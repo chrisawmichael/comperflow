@@ -1,5 +1,5 @@
-import { SEMANTIC_DUPLICATE_THRESHOLD } from '@comp-pulse/shared-models';
-import type { DedupTier } from '@comp-pulse/shared-models';
+import { SEMANTIC_DUPLICATE_THRESHOLD } from '@comperflow/shared-models';
+import type { DedupTier } from '@comperflow/shared-models';
 
 export const DEDUP_TIER_LABELS: Readonly<Record<DedupTier, string>> = {
   1: 'Deterministic URL hash',

@@ -7,26 +7,28 @@
   },
   "newProjectRoot": "apps",
   "projects": {
-    "comp-pulse-public": {
+    "comperflow-public": {
       "projectType": "application",
       "schematics": {},
-      "root": "apps/comp-pulse-public",
-      "sourceRoot": "apps/comp-pulse-public/src",
-      "prefix": "cp",
+      "root": "apps/comperflow-public",
+      "sourceRoot": "apps/comperflow-public/src",
+      "prefix": "cf",
       "architect": {
         "build": {
           "builder": "@angular/build:application",
           "options": {
-            "browser": "apps/comp-pulse-public/src/main.ts",
-            "tsConfig": "apps/comp-pulse-public/tsconfig.app.json",
+            "browser": "apps/comperflow-public/src/main.ts",
+            "tsConfig": "apps/comperflow-public/tsconfig.app.json",
             "assets": [
               {
                 "glob": "**/*",
-                "input": "apps/comp-pulse-public/public"
+                "input": "apps/comperflow-public/public"
               }
             ],
-            "styles": ["apps/comp-pulse-public/src/styles.css"],
-            "outputPath": "dist/comp-pulse-public"
+            "styles": [
+              "apps/comperflow-public/src/styles.css"
+            ],
+            "outputPath": "dist/comperflow-public"
           },
           "configurations": {
             "production": {
@@ -60,10 +62,10 @@
           },
           "configurations": {
             "production": {
-              "buildTarget": "comp-pulse-public:build:production"
+              "buildTarget": "comperflow-public:build:production"
             },
             "development": {
-              "buildTarget": "comp-pulse-public:build:development"
+              "buildTarget": "comperflow-public:build:development"
             }
           },
           "defaultConfiguration": "development"
@@ -71,33 +73,35 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "buildTarget": "comp-pulse-public:build:development",
-            "tsConfig": "apps/comp-pulse-public/tsconfig.spec.json",
+            "buildTarget": "comperflow-public:build:development",
+            "tsConfig": "apps/comperflow-public/tsconfig.spec.json",
             "runner": "vitest"
           }
         }
       }
     },
-    "comp-pulse-backoffice": {
+    "comperflow-backoffice": {
       "projectType": "application",
       "schematics": {},
-      "root": "apps/comp-pulse-backoffice",
-      "sourceRoot": "apps/comp-pulse-backoffice/src",
-      "prefix": "cp",
+      "root": "apps/comperflow-backoffice",
+      "sourceRoot": "apps/comperflow-backoffice/src",
+      "prefix": "cf",
       "architect": {
         "build": {
           "builder": "@angular/build:application",
           "options": {
-            "browser": "apps/comp-pulse-backoffice/src/main.ts",
-            "tsConfig": "apps/comp-pulse-backoffice/tsconfig.app.json",
+            "browser": "apps/comperflow-backoffice/src/main.ts",
+            "tsConfig": "apps/comperflow-backoffice/tsconfig.app.json",
             "assets": [
               {
                 "glob": "**/*",
-                "input": "apps/comp-pulse-backoffice/public"
+                "input": "apps/comperflow-backoffice/public"
               }
             ],
-            "styles": ["apps/comp-pulse-backoffice/src/styles.css"],
-            "outputPath": "dist/comp-pulse-backoffice"
+            "styles": [
+              "apps/comperflow-backoffice/src/styles.css"
+            ],
+            "outputPath": "dist/comperflow-backoffice"
           },
           "configurations": {
             "production": {
@@ -131,10 +135,10 @@
           },
           "configurations": {
             "production": {
-              "buildTarget": "comp-pulse-backoffice:build:production"
+              "buildTarget": "comperflow-backoffice:build:production"
             },
             "development": {
-              "buildTarget": "comp-pulse-backoffice:build:development"
+              "buildTarget": "comperflow-backoffice:build:development"
             }
           },
           "defaultConfiguration": "development"
@@ -142,8 +146,8 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "buildTarget": "comp-pulse-backoffice:build:development",
-            "tsConfig": "apps/comp-pulse-backoffice/tsconfig.spec.json",
+            "buildTarget": "comperflow-backoffice:build:development",
+            "tsConfig": "apps/comperflow-backoffice/tsconfig.spec.json",
             "runner": "vitest"
           }
         }

@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import type { AuthConfigResponse, MeResponse } from '@comp-pulse/shared-models';
+import type { AuthConfigResponse, MeResponse } from '@comperflow/shared-models';
 import { patchState, signalStore, withComputed, withMethods, withProps, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, Observable, catchError, defer, exhaustMap, from, map, merge, of, pipe, switchMap, tap } from 'rxjs';

@@ -6,12 +6,12 @@
  * and gap fill happen inside the ingest call, so a delivery needs no follow-up
  * calls; `onDelivered` is for best-effort extras such as reading the terms.
  */
-import { draftOutboxKey } from '@comp-pulse/ingest-core';
+import { draftOutboxKey } from '@comperflow/ingest-core';
 import type {
   ExtractedCompetitionDraft,
   IngestCompetitionPayload,
   IngestCompetitionResponse,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { describe } from './http-kit';
 import { IngestClientError, type IngestClient } from './ingest-client';
 import type { Outbox, OutboxCounts, OutboxEntry } from './outbox';

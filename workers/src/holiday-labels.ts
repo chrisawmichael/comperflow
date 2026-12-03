@@ -1,4 +1,4 @@
-import type { CompetitionCategory } from '@comp-pulse/shared-models';
+import type { CompetitionCategory } from '@comperflow/shared-models';
 
 /**
  * Places a UK audience would call a holiday at home. A prize that names one of

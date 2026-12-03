@@ -1,6 +1,6 @@
-import type { EntryQuestion, EntryResult, EntryStatus, EntryStep } from '@comp-pulse/shared-models';
-import { tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
-import { isMailtoLink, parseMailto } from '@comp-pulse/shared-models';
+import type { EntryQuestion, EntryResult, EntryStatus, EntryStep } from '@comperflow/shared-models';
+import { tryCanonicalizeUrl } from '@comperflow/ingest-core';
+import { isMailtoLink, parseMailto } from '@comperflow/shared-models';
 import type { JsonSchema, LlmProvider } from './llm-types';
 
 export interface EntryProfile {
@@ -63,7 +63,7 @@ interface PageSnapshot {
 }
 
 /**
- * Tags every interactive element with a stable `data-cp-agent` id and returns a
+ * Tags every interactive element with a stable `data-cf-agent` id and returns a
  * compact description. The model picks an id rather than inventing a selector,
  * which removes the usual source of automation failure.
  */
@@ -77,8 +77,8 @@ const SNAPSHOT_SCRIPT = `(() => {
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) continue;
-    const id = 'cp-agent-' + i++;
-    el.setAttribute('data-cp-agent', id);
+    const id = 'cf-agent-' + i++;
+    el.setAttribute('data-cf-agent', id);
     const labelEl = el.closest('label') ||
       (el.id ? document.querySelector('label[for="' + el.id + '"]') : null);
     const hint = (el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim();
@@ -211,7 +211,7 @@ ${snapshot.text}
 
 Rules:
 - "fill" sets a text field, "select" picks a dropdown option by its visible text, "click" presses a button/link.
-- Use target = the idx value, e.g. "cp-agent-4".
+- Use target = the idx value, e.g. "cf-agent-4".
 - Use each known answer only for its own question.
 - Fill every required field you can from the personal details above. Never invent a name, email, phone, date of birth or postcode.
 - If a required field needs data that is not provided above, answer "refuse" and explain.
@@ -259,10 +259,10 @@ function parseAction(content: string): EntryAction {
 }
 
 function selectorFor(idx: string): string {
-  if (!/^cp-agent-\d+$/.test(idx)) {
+  if (!/^cf-agent-\d+$/.test(idx)) {
     throw new Error(`Refusing to act on an unknown element id: ${idx}`);
   }
-  return `[data-cp-agent="${idx}"]`;
+  return `[data-cf-agent="${idx}"]`;
 }
 
 function isSubmitField(snapshot: PageSnapshot, idx: string): boolean {

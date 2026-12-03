@@ -5,7 +5,7 @@ import { AuthStore } from './auth-store';
 
 /** Shown to a signed-in user who is not allowed into an admin area. */
 @Component({
-  selector: 'cp-forbidden-page',
+  selector: 'cf-forbidden-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card">

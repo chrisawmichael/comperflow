@@ -2,7 +2,7 @@ import { Injectable, effect, signal } from '@angular/core';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-export const THEME_STORAGE_KEY = 'cp-theme';
+export const THEME_STORAGE_KEY = 'cf-theme';
 
 export const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -27,7 +27,7 @@ function readStored(): ThemePreference {
  * Holds the user's theme choice. `system` follows the OS; `light` and `dark`
  * force a theme by setting `data-theme` on <html>, which the stylesheet's
  * `color-scheme` rules and light-dark() tokens respond to. The choice is stored
- * in localStorage under `cp-theme`, and index.html applies it before first paint.
+ * in localStorage under `cf-theme`, and index.html applies it before first paint.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {

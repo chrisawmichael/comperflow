@@ -15,12 +15,12 @@
     "module": "preserve",
     "moduleResolution": "bundler",
     "paths": {
-      "@comp-pulse/shared-models": ["./libs/shared-models/index.ts"],
-      "@comp-pulse/ingest-core": ["./libs/ingest-core/index.ts"],
-      "@comp-pulse/auth": ["./libs/auth/index.ts"],
-      "@comp-pulse/theme": ["./libs/theme/index.ts"],
-      "@comp-pulse/store-features": ["./libs/store-features/index.ts"],
-      "@comp-pulse/loading": ["./libs/loading/index.ts"]
+      "@comperflow/shared-models": ["./libs/shared-models/index.ts"],
+      "@comperflow/ingest-core": ["./libs/ingest-core/index.ts"],
+      "@comperflow/auth": ["./libs/auth/index.ts"],
+      "@comperflow/theme": ["./libs/theme/index.ts"],
+      "@comperflow/store-features": ["./libs/store-features/index.ts"],
+      "@comperflow/loading": ["./libs/loading/index.ts"]
     }
   },
   "angularCompilerOptions": {

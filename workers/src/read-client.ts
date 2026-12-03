@@ -1,5 +1,5 @@
 /** HTTP client for the few reads capture-api needs from read-api. */
-import type { CompetitionDetailResponse } from '@comp-pulse/shared-models';
+import type { CompetitionDetailResponse } from '@comperflow/shared-models';
 import { ApiHttpError } from './http-kit';
 
 export interface ReadClientUser {

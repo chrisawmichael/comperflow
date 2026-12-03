@@ -3,7 +3,7 @@
  * database function, so no client field (status, competitionStatus, ...) can
  * change how a draft is stored: new listings always start as pending.
  */
-import { COMPETITION_LABELS, EMBEDDING_DIMENSIONS, type IngestForumLink } from '@comp-pulse/shared-models';
+import { COMPETITION_LABELS, EMBEDDING_DIMENSIONS, type IngestForumLink } from '@comperflow/shared-models';
 import { ApiHttpError } from './http-kit';
 
 /** Every `ExtractedCompetitionDraft` key; anything else a client sends is dropped. */

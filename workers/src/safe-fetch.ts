@@ -223,7 +223,7 @@ function defaultTransport(hop: HopRequest): Promise<HopResponse> {
         port: hop.url.port === '' ? undefined : Number(hop.url.port),
         path: `${hop.url.pathname}${hop.url.search}`,
         method: 'GET',
-        headers: { accept: 'text/html,text/plain;q=0.9', 'user-agent': 'comp-pulse-terms-reader' },
+        headers: { accept: 'text/html,text/plain;q=0.9', 'user-agent': 'comperflow-terms-reader' },
         signal: hop.signal,
         // Pin the connection to the address that passed the check.
         lookup: (_hostname, lookupOptions, callback) => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
-import type { RawCompetitionPost } from '@comp-pulse/shared-models';
+import type { RawCompetitionPost } from '@comperflow/shared-models';
 import { OllamaClient } from '../src/ollama';
 
 interface CapturedRequest {

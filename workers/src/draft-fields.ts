@@ -10,7 +10,7 @@
  * Nothing here is trusted: every value is checked and clamped, and anything
  * that does not fit becomes null rather than being coerced.
  */
-import { COMPETITION_TYPE_SLUGS, type ExtractedCompetitionDraft } from '@comp-pulse/shared-models';
+import { COMPETITION_TYPE_SLUGS, type ExtractedCompetitionDraft } from '@comperflow/shared-models';
 import type { JsonSchema } from './llm-types';
 import { ENTRY_QUESTIONS_PROMPT_RULES, ENTRY_QUESTIONS_SCHEMA, parseEntryQuestions } from './entry-questions';
 import { toIsoDate } from './extract';

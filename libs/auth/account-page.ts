@@ -6,7 +6,7 @@ import { AuthStore } from './auth-store';
 
 /** Lets a signed-in user download their data or delete their account. */
 @Component({
-  selector: 'cp-account-page',
+  selector: 'cf-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   providers: [AccountStore],

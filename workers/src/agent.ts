@@ -1,5 +1,5 @@
 /**
- * Comp-Pulse local ingestion agent.
+ * ComperFlow local ingestion agent.
  *
  *   npm run ingest -- --file workers/fixtures/sample-posts.json
  *   cat posts.json | npm run ingest
@@ -16,8 +16,8 @@ import {
   DEFAULT_OLLAMA_HOST,
   type IngestCompetitionResponse,
   type RawCompetitionPost,
-} from '@comp-pulse/shared-models';
-import { canonicalizeUrl, hashCanonicalUrl } from '@comp-pulse/ingest-core';
+} from '@comperflow/shared-models';
+import { canonicalizeUrl, hashCanonicalUrl } from '@comperflow/ingest-core';
 import { INGEST_FUNCTIONS, createFunctionCaller, createPool } from './db';
 import { buildEmbeddingInput } from './extract';
 import { OllamaClient } from './ollama';

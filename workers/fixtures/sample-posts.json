@@ -2,21 +2,21 @@
   {
     "sourceId": "demo-001",
     "source": "sample-feed",
-    "url": "https://seed.comp-pulse.test/win-a-hot-tub?utm_source=sample&utm_medium=feed",
+    "url": "https://seed.comperflow.test/win-a-hot-tub?utm_source=sample&utm_medium=feed",
     "title": "Win a hot tub worth £8,000",
     "body": "Our friends at Relax Pools are giving one lucky reader a six-seat hot tub, delivered and installed. Closing date: 28/02/2027. Answer the question: how many seats does the hot tub have? Answer: six. Enter free online."
   },
   {
     "sourceId": "demo-002",
     "source": "sample-feed",
-    "url": "https://seed.comp-pulse.test/win-a-hot-tub?fbclid=abc123",
+    "url": "https://seed.comperflow.test/win-a-hot-tub?fbclid=abc123",
     "title": "Hot tub giveaway — six seat spa",
     "body": "The same hot tub competition syndicated through another feed with tracking parameters attached."
   },
   {
     "sourceId": "demo-003",
     "source": "sample-feed",
-    "url": "https://seed.comp-pulse.test/coffee-for-a-year-sample",
+    "url": "https://seed.comperflow.test/coffee-for-a-year-sample",
     "title": "Coffee subscription for a year",
     "body": "A monthly bag of freshly roasted beans for twelve months, worth £480. No closing date stated. Enter once per household."
   }

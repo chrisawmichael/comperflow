@@ -8,7 +8,7 @@ import { takeReturnUrl } from './return-url';
 
 /** Lets a user who opened a recovery link choose a new password. */
 @Component({
-  selector: 'cp-reset-password-page',
+  selector: 'cf-reset-password-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   providers: [AuthFormStore],

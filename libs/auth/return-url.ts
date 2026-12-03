@@ -1,4 +1,4 @@
-const RETURN_URL_KEY = 'cp-auth-return-url';
+const RETURN_URL_KEY = 'cf-auth-return-url';
 
 /** Accepts same-site paths only, so a crafted returnUrl cannot send the user to another site. */
 export function safeReturnUrl(value: string | null | undefined): string {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import type { CapturedPage, EntryQuestion } from '@comp-pulse/shared-models';
+import type { CapturedPage, EntryQuestion } from '@comperflow/shared-models';
 import {
   ANSWER_FINDER_SCHEMA,
   buildAnswerFinderPrompt,

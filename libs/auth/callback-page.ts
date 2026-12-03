@@ -6,7 +6,7 @@ import { takeReturnUrl } from './return-url';
 
 /** Landing page for email links and the OAuth redirect. The auth client finishes the exchange on start-up. */
 @Component({
-  selector: 'cp-callback-page',
+  selector: 'cf-callback-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `

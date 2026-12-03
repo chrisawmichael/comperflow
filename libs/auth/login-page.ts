@@ -13,7 +13,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Sign in or create an account with email and password, or continue with an identity provider. */
 @Component({
-  selector: 'cp-login-page',
+  selector: 'cf-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ProviderIcon],
   providers: [AuthFormStore],
@@ -47,7 +47,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             [disabled]="form.busy()"
             (click)="useProvider(provider.id)"
           >
-            <cp-provider-icon [provider]="provider.id" />
+            <cf-provider-icon [provider]="provider.id" />
             <span>{{ provider.label }}</span>
           </button>
         }

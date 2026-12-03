@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isMailtoLink, parseMailto } from '@comp-pulse/shared-models';
+import { isMailtoLink, parseMailto } from '@comperflow/shared-models';
 
 /**
  * Query parameters that never change which competition a URL points at.

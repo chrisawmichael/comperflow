@@ -5,7 +5,7 @@
  * answer line is built per variant because posters format it in different ways.
  * "Entered" and "Skipped" are page controls, and the wins list is signature noise.
  */
-import type { CapturedPage } from '@comp-pulse/shared-models';
+import type { CapturedPage } from '@comperflow/shared-models';
 
 export const FORUM_ANSWER_GLEAM_URL = 'https://gleam.io/giveaways/3Pq1D';
 

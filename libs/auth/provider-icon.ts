@@ -6,7 +6,7 @@ import type { AuthProviderId } from './auth-client';
  * so the glyph is hidden from assistive technology.
  */
 @Component({
-  selector: 'cp-provider-icon',
+  selector: 'cf-provider-icon',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (provider()) {

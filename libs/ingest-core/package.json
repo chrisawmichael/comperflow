@@ -1,5 +1,5 @@
 {
-  "name": "@comp-pulse/ingest-core",
+  "name": "@comperflow/ingest-core",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
     ".": "./index.ts"
   },
   "dependencies": {
-    "@comp-pulse/shared-models": "*"
+    "@comperflow/shared-models": "*"
   }
 }

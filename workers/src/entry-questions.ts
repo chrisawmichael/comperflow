@@ -14,7 +14,7 @@ import {
   MAX_ENTRY_TEXT_CHARS,
   type EntryQuestion,
   type EntryQuestionKind,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import type { JsonSchema } from './llm-types';
 import { EXAMPLE_ANSWER, isCopiedExample } from './prompt-examples';
 

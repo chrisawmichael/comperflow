@@ -17,7 +17,7 @@ import type {
 } from '../../libs/shared-models';
 
 const TEST_DATABASE_URL =
-  process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comp_pulse_test';
+  process.env['TEST_DATABASE_URL'] ?? 'postgresql://postgres:postgres@127.0.0.1:54322/comperflow_test';
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'supabase', 'migrations');
 const MIGRATION = join(MIGRATIONS_DIR, '20250101001200_competition_questions.sql');
 /** Every migration after MIGRATION. Re-running MIGRATION replaces functions they redefine, so they are re-applied after it, in order. */

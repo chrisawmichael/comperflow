@@ -1,0 +1,118 @@
+import { Signal, computed, inject } from '@angular/core';
+import type { Competition, ReviewAction } from '@comperflow/shared-models';
+import { patchState, signalStoreFeature, type, withComputed, withMethods, withState } from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { apiErrorMessage } from '@comperflow/store-features';
+import { catchError, concatMap, from, map, of, pipe, switchMap, tap, toArray } from 'rxjs';
+import { BackofficeApiService } from '../../services/backoffice-api.service';
+import { actionLabel, availableActions, type ReviewQueueFilter } from '../../models/review';
+
+/** Which listings are ticked for a bulk action. Always a subset of what is loaded. */
+export function withBulkSelection(config: {
+  visibleQueue: Signal<readonly Competition[]>;
+  queueFilter: Signal<ReviewQueueFilter>;
+}) {
+  const { visibleQueue, queueFilter } = config;
+  return signalStoreFeature(
+    withState<{ checkedIds: ReadonlySet<string> }>({ checkedIds: new Set<string>() }),
+    withComputed(({ checkedIds }) => {
+      const checkedVisible = computed(() => visibleQueue().filter((item) => checkedIds().has(item.id)));
+      return {
+        checkedVisible,
+        allVisibleChecked: computed(() => visibleQueue().length > 0 && checkedVisible().length === visibleQueue().length),
+        /** Actions that make sense for every listing on the current tab. */
+        bulkActions: computed<readonly ReviewAction[]>(() => {
+          const filter = queueFilter();
+          return filter === 'all' ? [] : availableActions(filter);
+        }),
+      };
+    }),
+    withMethods((store) => ({
+      toggleChecked(competitionId: string): void {
+        const next = new Set(store.checkedIds());
+        if (!next.delete(competitionId)) {
+          next.add(competitionId);
+        }
+        patchState(store, { checkedIds: next });
+      },
+      /** Ticks every listing the filter currently shows, or clears them when all are ticked. */
+      toggleAllVisible(): void {
+        patchState(store, {
+          checkedIds: store.allVisibleChecked() ? new Set<string>() : new Set(visibleQueue().map((item) => item.id)),
+        });
+      },
+      clearChecked(): void {
+        patchState(store, { checkedIds: new Set<string>() });
+      },
+      /** Drops ticks for listings that are no longer loaded. */
+      retainChecked(loaded: readonly Competition[]): void {
+        const loadedIds = new Set(loaded.map((item) => item.id));
+        patchState(store, {
+          checkedIds: new Set([...store.checkedIds()].filter((id) => loadedIds.has(id))),
+        });
+      },
+    })),
+  );
+}
+
+/**
+ * Applies one action to every ticked listing, one request at a time.
+ * `finished` runs once every request is done.
+ */
+export function withBulkReview(config: { targets: Signal<readonly Competition[]>; finished(): void }) {
+  return signalStoreFeature(
+    {
+      state: type<{
+        error: string | null;
+        notice: string | null;
+        saving: boolean;
+        checkedIds: ReadonlySet<string>;
+      }>(),
+    },
+    withState({ bulkRunning: false }),
+    withMethods((store) => {
+      const api = inject(BackofficeApiService);
+      type Result = { ok: true; title: string } | { ok: false; title: string; message: string };
+      const run = rxMethod<{ action: ReviewAction; runnable: readonly Competition[] }>(
+        pipe(
+          switchMap(({ action, runnable }) =>
+            from(runnable).pipe(
+              concatMap((item) =>
+                api.review({ competitionId: item.id, action }).pipe(
+                  map((): Result => ({ ok: true, title: item.title })),
+                  catchError((error: unknown) =>
+                    of<Result>({ ok: false, title: item.title, message: apiErrorMessage(error) }),
+                  ),
+                ),
+              ),
+              toArray(),
+              tap((results) => {
+                const done = results.filter((result) => result.ok).length;
+                const failures = results.filter((result) => !result.ok);
+                const parts = [`${actionLabel(action)}: ${done} listing${done === 1 ? '' : 's'}`];
+                const first = failures[0];
+                patchState(store, {
+                  notice: `${parts.join(', ')}.`,
+                  ...(first && !first.ok ? { error: `${failures.length} failed. “${first.title}”: ${first.message}` } : {}),
+                  bulkRunning: false,
+                  checkedIds: new Set<string>(),
+                });
+                config.finished();
+              }),
+            ),
+          ),
+        ),
+      );
+      return {
+        submitBulk(action: ReviewAction): void {
+          const targets = config.targets();
+          if (store.bulkRunning() || store.saving() || targets.length === 0) {
+            return;
+          }
+          patchState(store, { bulkRunning: true, error: null, notice: null });
+          run({ action, runnable: targets });
+        },
+      };
+    }),
+  );
+}

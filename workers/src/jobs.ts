@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ExtensionJobSnapshot, ExtensionJobStatus } from '@comp-pulse/shared-models';
+import type { ExtensionJobSnapshot, ExtensionJobStatus } from '@comperflow/shared-models';
 
 interface JobRecord {
   readonly id: string;

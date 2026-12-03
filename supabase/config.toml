@@ -3,9 +3,9 @@
 # https://supabase.com/docs/guides/local-development/cli/config
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
-project_id = "comp-pulse"
-# Comp-Pulse local Supabase config. Used by `supabase start` (npm run db:up).
-# Comp-Pulse changes from the CLI defaults: auth site_url / redirect URLs point at
+project_id = "comperflow"
+# ComperFlow local Supabase config. Used by `supabase start` (npm run db:up).
+# ComperFlow changes from the CLI defaults: auth site_url / redirect URLs point at
 # the Angular apps (:4200, :4300), and [auth.external.google] is enabled with
 # credentials read from .env (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).
 # Ports used: API 54321, Postgres 54322, Studio 54323, mail inbox 54324.
@@ -170,7 +170,7 @@ site_url = "http://localhost:4200"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-# Comp-Pulse: public app (:4200) and backoffice (:4300), plus an /auth/callback
+# ComperFlow: public app (:4200) and backoffice (:4300), plus an /auth/callback
 # route on each for the sign-in return trip.
 additional_redirect_urls = ["http://localhost:4200", "http://localhost:4200/auth/callback", "http://localhost:4300", "http://localhost:4300/auth/callback"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).

@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
-import type { DeleteAccountResponse, MyDataExport } from '@comp-pulse/shared-models';
-import { readApiError, withRequestState } from '@comp-pulse/store-features';
+import type { DeleteAccountResponse, MyDataExport } from '@comperflow/shared-models';
+import { readApiError, withRequestState } from '@comperflow/store-features';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, catchError, exhaustMap, pipe, tap } from 'rxjs';
@@ -30,7 +30,7 @@ export const AccountStore = signalStore(
           exhaustMap(() =>
             http.get<MyDataExport>('/api/me/export').pipe(
               tap((data) => {
-                downloadJson(`comp-pulse-data-${data.exportedAt.slice(0, 10)}.json`, data);
+                downloadJson(`comperflow-data-${data.exportedAt.slice(0, 10)}.json`, data);
                 store.endRequest();
               }),
               catchError((error: unknown) => {

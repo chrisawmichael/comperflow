@@ -3,7 +3,7 @@ import { THEME_OPTIONS, ThemeService } from './theme.service';
 
 /** System / Light / Dark switch. Styled with semantic tokens only. */
 @Component({
-  selector: 'cp-theme-toggle',
+  selector: 'cf-theme-toggle',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="toggle" role="group" aria-label="Colour theme">

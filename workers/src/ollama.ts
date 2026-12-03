@@ -6,7 +6,7 @@ import {
   type Embedding,
   type ExtractedCompetitionDraft,
   type RawCompetitionPost,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { buildExtractionPrompt, parseExtraction } from './extract';
 import { LlmError, type CompletionRequest, type LlmProvider } from './llm-types';
 

@@ -1,8 +1,8 @@
-# Project Context: Comp-Pulse (Modern Competition Aggregator Platform)
+# Project Context: ComperFlow (Modern Competition Aggregator Platform)
 
 ## 1. System Overview & Project Intentions
 
-You are assisting a highly experienced developer (2+ decades Frontend, Angular specialist) building **Comp-Pulse**, a modern, high-performance competition directory and tracking utility.
+You are assisting a highly experienced developer (2+ decades Frontend, Angular specialist) building **ComperFlow**, a modern, high-performance competition directory and tracking utility.
 
 The application aggregates free-to-enter draws, quizzes, and competitions across the UK market. It acts as a lightning-fast, data-dense production tool for "power compers" while providing an elegant layout discovery interface for casual users.
 
@@ -28,22 +28,22 @@ The project is structured as an **Angular Monorepo Workspace** containing all pu
 ### Repository Layout
 
 ```text
-comp-pulse/
+comperflow/
 ├── apps/                        # Angular Applications & Browser Extension
-│   ├── comp-pulse-public/        # Public user directory & tracking PWA
+│   ├── comperflow-public/        # Public user directory & tracking PWA
 │   │   ├── src/
 │   │   │   ├── app/...          # Components, Services, NgRx Signals store
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Local Logic)
 │   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous browse, email sign-up)
 │   │
-│   ├── comp-pulse-backoffice/    # Private Admin Review & Control Panel
+│   ├── comperflow-backoffice/    # Private Admin Review & Control Panel
 │   │   ├── src/
 │   │   │   ├── app/...          # Curation views & review workflow (NgRx Signals stores)
 │   │   │   └── specs/           # ◄── Unit & Component Tests (Admin Logic)
 │   │   └── e2e/                 # ◄── End-to-End Automated Tests (anonymous redirect to /login)
 │   │
 │   ├── proxy.conf.cjs            # Dev proxy: routes each /api path to read-, ingest- or capture-api
-│   └── comp-pulse-extension/     # Chrome MV3 capture & entry panel
+│   └── comperflow-extension/     # Chrome MV3 capture & entry panel
 │       ├── manifest.json
 │       └── src/
 │           ├── content.ts       # Shadow-DOM panel (classic content script)
@@ -106,7 +106,7 @@ comp-pulse/
 
 ### Human-In-The-Loop Data Lifecycle
 
-To keep data pristine, the automated ingestion script inserts raw AI extractions into a staging status (`PENDING`). The developer manually validates, adjusts, and updates records inside the `comp-pulse-backoffice` client application before altering statuses to `LIVE` for public visibility.
+To keep data pristine, the automated ingestion script inserts raw AI extractions into a staging status (`PENDING`). The developer manually validates, adjusts, and updates records inside the `comperflow-backoffice` client application before altering statuses to `LIVE` for public visibility.
 
 ### Authentication & Authorisation
 - **Sign-in:** Supabase Auth (GoTrue) handles email and password (hashed by GoTrue, email confirmation required) and Google. Both Angular apps use `libs/auth`, which gets its configuration from `GET /api/config` and sends the session token as `Authorization: Bearer` on every `/api/` call. Session state, the profile and the sign-in actions live in one NgRx Signals `AuthStore`.
@@ -141,8 +141,8 @@ Endpoints, request/response shapes, error codes and the model-role table are doc
 All frontend functionality must be accompanied by automated tests, strictly divided by testing scope. End-to-end journeys use the proprietary **`@mechris3/glassbox`** framework; unit and component specs run on Vitest through `ng test`:
 
 - **Unit & Component Specs (`src/specs/`, Vitest):** Isolated tests focusing heavily on local business logic, component initialization state stability, and data-transformation algorithms (e.g., verifying multi-state tracking signals compute correctly).
-- **Lib specs:** specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comp-pulse-public/src/specs` and run under the public app test target, because lib spec globs were not picked up.
-- **Workers, ingest-core and extension specs:** `node --test` specs in `workers/specs`, `libs/ingest-core/specs` and `apps/comp-pulse-extension/specs` (`npm run test:core`). Database function tests are in `database/tests` (`npm run test:db`).
+- **Lib specs:** specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` and run under the public app test target, because lib spec globs were not picked up.
+- **Workers, ingest-core and extension specs:** `node --test` specs in `workers/specs`, `libs/ingest-core/specs` and `apps/comperflow-extension/specs` (`npm run test:core`). Database function tests are in `database/tests` (`npm run test:db`).
 - **End-to-End Automated Tests (`e2e/`, glassbox journeys and page objects):** High-level functional tests that replicate true user event paths and core system workflows (e.g., swapping layout visibility switches from Table to Tile view, or simulating the full backoffice pipeline submission flow).
 
 ---

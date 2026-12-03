@@ -14,8 +14,8 @@ import {
   type ExtractedCompetitionDraft,
   type IngestCompetitionPayload,
   type IngestCompetitionResponse,
-} from '@comp-pulse/shared-models';
-import { stripTrackingParams, tryCanonicalizeUrl } from '@comp-pulse/ingest-core';
+} from '@comperflow/shared-models';
+import { stripTrackingParams, tryCanonicalizeUrl } from '@comperflow/ingest-core';
 import { MAX_MODEL_DESCRIPTION_CHARS, appendAnswers, crosswordOwner, findCrosswords, formatAnswers } from './crossword';
 import { dropCopiedExampleQuestions } from './entry-questions';
 import { DraftQueuedError } from './outbox-flusher';

@@ -6,7 +6,7 @@
 
 -- 4b. Fixture user. Created in auth.users; the trigger creates the profile.
 INSERT INTO auth.users (id, aud, role, email, email_confirmed_at)
-VALUES ('00000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'demo@comp-pulse.local', now())
+VALUES ('00000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'demo@comperflow.local', now())
 ON CONFLICT DO NOTHING;
 -- 5. Competitions
 WITH source (id, title, description, url, offset_days, category, comp_type, frequency,
@@ -14,82 +14,82 @@ WITH source (id, title, description, url, offset_days, category, comp_type, freq
 VALUES
   ('20000000-0000-4000-8000-000000000001', '£5,000 Cash Giveaway (Acme)',
    'Answer one question to be in with a chance of winning five thousand pounds in cash.',
-   'https://seed.comp-pulse.test/win-5000-cash?utm_source=newsletter', 7, 'cash', 'simple-form', 'one-off', 5000,
+   'https://seed.comperflow.test/win-5000-cash?utm_source=newsletter', 7, 'cash', 'simple-form', 'one-off', 5000,
    '£5,000 cash transferred by bank transfer.', 'What is the capital of the UK?', 'London', 'live'),
 
   ('20000000-0000-4000-8000-000000000002', 'Win a Brand New Electric Car',
    'A fully electric hatchback, insured for a year, delivered to your door.',
-   'https://seed.comp-pulse.test/win-electric-car', 21, 'cars', 'simple-form', 'one-off', 32000,
+   'https://seed.comperflow.test/win-electric-car', 21, 'cars', 'simple-form', 'one-off', 32000,
    'One electric hatchback plus one year of insurance.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000003', 'Ultimate Family Holiday to Spain',
    'Seven nights all-inclusive for a family of four on the Costa del Sol.',
-   'https://seed.comp-pulse.test/spain-family-holiday', 14, 'holidays', 'simple-form', 'one-off', 4500,
+   'https://seed.comperflow.test/spain-family-holiday', 14, 'holidays', 'simple-form', 'one-off', 4500,
    'Seven nights all-inclusive for four people.', 'How many nights is the holiday?', '7', 'live'),
 
   ('20000000-0000-4000-8000-000000000004', 'Nintendo Switch 2 Bundle',
    'A console, two controllers and three games. Enter daily for extra chances.',
-   'https://seed.comp-pulse.test/switch-2-bundle', 3, 'gaming', 'gleam', 'daily', 429.99,
+   'https://seed.comperflow.test/switch-2-bundle', 3, 'gaming', 'gleam', 'daily', 429.99,
    'Nintendo Switch 2 with controllers and three games.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000005', '£250 Amazon Voucher',
    'A quarter of a thousand pounds to spend on whatever you like.',
-   'https://seed.comp-pulse.test/amazon-250', 5, 'vouchers', 'simple-form', 'one-off', 250,
+   'https://seed.comperflow.test/amazon-250', 5, 'vouchers', 'simple-form', 'one-off', 250,
    '£250 Amazon gift card.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000006', '65" OLED TV',
    'The centrepiece of your living room, just in time for the new season.',
-   'https://seed.comp-pulse.test/oled-tv', 10, 'tech', 'simple-form', 'one-off', 1899,
+   'https://seed.comperflow.test/oled-tv', 10, 'tech', 'simple-form', 'one-off', 1899,
    'One 65-inch OLED television.', 'What size is the TV?', '65 inch', 'live'),
 
   ('20000000-0000-4000-8000-000000000007', 'Weekend for Two in Paris',
    'Eurostar tickets, two nights in a boutique hotel and dinner for two.',
-   'https://seed.comp-pulse.test/paris-weekend', 30, 'holidays', 'instagram', 'one-off', 1200,
+   'https://seed.comperflow.test/paris-weekend', 30, 'holidays', 'instagram', 'one-off', 1200,
    'Two nights in Paris for two people.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000008', 'Coffee for a Year',
    'A monthly coffee subscription delivered straight to your kitchen.',
-   'https://seed.comp-pulse.test/coffee-year', 2, 'food-drink', 'simple-form', 'one-off', 480,
+   'https://seed.comperflow.test/coffee-year', 2, 'food-drink', 'simple-form', 'one-off', 480,
    'Twelve months of coffee beans.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000009', 'Garden Makeover Bundle',
    'Everything you need to transform an unloved patch of grass into a garden.',
-   'https://seed.comp-pulse.test/garden-makeover', 45, 'home-garden', 'simple-form', 'one-off', 2500,
+   'https://seed.comperflow.test/garden-makeover', 45, 'home-garden', 'simple-form', 'one-off', 2500,
    'Furniture, plants and tools worth £2,500.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000010', 'Family Ticket to Alton Towers',
    'A day out for four at the UK''s biggest theme park.',
-   'https://seed.comp-pulse.test/alton-towers', 9, 'tickets', 'facebook', 'one-off', 180,
+   'https://seed.comperflow.test/alton-towers', 9, 'tickets', 'facebook', 'one-off', 180,
    'Four day tickets to Alton Towers.', NULL, NULL, 'live'),
 
   ('20000000-0000-4000-8000-000000000011', 'Win a £1,000 John Lewis Gift Card',
    'A four-figure gift card for the home department.',
-   'https://seed.comp-pulse.test/john-lewis-1000', 18, 'vouchers', 'simple-form', 'one-off', 1000,
+   'https://seed.comperflow.test/john-lewis-1000', 18, 'vouchers', 'simple-form', 'one-off', 1000,
    '£1,000 John Lewis gift card.', NULL, NULL, 'pending'),
 
   ('20000000-0000-4000-8000-000000000012', 'Dyson Airwrap Styling Set',
    'The complete Airwrap set with all attachments.',
-   'https://seed.comp-pulse.test/dyson-airwrap', 12, 'tech', 'instagram', 'one-off', 479,
+   'https://seed.comperflow.test/dyson-airwrap', 12, 'tech', 'instagram', 'one-off', 479,
    'Dyson Airwrap complete set.', NULL, NULL, 'pending'),
 
   ('20000000-0000-4000-8000-000000000013', 'Two Tickets to Glastonbury 2027',
    'Two general admission tickets for the festival.',
-   'https://seed.comp-pulse.test/glastonbury-2027', 60, 'tickets', 'twitter', 'one-off', 700,
+   'https://seed.comperflow.test/glastonbury-2027', 60, 'tickets', 'twitter', 'one-off', 700,
    'Two Glastonbury tickets.', 'Which festival is this for?', 'Glastonbury', 'pending'),
 
   ('20000000-0000-4000-8000-000000000014', '£10,000 Dream Kitchen',
    'A complete kitchen refit worth ten thousand pounds.',
-   'https://seed.comp-pulse.test/dream-kitchen', 40, 'home-garden', 'simple-form', 'one-off', 10000,
+   'https://seed.comperflow.test/dream-kitchen', 40, 'home-garden', 'simple-form', 'one-off', 10000,
    'Kitchen refit to the value of £10,000.', NULL, NULL, 'pending'),
 
   ('20000000-0000-4000-8000-000000000015', 'Free iPhone 17 Giveaway',
    'A prize that never existed, from a promoter that never answered.',
-   'https://seed.comp-pulse.test/suspicious-iphone', 25, 'tech', 'simple-form', 'one-off', 999,
+   'https://seed.comperflow.test/suspicious-iphone', 25, 'tech', 'simple-form', 'one-off', 999,
    'iPhone 17 Pro.', NULL, NULL, 'rejected'),
 
   ('20000000-0000-4000-8000-000000000016', 'Christmas Hamper',
    'A festive hamper from last season.',
-   'https://seed.comp-pulse.test/christmas-hamper', -30, 'food-drink', 'simple-form', 'one-off', 150,
+   'https://seed.comperflow.test/christmas-hamper', -30, 'food-drink', 'simple-form', 'one-off', 150,
    'Festive hamper.', NULL, NULL, 'archived')
 ),
 upserted AS (

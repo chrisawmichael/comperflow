@@ -4,7 +4,7 @@ import { AuthStore } from './auth-store';
 
 /** Shows the signed-in email with a sign-out button, or a sign-in link for anonymous visitors. */
 @Component({
-  selector: 'cp-account-menu',
+  selector: 'cf-account-menu',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `

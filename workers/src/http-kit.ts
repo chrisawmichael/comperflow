@@ -279,7 +279,7 @@ export function runService(server: Server, options: RunServiceOptions): void {
   server.listen(options.port, options.host, () => {
     const address = server.address();
     const actualPort = typeof address === 'object' && address ? address.port : options.port;
-    console.log(`Comp-Pulse ${options.name} listening on http://${options.host}:${actualPort}`);
+    console.log(`ComperFlow ${options.name} listening on http://${options.host}:${actualPort}`);
     options.onListening?.(actualPort);
   });
   async function shutdown(signal: string): Promise<void> {

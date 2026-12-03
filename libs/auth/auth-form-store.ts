@@ -1,7 +1,7 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, Observable, catchError, pipe, switchMap, tap } from 'rxjs';
-import { withRequestState } from '@comp-pulse/store-features';
+import { withRequestState } from '@comperflow/store-features';
 import type { AuthOutcome } from './auth-outcome';
 
 /** Busy, error and result state for one auth form. Each page provides its own instance. */

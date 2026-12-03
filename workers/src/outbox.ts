@@ -5,7 +5,7 @@
  */
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { IngestCompetitionPayload, IngestForumLink } from '@comp-pulse/shared-models';
+import type { IngestCompetitionPayload, IngestForumLink } from '@comperflow/shared-models';
 
 export interface OutboxEntry {
   readonly key: string;

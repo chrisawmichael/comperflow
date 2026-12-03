@@ -8,8 +8,8 @@ import {
   stripTrackingParams,
   tryCanonicalizeUrl,
 } from '../index';
-import { isMailtoLink } from '@comp-pulse/shared-models';
-import { isMailtoLink } from '@comp-pulse/shared-models';
+import { isMailtoLink } from '@comperflow/shared-models';
+import { isMailtoLink } from '@comperflow/shared-models';
 import { classifySimilarity, describeDedup } from '../dedup';
 import { URL_FIXTURES } from './url-fixtures';
 

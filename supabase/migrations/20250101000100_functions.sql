@@ -1,5 +1,5 @@
 -- =============================================================================
--- Comp-Pulse database API (migration 2 of 4)
+-- ComperFlow database API (migration 2 of 4)
 -- =============================================================================
 -- WHAT: all business logic, as Postgres functions. Two kinds:
 --   * helpers (canonicalize_url, url_sha256, competition_title_key,

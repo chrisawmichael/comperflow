@@ -5,7 +5,7 @@
  * the tracking words the user sees beside the listing; they are page controls,
  * not data.
  */
-import type { CapturedPage } from '@comp-pulse/shared-models';
+import type { CapturedPage } from '@comperflow/shared-models';
 
 export const BOOM_RADIO_PAGE: CapturedPage = {
   url: 'https://www.boomradiouk.com/win-cash1/',

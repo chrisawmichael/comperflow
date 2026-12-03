@@ -1,5 +1,5 @@
 import { InjectionToken } from '@angular/core';
-import type { AuthConfigResponse } from '@comp-pulse/shared-models';
+import type { AuthConfigResponse } from '@comperflow/shared-models';
 
 /** The parts of a Supabase session the app needs. */
 export interface AuthSessionInfo {

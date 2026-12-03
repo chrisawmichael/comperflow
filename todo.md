@@ -1,6 +1,6 @@
 # Todo
 
-Working list for Comp-Pulse. Check items off as they land; "verify" means it has not been looked at in a browser yet.
+Working list for ComperFlow. Check items off as they land; "verify" means it has not been looked at in a browser yet.
 
 ## Loading feedback
 

@@ -7,7 +7,7 @@ import {
   MAX_TERMS_TEXT_CHARS,
   type EntryFrequency,
   type TermsFindings,
-} from '@comp-pulse/shared-models';
+} from '@comperflow/shared-models';
 import { extractJsonObject } from './capture';
 import { toBoundedInt, toRequirements, toShortText } from './draft-fields';
 import { normalizeFrequency, parsePrizeValue, toIsoDate } from './extract';

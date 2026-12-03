@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildEmbeddingInput, buildExtractionPrompt, inferCategory, parseExtraction, parsePrizeValue, toIsoDate } from '../src/extract';
-import { COMPETITION_LABELS, isCompetitionCategory } from '@comp-pulse/shared-models';
-import type { RawCompetitionPost } from '@comp-pulse/shared-models';
+import { COMPETITION_LABELS, isCompetitionCategory } from '@comperflow/shared-models';
+import type { RawCompetitionPost } from '@comperflow/shared-models';
 
 const post: RawCompetitionPost = {
   sourceId: 'spec-1',

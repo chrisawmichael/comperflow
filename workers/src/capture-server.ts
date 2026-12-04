@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { createCaptureApiServer } from './capture-api';
-import { capturePage, enrichDraftFromTerms } from './capture';
+import { capturePage, enrichDraftFromTerms, resolveCaptureMaxTokens, resolveCaptureTimeoutMs } from './capture';
 import { entryUrlLoads } from './entry-url';
 import { entryProfileFromEnv, resolveEntryBrowserPath } from './entry';
 import { resolvePort, runService } from './http-kit';
@@ -31,6 +31,10 @@ const outboxDir = process.env['OUTBOX_DIR'] || fileURLToPath(new URL('../../.dat
 const spoolDir = process.env['SPOOL_DIR'] || fileURLToPath(new URL('../../.data/spool', import.meta.url));
 const llm = createLlmProvider();
 const agentLlm = createLlmProvider(process.env, { role: 'agent' });
+// Page analysis can use its own model (CAPTURE_MODEL). Terms reading keeps the chat model: its
+// small reply budget suits a fast non-reasoning model.
+const captureModel = process.env['CAPTURE_MODEL']?.trim();
+const captureLlm = captureModel ? createLlmProvider(process.env, { chatModel: captureModel }) : llm;
 
 if (!serviceKey) {
   console.warn('Warning: INGEST_SERVICE_KEY is not set, so ingest-api will refuse captured drafts and they stay queued.');
@@ -58,8 +62,10 @@ const spoolWorker = createSpoolWorker({
   log,
   process: (page) =>
     capturePage(page, {
-      llm,
+      llm: captureLlm,
       answerLlm: agentLlm,
+      maxTokens: resolveCaptureMaxTokens(),
+      timeoutMs: resolveCaptureTimeoutMs(),
       ingest: (payload) => submitter.submit(payload),
       enrichFromTerms,
       checkEntryUrl: (url) => entryUrlLoads(url),
@@ -91,7 +97,10 @@ runService(server, {
   port,
   host,
   onListening: () => {
-    console.log(`Models — capture: ${llm.chatModel} | entry: ${agentLlm.chatModel} (${llm.name})`);
+    console.log(
+      `Models — capture: ${captureLlm.chatModel} (${resolveCaptureMaxTokens()} tokens, ${resolveCaptureTimeoutMs() / 1000} s) | ` +
+        `terms: ${llm.chatModel} | entry: ${agentLlm.chatModel} (${llm.name})`,
+    );
     console.log(`Outbox: ${outboxDir} -> ${ingestUrl}`);
     console.log(
       `Spool: ${spoolDir} | ${resolveLlmConcurrency()} at once (LLM_CONCURRENCY), ${resolveMaxAttempts()} attempts, ` +

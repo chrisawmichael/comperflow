@@ -139,7 +139,7 @@ comperflow/
 │   │   ├── pipeline.ts             # Batch ingest orchestration
 │   │   └── agent.ts                # CLI ingest runner
 │   ├── specs/                      # node --test specs (services, capture, outbox, clients, …) and fixtures/
-│   ├── evals/                      # answer-finder.eval.ts (npm run eval:answers)
+│   ├── evals/                      # answer-finder.eval.ts (npm run eval:answers), capture.eval.ts (npm run eval:capture)
 │   └── package.json
 ├── scripts/
 │   ├── dev.mjs                     # read-api, ingest-api, capture-api, public app and backoffice, with a preflight check
@@ -214,7 +214,7 @@ Four chat roles plus an embedding model are configured independently, so each lo
 
 | Role | Env var | Default | Used for |
 | --- | --- | --- | --- |
-| Page capture | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings |
+| Page capture | `CAPTURE_MODEL`, else `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings. `CAPTURE_MODEL` gives page analysis its own model (for example `qwen3.5-122b-a10b`) while terms reading keeps the chat model |
 | Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form, and the capture answer lookup |
 | Forum threads | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Parsing many listings out of one thread page |
 | Reasoning | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Optional escalation for hard pages |
@@ -236,7 +236,7 @@ npm run llm:up              # capture + embedding models
 npm run llm:up -- --entry   # also the entry-agent model (large; for Enter competition and the capture answer lookup)
 npm run llm:down            # unload every model
 ```
-The script reads the same `LM_STUDIO_*` variables as the API and leaves already-loaded models alone. `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the capture model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the entry-agent model's. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for either job.
+The script reads the same `LM_STUDIO_*` and `CAPTURE_MODEL` variables as the API, from the shell or `.env`, and leaves already-loaded models alone (unload a model with `llm:down` to reload it with a new context length). `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the capture model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the entry-agent model's. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for either job.
 
 ### Constraints worth knowing
 
@@ -274,6 +274,9 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `OUTBOX_DIR` | `<repo>/.data/outbox` | Where capture-api keeps drafts it could not deliver to ingest-api yet |
 | `SPOOL_DIR` | `<repo>/.data/spool` | Where capture-api saves each captured page until the worker has processed it (`pending/`, `processing/`, `done/`, `failed/`) |
 | `CAPTURE_MAX_ATTEMPTS` | `3` | Tries per capture before it moves to `failed/` |
+| `CAPTURE_MODEL` | `LM_STUDIO_CHAT_MODEL` | Model for page analysis only. `npm run llm:up` loads it; when it is the entry-agent model it is loaded with `LM_STUDIO_AGENT_CONTEXT` |
+| `CAPTURE_MAX_TOKENS` | `4000` | Reply budget for one page analysis. A reasoning model spends tokens thinking first, so give it far more (16000) |
+| `CAPTURE_TIMEOUT_MS` | `240000` | Time limit for one page analysis call. Captures are spooled, so a long limit only slows the queue |
 | `CAPTURE_RETRY_DELAY_MS` | `60000` | Wait before a retry, multiplied by the attempts already made |
 | `SPOOL_DONE_RETENTION_DAYS` | `7` | Days a processed page stays in `done/` before it is deleted. `failed/` is never swept |
 | `SPOOL_POLL_MS` | `2000` | How often the worker lists `pending/` |
@@ -591,7 +594,7 @@ The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, r
 | `page_text` | The page text (up to 60,000 characters), kept for failed captures only and dropped on `done`. It is returned only by `/api/review/capture-page`, never in the list |
 | `captured_at`, `created_at`, `updated_at` | Timestamps |
 
-`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter and end date match (`merged`) and 3 an embedding match (`merged`).
+`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its token limit (`CAPTURE_MAX_TOKENS`, 4,000 by default) the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter and end date match (`merged`) and 3 an embedding match (`merged`).
 
 **Captures view.** `/captures` in the backoffice (admin) lists reports with Failed, Pending, Processing, Done and All tabs and counts. Each row shows the page title, the page URL and the competition link(s) as separate links (a failed capture with no entry URL shows the page URL only), the status, attempts, time, how the model read the page, why, and the forum signs it saw, error, warnings and listing decisions. "Show page text" loads the saved text of a failed capture on request. Retry and Clear (with a confirmation) act on failed captures only. Retry resets attempts to 0 and sends the file back to `pending/`.
 
@@ -928,6 +931,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run build:extension` | Build the Chrome extension into `apps/comperflow-extension/dist` |
 | `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` because libs have no test target and lib spec globs were not picked up |
 | `npm run test:core` | `node --test` specs for `libs/ingest-core`, `workers` and the extension page text (`apps/comperflow-extension/specs`) |
+| `npm run eval:capture --workspace comperflow-workers -- [model] [runs] [filter]` | Compare capture models on five saved pages (four MSE threads, one promoter page): checks the page type, the entry URL and that the prize description keeps every item. Stores nothing. The model defaults to `CAPTURE_MODEL`, then `LM_STUDIO_CHAT_MODEL`; `CAPTURE_MAX_TOKENS` and `CAPTURE_TIMEOUT_MS` apply. Prints each page's reason, prize and description |
 | `npm run eval:answers --workspace comperflow-workers -- [agent\|chat] [runs] [filter]` | Measure the capture answer lookup against the real model: 17 questions over the saved fixture pages, including traps where the page has a related fact but not the answer. Needs LM Studio and the model loaded. Takes about 30 minutes on the agent model |
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |

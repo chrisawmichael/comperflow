@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   PAGE_ANALYSIS_SCHEMA,
+  CAPTURE_MAX_TOKENS,
+  CAPTURE_TIMEOUT_MS,
   TRUNCATED_REPLY_MESSAGE,
+  analysePage,
   buildPageAnalysisPrompt,
   captureWarnings,
   capturePage,
@@ -11,6 +14,8 @@ import {
   enrichDraftFromTerms,
   parsePageAnalysis,
   parseSuggestedLabel,
+  resolveCaptureMaxTokens,
+  resolveCaptureTimeoutMs,
 } from '../src/capture';
 import { LlmTruncatedError } from '../src/llm-types';
 import { DraftQueuedError } from '../src/outbox-flusher';
@@ -1196,5 +1201,35 @@ describe('entry URL cleanup', () => {
     assert.deepEqual(sent, ['https://acme.example/win']);
     // Nothing was stripped from this link, so there was nothing to check.
     assert.equal(checked.length, 1);
+  });
+});
+
+describe('capture model limits', () => {
+  it('reads CAPTURE_MAX_TOKENS and CAPTURE_TIMEOUT_MS, falling back to the defaults', () => {
+    assert.equal(resolveCaptureMaxTokens(undefined), CAPTURE_MAX_TOKENS);
+    assert.equal(resolveCaptureTimeoutMs(undefined), CAPTURE_TIMEOUT_MS);
+    assert.equal(resolveCaptureMaxTokens('16000'), 16000);
+    assert.equal(resolveCaptureTimeoutMs('600000'), 600000);
+    for (const raw of ['', '0', '-5', 'lots']) {
+      assert.equal(resolveCaptureMaxTokens(raw), CAPTURE_MAX_TOKENS, raw);
+      assert.equal(resolveCaptureTimeoutMs(raw), CAPTURE_TIMEOUT_MS, raw);
+    }
+  });
+
+  it('passes the limits to the model call', async () => {
+    const seen: { maxTokens?: number; timeoutMs?: number }[] = [];
+    const llm = {
+      complete: async (request: { maxTokens?: number; timeoutMs?: number }) => {
+        seen.push({ maxTokens: request.maxTokens, timeoutMs: request.timeoutMs });
+        return JSON.stringify({ forumSignals: [], reason: 'nothing', pageType: 'other', forum: null, competitions: [] });
+      },
+      embed: async () => [],
+    } as never;
+    const analysis = await analysePage({ url: 'https://example.com/', title: 'T', text: 'x' }, llm, {
+      maxTokens: 16000,
+      timeoutMs: 600000,
+    });
+    assert.equal(analysis.pageType, 'other');
+    assert.deepEqual(seen, [{ maxTokens: 16000, timeoutMs: 600000 }]);
   });
 });

@@ -14,7 +14,8 @@
     "ingest": "node --import tsx src/agent.ts",
     "test": "node --import tsx --test \"specs/*.spec.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "eval:answers": "node --env-file-if-exists=../.env --import tsx evals/answer-finder.eval.ts"
+    "eval:answers": "node --env-file-if-exists=../.env --import tsx evals/answer-finder.eval.ts",
+    "eval:capture": "node --env-file-if-exists=../.env --import tsx evals/capture.eval.ts"
   },
   "dependencies": {
     "@comperflow/ingest-core": "*",

@@ -18,7 +18,10 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const TASKS = [
   { name: 'read', script: 'api:read' },
@@ -33,8 +36,13 @@ if (!process.env.INGEST_SERVICE_KEY) {
   process.env.INGEST_SERVICE_KEY = randomBytes(32).toString('hex');
   console.log('[dev] INGEST_SERVICE_KEY not set; generated a random one for this run');
 }
-const CHAT = process.env.LM_STUDIO_CHAT_MODEL || 'gemma-3-27b-it-qat';
-const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic-embed-text-v1.5';
+// The services read .env themselves; the preflight reads it too so it checks the same models.
+const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
+const fileEnv = existsSync(ENV_FILE) ? parseEnv(readFileSync(ENV_FILE, 'utf8')) : {};
+const setting = (name) => process.env[name] || fileEnv[name];
+const CHAT = setting('LM_STUDIO_CHAT_MODEL') || 'gemma-3-27b-it-qat';
+const EMBEDDING = setting('LM_STUDIO_EMBEDDING_MODEL') || 'text-embedding-nomic-embed-text-v1.5';
+const CAPTURE = setting('CAPTURE_MODEL')?.trim() || CHAT;
 
 /** Resolves true when something accepts a TCP connection on the port. */
 function portOpen(port) {
@@ -60,7 +68,7 @@ async function preflight() {
     if (!ps.error && ps.status === 0) {
       try {
         const loaded = new Set(JSON.parse(ps.stdout).map((model) => model.identifier));
-        for (const model of [CHAT, EMBEDDING]) {
+        for (const model of new Set([CHAT, CAPTURE, EMBEDDING])) {
           if (!loaded.has(model)) {
             warnings.push(`Model "${model}" is not loaded. It will load on first use with the small default context. Run: npm run llm:up`);
           }

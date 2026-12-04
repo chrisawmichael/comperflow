@@ -12,15 +12,26 @@
  * every time the embedding model is called. Loading explicitly avoids all three.
  *
  * Model names and the context size come from the same environment variables the
- * API reads (LM_STUDIO_CHAT_MODEL, LM_STUDIO_AGENT_MODEL,
- * LM_STUDIO_EMBEDDING_MODEL), so the two never disagree. Models that are already
+ * API reads (LM_STUDIO_CHAT_MODEL, LM_STUDIO_AGENT_MODEL, CAPTURE_MODEL,
+ * LM_STUDIO_EMBEDDING_MODEL), read from .env as the services do, so the two never
+ * disagree. A CAPTURE_MODEL equal to the agent model loads the agent model even without --entry. Models that are already
  * loaded are left alone. Requires the `lms` CLI that ships with LM Studio.
  */
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// Read the repo's .env like the services do (variables already set in the shell win).
+const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
+if (existsSync(ENV_FILE)) {
+  process.loadEnvFile(ENV_FILE);
+}
 
 const CHAT = process.env.LM_STUDIO_CHAT_MODEL || 'gemma-3-27b-it-qat';
 const AGENT = process.env.LM_STUDIO_AGENT_MODEL || 'qwen3.5-122b-a10b';
 const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic-embed-text-v1.5';
+// Page analysis can use its own model (CAPTURE_MODEL); unset means the chat model does it.
+const CAPTURE = process.env.CAPTURE_MODEL?.trim() || CHAT;
 // A captured page is up to 24,000 characters (about 6,000 tokens) plus the schema and the reply.
 const CHAT_CONTEXT = process.env.LM_STUDIO_CHAT_CONTEXT || '32768';
 // The entry-agent model also runs the capture answer lookup, which sends the page and reasons at length.
@@ -78,7 +89,12 @@ function ensureLoaded(model, extra = []) {
 
 ensureLoaded(CHAT, ['--context-length', CHAT_CONTEXT]);
 ensureLoaded(EMBEDDING);
-if (args.has('--entry')) {
+// A capture model that is the entry-agent model is loaded as the agent, with the agent context.
+const captureIsAgent = CAPTURE === AGENT;
+if (args.has('--entry') || captureIsAgent) {
   ensureLoaded(AGENT, ['--context-length', AGENT_CONTEXT]);
+}
+if (CAPTURE !== CHAT && !captureIsAgent) {
+  ensureLoaded(CAPTURE, ['--context-length', CHAT_CONTEXT]);
 }
 console.log('[llm:up] ready');

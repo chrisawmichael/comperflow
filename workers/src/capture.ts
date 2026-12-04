@@ -652,23 +652,37 @@ export interface CaptureDependencies {
   readonly checkEntryUrl?: (url: string) => Promise<boolean>;
   readonly onWarning?: (message: string) => void;
   readonly maxCompetitions?: number;
+  /** Reply budget for the page analysis call; CAPTURE_MAX_TOKENS by default. */
+  readonly maxTokens?: number;
+  /** Time limit for the page analysis call; CAPTURE_TIMEOUT_MS by default. */
+  readonly timeoutMs?: number;
+}
+
+export interface AnalysePageOptions {
+  readonly maxTokens?: number;
+  readonly timeoutMs?: number;
+  readonly maxCompetitions?: number;
 }
 
 /**
- * Classifies one captured page and pushes every listing it contains through the
- * existing dedup funnel. A single bad listing never aborts the capture.
+ * The model call and the parse, with no side effects: classifies the page and returns its
+ * listings. capturePage stores them; the capture eval only compares them.
  */
-export async function capturePage(page: CapturedPage, deps: CaptureDependencies): Promise<CaptureResult> {
+export async function analysePage(
+  page: CapturedPage,
+  llm: LlmProvider,
+  options: AnalysePageOptions = {},
+): Promise<ParsedPageAnalysis> {
   let content: string;
   try {
-    content = await deps.llm.complete({
+    content = await llm.complete({
       system: SYSTEM_PROMPT,
       user: buildPageAnalysisPrompt(page),
       schema: PAGE_ANALYSIS_SCHEMA,
       schemaName: 'page_analysis',
       temperature: 0.1,
-      maxTokens: CAPTURE_MAX_TOKENS,
-      timeoutMs: 240_000,
+      maxTokens: options.maxTokens ?? resolveCaptureMaxTokens(),
+      timeoutMs: options.timeoutMs ?? resolveCaptureTimeoutMs(),
     });
   } catch (error) {
     if (error instanceof LlmTruncatedError) {
@@ -676,9 +690,20 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
     }
     throw error;
   }
+  return parsePageAnalysis(content, page, options.maxCompetitions ?? MAX_CAPTURED_LISTINGS);
+}
 
+/**
+ * Classifies one captured page and pushes every listing it contains through the
+ * existing dedup funnel. A single bad listing never aborts the capture.
+ */
+export async function capturePage(page: CapturedPage, deps: CaptureDependencies): Promise<CaptureResult> {
   const maxCompetitions = deps.maxCompetitions ?? MAX_CAPTURED_LISTINGS;
-  const analysis = parsePageAnalysis(content, page, maxCompetitions);
+  const analysis = await analysePage(page, deps.llm, {
+    maxTokens: deps.maxTokens,
+    timeoutMs: deps.timeoutMs,
+    maxCompetitions,
+  });
   const warnings = captureWarnings(page, analysis, maxCompetitions);
   const drafts = await keepWorkingEntryUrls(analysis.competitions, analysis.originalUrls, deps.checkEntryUrl, (message) => {
     warnings.push(message);
@@ -791,6 +816,24 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
 
 /** Reply budget for the capture call. A page whose listings do not fit is reported, not half-saved. */
 export const CAPTURE_MAX_TOKENS = 4000;
+/** Default time limit for one page analysis call. */
+export const CAPTURE_TIMEOUT_MS = 240_000;
+
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(raw ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * The page analysis reply budget. A reasoning model (qwen3.5-122b-a10b, say) spends tokens thinking
+ * before it answers, so it needs far more than the 4000 default; set CAPTURE_MAX_TOKENS for it.
+ */
+export const resolveCaptureMaxTokens = (raw: string | undefined = process.env['CAPTURE_MAX_TOKENS']): number =>
+  positiveInt(raw, CAPTURE_MAX_TOKENS);
+
+/** The page analysis time limit in ms (CAPTURE_TIMEOUT_MS); captures are spooled, so nothing waits on it. */
+export const resolveCaptureTimeoutMs = (raw: string | undefined = process.env['CAPTURE_TIMEOUT_MS']): number =>
+  positiveInt(raw, CAPTURE_TIMEOUT_MS);
 
 /** Shown when the model's reply was cut off: nothing is saved, and the user is told why. */
 export const TRUNCATED_REPLY_MESSAGE =

@@ -29,6 +29,7 @@ export interface SpoolRecord {
   /** How the model classified the page; absent until processed (and in files spooled before this field). */
   readonly pageType?: CapturePageType | null;
   readonly pageReason?: string | null;
+  readonly pageSignals?: readonly string[];
 }
 
 export interface SpoolFile {
@@ -119,6 +120,7 @@ export function toReportEvent(record: SpoolRecord, updatedAt: string): CaptureRe
     entryUrl: record.competitions[0]?.url ?? null,
     pageType: record.pageType ?? null,
     pageReason: record.pageReason ?? null,
+    pageSignals: record.pageSignals ?? [],
     capturedAt: record.page.capturedAt,
     status: record.status,
     attempts: record.attempts,

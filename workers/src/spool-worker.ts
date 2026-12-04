@@ -156,7 +156,7 @@ export function createSpoolWorker(options: SpoolWorkerOptions): SpoolWorker {
     }
     const notSaved = result.errors.map((message) => `Not saved: ${message}`);
     const warnings = [...result.warnings, ...notSaved];
-    const classified: SpoolRecord = { ...record, pageType: result.pageType, pageReason: result.reason || null };
+    const classified: SpoolRecord = { ...record, pageType: result.pageType, pageReason: result.reason || null, pageSignals: result.forumSignals };
     if (isFailure(result)) {
       await failOrRetry(name, classified, result.errors.join('; '), warnings);
       return;

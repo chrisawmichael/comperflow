@@ -96,7 +96,8 @@ comperflow/
 │   │   ├── 20250101002300_comments_and_reports.sql # bounded comments, competition_reports
 │   │   ├── 20250101002400_server_filters.sql # directory chip filters in SQL, route facets
 │   │   ├── 20250101002500_capture_reports.sql # capture_reports: the spool's report for the backoffice
-│   │   └── 20250101002600_capture_page_type.sql # capture_reports keeps the model's page type and reason
+│   │   ├── 20250101002600_capture_page_type.sql # capture_reports keeps the model's page type and reason
+│   │   └── 20250101002700_capture_page_signals.sql # capture_reports keeps the forum signs the model saw
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -582,7 +583,7 @@ The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, r
 | --- | --- |
 | `page_url`, `page_title` | The page the capture was taken from (a forum thread, say) |
 | `entry_url` | The first extracted listing's own entry link; null when none was produced. It can differ from `page_url` |
-| `page_type`, `page_reason` | How the model classified the page (`competition`, `forum` or `other`) and its one-line reason; null until processed. A forum thread read as `competition` explains a wrong entry URL |
+| `page_type`, `page_reason`, `page_signals` | How the model classified the page (`competition`, `forum` or `other`), its two or three sentence reason (who published the page and where people enter, up to 1000 characters), and the signs it listed that the page is a forum (usernames, post counts, "Quote" links, a forum url). The model writes the signals and the reason before it picks the type. Null or empty until processed. A forum thread read as `competition` explains a wrong entry URL |
 | `competitions` | One object per listing: `competitionId`, `title`, `url` (that listing's own entry link), `decision` |
 | `status`, `attempts`, `error`, `warnings` | Where the capture is and why it failed |
 | `page_text` | The page text (up to 60,000 characters), kept for failed captures only and dropped on `done`. It is returned only by `/api/review/capture-page`, never in the list |
@@ -590,7 +591,7 @@ The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, r
 
 `decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter and end date match (`merged`) and 3 an embedding match (`merged`).
 
-**Captures view.** `/captures` in the backoffice (admin) lists reports with Failed, Pending, Processing, Done and All tabs and counts. Each row shows the page title, the page URL and the competition link(s) as separate links (a failed capture with no entry URL shows the page URL only), the status, attempts, time, how the model read the page and why, error, warnings and listing decisions. "Show page text" loads the saved text of a failed capture on request. Retry and Clear (with a confirmation) act on failed captures only. Retry resets attempts to 0 and sends the file back to `pending/`.
+**Captures view.** `/captures` in the backoffice (admin) lists reports with Failed, Pending, Processing, Done and All tabs and counts. Each row shows the page title, the page URL and the competition link(s) as separate links (a failed capture with no entry URL shows the page URL only), the status, attempts, time, how the model read the page, why, and the forum signs it saw, error, warnings and listing decisions. "Show page text" loads the saved text of a failed capture on request. Retry and Clear (with a confirmation) act on failed captures only. Retry resets attempts to 0 and sends the file back to `pending/`.
 
 ### POST /api/extension/enter
 
@@ -826,7 +827,9 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `capture_reports` (one row per spooled capture) and `api_report_capture`, `api_clear_capture`, `api_review_captures` and `api_get_capture_page`.
 27. **`supabase/migrations/20250101002600_capture_page_type.sql`**
    * **Purpose:** Adds `page_type` and `page_reason` to `capture_reports` and redefines `api_report_capture` and `api_review_captures` to write and return them. Safe to re-run.
-28. **`supabase/seed.sql`**
+28. **`supabase/migrations/20250101002700_capture_page_signals.sql`**
+   * **Purpose:** Adds `page_signals` (jsonb array) to `capture_reports`, lets `page_reason` hold 1000 characters, and redefines `api_report_capture` and `api_review_captures` for both. Safe to re-run.
+29. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
 Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are eighteen `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 25 (`api_list_competitions`). The services call seventeen of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.

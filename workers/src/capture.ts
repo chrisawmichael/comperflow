@@ -89,9 +89,12 @@ const DRAFT_SCHEMA: JsonSchema = {
 /** Schema the classifier must satisfy; also enforced by the model's JSON grammar. */
 export const PAGE_ANALYSIS_SCHEMA: JsonSchema = {
   type: 'object',
+  // Order matters: the model writes fields in this order, so it lists what it saw and explains
+  // itself before it commits to a pageType. Both are kept in the capture report for debugging.
   properties: {
-    pageType: { type: 'string', enum: ['competition', 'forum', 'other'] },
+    forumSignals: { type: 'array', items: { type: 'string' } },
     reason: { type: 'string' },
+    pageType: { type: 'string', enum: ['competition', 'forum', 'other'] },
     forum: {
       anyOf: [
         {
@@ -105,7 +108,7 @@ export const PAGE_ANALYSIS_SCHEMA: JsonSchema = {
     },
     competitions: { type: 'array', items: DRAFT_SCHEMA },
   },
-  required: ['pageType', 'reason', 'forum', 'competitions'],
+  required: ['forumSignals', 'reason', 'pageType', 'forum', 'competitions'],
   additionalProperties: false,
 };
 
@@ -121,6 +124,17 @@ const SYSTEM_PROMPT =
 export function buildPageAnalysisPrompt(page: CapturedPage, today = new Date().toISOString().slice(0, 10)): string {
   const text = page.text.slice(0, MAX_CAPTURE_TEXT_CHARS);
   return `Classify this page and extract any competitions on it. Today is ${today}.
+
+Classify in this order, before anything else:
+1. forumSignals: list every sign that this page is a forum or discussion page, each as a short quote or
+   description of what you saw. Check the page url and title first (words such as forum, forums, discussion,
+   thread, topic, community, board), then the text: usernames, post counts, member badges, "Quote", "Reply"
+   or "Report" links, replies from other people, a comment or reply box. An empty array means you saw none.
+2. reason: two or three plain sentences saying who published this page (the promoter, or someone posting
+   about a promoter's competition), which forumSignals decided it, and where people actually enter.
+3. pageType: "forum" whenever forumSignals shows the page is a discussion page, even when a post quotes the
+   promoter's own competition text word for word ("We're giving one lucky reader…") and even when the thread
+   is about a single competition. Quoted promoter text does not make a thread the promoter's page.
 
 Rules:
 - pageType "competition": the page is itself a prize draw, giveaway or competition entry page run by the promoter. A forum thread that merely reports a competition is not one.
@@ -178,6 +192,23 @@ ${text}
 </page>`;
 }
 
+/** Room for the two or three sentences the prompt asks for. */
+export const MAX_REASON_CHARS = 1000;
+const MAX_FORUM_SIGNALS = 12;
+const MAX_FORUM_SIGNAL_CHARS = 160;
+
+/** The model's forum signals as short strings; anything that is not a string is dropped. */
+function toForumSignals(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim().slice(0, MAX_FORUM_SIGNAL_CHARS))
+    .filter((item) => item.length > 0)
+    .slice(0, MAX_FORUM_SIGNALS);
+}
+
 function escapeAttribute(value: string): string {
   return value.replace(/[<>"]/g, '');
 }
@@ -185,6 +216,8 @@ function escapeAttribute(value: string): string {
 export interface ParsedPageAnalysis {
   readonly pageType: CapturePageType;
   readonly reason: string;
+  /** What the model saw that marks the page as a discussion page; kept for debugging. */
+  readonly forumSignals: readonly string[];
   readonly forum: CaptureForum | null;
   readonly competitions: readonly ExtractedCompetitionDraft[];
   readonly skipped: number;
@@ -206,7 +239,8 @@ export function parsePageAnalysis(
 ): ParsedPageAnalysis {
   const record = extractJsonObject(content);
   const pageType = toPageType(record['pageType']);
-  const reason = typeof record['reason'] === 'string' ? record['reason'].trim().slice(0, 240) : '';
+  const reason = typeof record['reason'] === 'string' ? record['reason'].trim().slice(0, MAX_REASON_CHARS) : '';
+  const forumSignals = toForumSignals(record['forumSignals']);
 
   const forum = pageType === 'forum' ? toForum(record['forum']) : null;
   const rawItems = Array.isArray(record['competitions']) ? record['competitions'] : [];
@@ -246,6 +280,7 @@ export function parsePageAnalysis(
   return {
     pageType,
     reason,
+    forumSignals,
     forum,
     competitions: withAnswers.drafts,
     skipped,
@@ -737,6 +772,7 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
   return {
     pageType: analysis.pageType,
     reason: analysis.reason,
+    forumSignals: analysis.forumSignals,
     forum: analysis.forum,
     captured,
     skipped: analysis.skipped,

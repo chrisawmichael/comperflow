@@ -79,6 +79,11 @@
               @if (capture.pageReason) {
                 <p class="item__reason" data-testid="capture-page-reason">{{ capture.pageReason }}</p>
               }
+              @if (capture.pageType) {
+                <p class="item__reason" data-testid="capture-page-signals">
+                  Forum signs seen: {{ capture.pageSignals.length > 0 ? capture.pageSignals.join('; ') : 'none' }}
+                </p>
+              }
               @if (capture.error) {
                 <p class="item__error" data-testid="capture-error">{{ capture.error }}</p>
               }

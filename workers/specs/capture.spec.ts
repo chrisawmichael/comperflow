@@ -398,6 +398,18 @@ describe('capture entry link of a competition page', () => {
     assert.match(prompt, /includes a thread about\s+a single competition/);
     assert.match(prompt, /A forum thread that merely reports a competition is not one/);
   });
+  it('asks for forum signals and a reason before the page type, and keeps them', () => {
+    assert.deepEqual(Object.keys((PAGE_ANALYSIS_SCHEMA['properties'] ?? {}) as object).slice(0, 3), ['forumSignals', 'reason', 'pageType']);
+    assert.match(buildPageAnalysisPrompt(page), /Quoted promoter text does not make a thread the promoter's page/);
+    const content = JSON.stringify({
+      ...JSON.parse(reply({})),
+      forumSignals: ['Posts: 23,446', '  ', 42, 'Quote and Report links'],
+      reason: 'r'.repeat(1500),
+    });
+    const parsed = parsePageAnalysis(content, page);
+    assert.deepEqual(parsed.forumSignals, ['Posts: 23,446', 'Quote and Report links']);
+    assert.equal(parsed.reason.length, 1000);
+  });
   it('tells the model to use the off-site link when a page sends readers to another website to enter', () => {
     const prompt = buildPageAnalysisPrompt(page);
     assert.match(prompt, /sends readers to another website to enter or to read the full competition/);

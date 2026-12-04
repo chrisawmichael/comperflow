@@ -45,6 +45,7 @@ const listing = (over: Partial<CapturedListing> = {}): CapturedListing => ({
 const result = (over: Partial<CaptureResult> = {}): CaptureResult => ({
   pageType: 'competition',
   reason: 'entry page',
+  forumSignals: [],
   forum: null,
   captured: [listing()],
   skipped: 0,
@@ -137,10 +138,13 @@ describe('spool worker', () => {
   });
   it('keeps how the model classified the page, in the done file and the report', async () => {
     await spool.submit(page('https://forum.example/thread/2'));
-    await drain(make(async () => result({ pageType: 'forum', reason: 'A thread about one competition.' })));
+    await drain(
+      make(async () => result({ pageType: 'forum', reason: 'A thread about one competition.', forumSignals: ['Posts: 23,446'] })),
+    );
     const done = events.at(-1);
     assert.equal(done?.pageType, 'forum');
     assert.equal(done?.pageReason, 'A thread about one competition.');
+    assert.deepEqual(done?.pageSignals, ['Posts: 23,446']);
     assert.equal(events[0].pageType, null);
     const stored = JSON.parse(await readFile(join(dir, 'done', (await list('done'))[0]), 'utf8')) as SpoolRecord;
     assert.equal(stored.pageType, 'forum');

@@ -1,5 +1,5 @@
 /**
- * Integration tests for capture_reports (migrations 20250101002500 and 20250101002600).
+ * Integration tests for capture_reports (migrations 20250101002500 to 20250101002700).
  * Run with `npm run test:db` after `npm run db:apply`.
  */
 import assert from 'node:assert/strict';
@@ -63,14 +63,28 @@ describe('capture_reports', () => {
   });
 
   it('keeps the page type and reason, and stores an unknown page type as null', async () => {
-    const e = event({ status: 'done', pageType: 'forum', pageReason: 'A thread about one competition.' });
+    const e = event({
+      status: 'done',
+      pageType: 'forum',
+      pageReason: 'A thread about one competition.',
+      pageSignals: ['Posts: 23,446', 'Quote link'],
+    });
     await call('api_report_capture', e);
     let { items } = await list();
     assert.equal(items[0].pageType, 'forum');
     assert.equal(items[0].pageReason, 'A thread about one competition.');
+    assert.deepEqual(items[0].pageSignals, ['Posts: 23,446', 'Quote link']);
     await call('api_report_capture', { ...e, pageType: 'blog', updatedAt: '2025-01-01T10:01:00.000Z' });
     ({ items } = await list());
     assert.equal(items[0].pageType, null);
+  });
+
+  it('keeps a reason of up to 1000 characters and treats non-array signals as none', async () => {
+    const e = event({ status: 'done', pageReason: 'x'.repeat(1200), pageSignals: 'not a list' });
+    await call('api_report_capture', e);
+    const { items } = await list();
+    assert.equal(items[0].pageReason?.length, 1000);
+    assert.deepEqual(items[0].pageSignals, []);
   });
   it('inserts a capture with both URLs and its listings', async () => {
     const e = event({

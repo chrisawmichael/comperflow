@@ -14,8 +14,10 @@ export interface CaptureListingRef {
 export interface CaptureReportEvent {
   /** How the model classified the page; null until the capture has been processed. */
   readonly pageType: CapturePageType | null;
-  /** The model's one-line reason for that classification; null until processed. */
+  /** The model's reason for that classification; null until processed. */
   readonly pageReason: string | null;
+  /** Signs the model saw that the page is a forum or discussion page; empty until processed. */
+  readonly pageSignals: readonly string[];
   readonly id: string;
   /** The page the capture was taken from (a forum thread, say). */
   readonly pageUrl: string;

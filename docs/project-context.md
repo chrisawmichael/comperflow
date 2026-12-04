@@ -61,7 +61,7 @@ comperflow/
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions (27 files, newest definition wins)
+│   ├── migrations/              # Schema + api_* Postgres functions (28 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │

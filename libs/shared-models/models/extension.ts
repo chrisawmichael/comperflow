@@ -54,8 +54,10 @@ export interface CapturedListing {
 
 export interface CaptureResult {
   readonly pageType: CapturePageType;
-  /** One sentence explaining the classification, shown in the panel. */
+  /** The model's explanation of the classification: who published the page and where people enter. */
   readonly reason: string;
+  /** Signs the model saw that the page is a forum or discussion page (empty when it saw none). */
+  readonly forumSignals: readonly string[];
   readonly forum: CaptureForum | null;
   readonly captured: readonly CapturedListing[];
   /** Listings the model proposed but that had no usable title or URL. */

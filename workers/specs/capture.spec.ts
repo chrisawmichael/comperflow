@@ -375,6 +375,11 @@ describe('capture entry link of a competition page', () => {
     assert.equal(parsed.competitions[0].url, mumsnet.url);
   });
 
+  it('tells the model a forum thread about one competition is still a forum page', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /includes a thread about\s+a single competition/);
+    assert.match(prompt, /A forum thread that merely reports a competition is not one/);
+  });
   it('tells the model a competition page uses its own address', () => {
     assert.match(buildPageAnalysisPrompt(page), /For a "competition" page, url is this page's own address/);
   });

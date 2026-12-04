@@ -123,8 +123,11 @@ export function buildPageAnalysisPrompt(page: CapturedPage, today = new Date().t
   return `Classify this page and extract any competitions on it. Today is ${today}.
 
 Rules:
-- pageType "competition": the page is itself a prize draw, giveaway or competition entry page.
-- pageType "forum": a discussion thread where users post competitions.
+- pageType "competition": the page is itself a prize draw, giveaway or competition entry page run by the promoter. A forum thread that merely reports a competition is not one.
+- pageType "forum": a discussion thread where users post competitions. This includes a thread about
+  a single competition: if the page is a forum or discussion page (posts, usernames, replies, a comment
+  box) it is "forum" even when the first post is one competition. The competition's own page is the site
+  the post links to, never the thread itself.
 - pageType "other": anything else (news article, product page, directory index, login wall).
 - For "competition", competitions must contain exactly ONE item describing this page.
 - For "forum", return one item per distinct competition mentioned, using that competition's own

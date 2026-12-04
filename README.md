@@ -511,7 +511,7 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | POST | `/api/extension/capture` | none | Save a captured page to the spool; `202 { captureId, status: "received" }` |
 | POST | `/api/review/captures` | `api_review_captures` | List capture reports with a status filter and counts, without page text (admin) |
 | POST | `/api/review/capture-page` | `api_get_capture_page` | The page text of one failed capture (`{ id }`, admin) |
-| POST | `/api/review/competition-captures` | `api_competition_captures` | Every page a listing was captured from (`{ competitionId }`, admin), newest first: `pageUrl`, `pageTitle`, `pageType`, `status`, `capturedAt`. The page URL and title come from the browser tab, not the model. The review editor lists them under "Captured from" |
+| POST | `/api/review/competition-captures` | `api_competition_captures` | Every page a listing was captured from (`{ competitionId }`, admin), newest first: `pageUrl`, `pageTitle`, `pageType`, `status`, `capturedAt`. The page URL and title come from the browser tab, not the model. The review editor lists them under "Captured from", one row per page: a forum link with the same URL (ignoring the `#fragment`) is merged into the capture's row and gives it the forum name |
 | POST | `/api/review/capture-retry` | none (calls ingest-api) | Move a failed capture back to `pending/` with attempts reset (`{ captureId }`, admin) |
 | POST | `/api/review/capture-clear` | none (calls ingest-api) | Delete a failed capture's file and report row (`{ captureId }`, admin) |
 | POST | `/api/ingest/captures` | `api_report_capture` | ingest-api: upsert a capture report row by id; an older `updatedAt` is ignored (service key) |

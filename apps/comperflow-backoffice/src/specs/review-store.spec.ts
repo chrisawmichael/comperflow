@@ -255,6 +255,45 @@ describe('ReviewStore', () => {
     expect(api.competitionCapturesCalls.at(-1)).toBe(store.selectedId());
   });
 
+  it('shows a forum thread that was also a capture page once, with the forum name', async () => {
+    api.capturePages = [
+      {
+        id: 'cap-1',
+        pageUrl: 'https://forums.example.com/thread/1#latest',
+        pageTitle: 'E: 21/12 Win a thing — Forum',
+        pageType: 'forum',
+        status: 'done',
+        capturedAt: '2026-12-04T13:37:00.000Z',
+      },
+    ];
+    api.forums = [
+      {
+        id: 'cf-1',
+        forumId: 'f-1',
+        forumSlug: 'mse',
+        forumName: 'MoneySavingExpert',
+        threadUrl: 'https://forums.example.com/thread/1',
+        threadTitle: 'E: 21/12 Win a thing — Forum',
+        discoveredAt: '2026-12-04T13:37:00.000Z',
+      },
+      {
+        id: 'cf-2',
+        forumId: 'f-1',
+        forumSlug: 'mse',
+        forumName: 'MoneySavingExpert',
+        threadUrl: 'https://forums.example.com/thread/2',
+        threadTitle: 'An older thread',
+        discoveredAt: '2026-11-01T09:00:00.000Z',
+      },
+    ];
+    store.load();
+    await settle();
+    expect(store.capturedFrom().map((row) => [row.label, row.url, row.capturedAt])).toEqual([
+      ['MoneySavingExpert', 'https://forums.example.com/thread/1#latest', '2026-12-04T13:37:00.000Z'],
+      ['MoneySavingExpert', 'https://forums.example.com/thread/2', null],
+    ]);
+  });
+
   it('restores the original draft on reset', () => {
     store.load();
     const original = store.draft();

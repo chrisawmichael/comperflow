@@ -53,25 +53,17 @@
       }
     </div>
 
-    @if (store.forums().length > 0 || store.capturePages().length > 0) {
+    @if (store.capturedFrom().length > 0) {
       <div class="channels" data-testid="selected-forums">
         <h3>Captured from</h3>
         <ul>
-          @for (capture of store.capturePages(); track capture.id) {
-            <li data-testid="capture-page">
-              <span class="source">{{ capture.pageType ?? 'page' }}</span>
-              <span class="origin">{{ formatDateTime(capture.capturedAt) }}</span>
-              <a [href]="capture.pageUrl" target="_blank" rel="noopener noreferrer nofollow">
-                {{ capture.pageTitle || capture.pageUrl }}
-              </a>
-            </li>
-          }
-          @for (forum of store.forums(); track forum.id) {
-            <li>
-              <span class="source">{{ forum.forumName }}</span>
-              <a [href]="forum.threadUrl" target="_blank" rel="noopener noreferrer nofollow">
-                {{ forum.threadTitle || forum.threadUrl }}
-              </a>
+          @for (row of store.capturedFrom(); track row.id) {
+            <li data-testid="captured-from">
+              <span class="source">{{ row.label }}</span>
+              @if (row.capturedAt) {
+                <span class="origin">{{ formatDateTime(row.capturedAt) }}</span>
+              }
+              <a [href]="row.url" target="_blank" rel="noopener noreferrer nofollow">{{ row.title }}</a>
             </li>
           }
         </ul>

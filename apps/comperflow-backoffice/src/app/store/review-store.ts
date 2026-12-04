@@ -16,6 +16,8 @@ import { EMPTY, catchError, forkJoin, of, pipe, switchMap, tap } from 'rxjs';
 import {
   actionLabel,
   availableActions,
+  capturedFromRows,
+  type CapturedFromRow,
   detailIssue,
   draftFromCompetition,
   overridesFromDraft,
@@ -67,6 +69,10 @@ export const ReviewStore = signalStore(
     forums: computed<readonly CompetitionForum[]>(() => _detail.value()?.forums ?? []),
     /** Pages the selected listing was captured from, taken from the tab by capture-api (no model involved). */
     capturePages: computed<readonly CompetitionCapturePage[]>(() => _capturePages.value()?.items ?? []),
+    /** Capture pages and forum links merged: one row per page, see capturedFromRows. */
+    capturedFrom: computed<readonly CapturedFromRow[]>(() =>
+      capturedFromRows(_capturePages.value()?.items ?? [], _detail.value()?.forums ?? []),
+    ),
     loadingChannels: computed(() => _detail.isLoading()),
     actions: computed<readonly ReviewAction[]>(() => {
       const status = selected()?.status;

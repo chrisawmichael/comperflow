@@ -1,7 +1,9 @@
 import type {
   Competition,
+  CompetitionCapturePage,
   CompetitionCategory,
   CompetitionChannel,
+  CompetitionForum,
   CompetitionLabel,
   CompetitionStatus,
   EntryFrequency,
@@ -237,6 +239,64 @@ export function channelOrigin(channel: CompetitionChannel): string {
   }
   return 'Original';
 }
+/** One page a listing was captured from, as shown under "Captured from". */
+export interface CapturedFromRow {
+  readonly id: string;
+  /** The forum name when the page is a known forum thread, else the model's page type. */
+  readonly label: string;
+  /** Capture time; null for a forum link with no capture report (captured before the spool). */
+  readonly capturedAt: string | null;
+  readonly url: string;
+  readonly title: string;
+}
+
+/** A URL without its fragment or trailing slash, so `thread#latest` and `thread` compare equal. */
+function pageKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`;
+  } catch {
+    return url.split('#')[0].replace(/\/+$/, '');
+  }
+}
+
+/**
+ * Capture pages and forum links describe the same thing when they share a URL, so they become one
+ * row: the capture's time and link, with the forum's name. Forum links no capture matches follow.
+ */
+export function capturedFromRows(
+  pages: readonly CompetitionCapturePage[],
+  forums: readonly CompetitionForum[],
+): CapturedFromRow[] {
+  const forumByKey = new Map(forums.map((forum) => [pageKey(forum.threadUrl), forum]));
+  const matched = new Set<string>();
+  const rows: CapturedFromRow[] = pages.map((page) => {
+    const forum = forumByKey.get(pageKey(page.pageUrl));
+    if (forum) {
+      matched.add(forum.id);
+    }
+    return {
+      id: page.id,
+      label: forum?.forumName ?? page.pageType ?? 'page',
+      capturedAt: page.capturedAt,
+      url: page.pageUrl,
+      title: page.pageTitle || forum?.threadTitle || page.pageUrl,
+    };
+  });
+  for (const forum of forums) {
+    if (!matched.has(forum.id)) {
+      rows.push({
+        id: forum.id,
+        label: forum.forumName,
+        capturedAt: null,
+        url: forum.threadUrl,
+        title: forum.threadTitle || forum.threadUrl,
+      });
+    }
+  }
+  return rows;
+}
+
 export type TermsField = keyof TermsFindings;
 export interface TermsRow {
   readonly field: TermsField;

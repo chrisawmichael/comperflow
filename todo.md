@@ -32,6 +32,15 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 - [ ] Backfill entry requirements for listings captured before the prompt change (the MSE My Doris listing is missing its bonus Story step). Gap fill now merges new steps into an existing list (migration `20250101002200_merge_entry_requirements.sql`), so re-capturing the page is enough.
 - [ ] Verify a quiz whose body lives in an embedded iframe; never infer an answer. The extension already reads every frame (`frame-text.ts`, `all_frames`), so this is a reload-and-capture check, not new code.
 
+## Capture spool
+- [x] `POST /api/extension/capture` writes the page to `.data/spool/pending` and answers `202 { captureId }`; no model is needed on the request.
+- [x] A polling worker inside capture-api processes pending files (`LLM_CONCURRENCY` at a time), retries with a delay, moves files to `done/` or `failed/`, recovers `processing/` at startup and sweeps `done/` after `SPOOL_DONE_RETENTION_DAYS`.
+- [x] `capture_reports` keeps the page URL and title, the listing's own entry URL (and every listing's URL), error, attempts, warnings and, for failed captures, the page text.
+- [x] Backoffice Captures view (`/captures`): status tabs with counts, both URLs as links, error, attempts, page text on request, Retry and Clear, and a failed-count badge in the header.
+- [ ] Verify the extension panel in Chrome: Capture page answers "Captured. ComperFlow will process it in the background." at once and several tabs can be captured in quick succession.
+- [ ] Verify the Captures view in the running backoffice: failed capture with a forum page URL and a different competition link, a failed capture with no entry URL, Show page text, Retry, Clear, and the header badge on the review page and the Captures page.
+- [ ] Prune old `done` rows in `capture_reports` (the spool sweeps `done/` files, but report rows are kept).
+- [ ] The token item under Security stays open. The capture route calls `authorizeCapture(req)` first and it allows everything today; that function is the single place to add the check.
 ## Comments and reporting
 
 - [x] Comments under competitions. Each listing now has a page at `/competitions/:id`, linked from every table row and tile as "Details & comments" with the comment count. It renders `api_get_competition`'s thread (pinned first, replies grouped under their root), posts through `POST /api/comments`, and shows a sign-in prompt to anonymous visitors. `api_add_comment` now returns the full comment including `userName` and caps content at 2000 characters. Not built: editing or deleting your own comment, and moderation beyond the pinned flag.
@@ -41,8 +50,8 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 
 ## Security
 
-- [ ] Protect the API that populates the database: `POST /api/extension/capture` on capture-api is open, and it is the front door that ends in `api_ingest_competition` writes. Put it behind a token before capture-api is reachable from anywhere but this machine (the extension routes are open on purpose today, per the README's route table).
+- [ ] Protect the API that populates the database: `POST /api/extension/capture` on capture-api is open, and it is the front door that ends in `api_ingest_competition` writes (it now only saves a file, but the worker writes whatever it holds). Put it behind a token before capture-api is reachable from anywhere but this machine (the extension routes are open on purpose today, per the README's route table).
 
 ## Housekeeping
 
-- [ ] Commit the outstanding work: queue labels, entry requirements display, loading lightbox, terms-read-on-duplicate, capture queue.
+- [ ] Commit the outstanding work: queue labels, entry requirements display, loading lightbox, terms-read-on-duplicate, capture spool.

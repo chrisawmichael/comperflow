@@ -1,5 +1,8 @@
 import { of, throwError } from 'rxjs';
 import type {
+  CaptureCounts,
+  CapturePageResponse,
+  CaptureReport,
   Competition,
   CompetitionChannel,
   CompetitionDetailResponse,
@@ -8,6 +11,8 @@ import type {
   DeleteCompetitionRequest,
   DeleteCompetitionResponse,
   LabelSuggestionsResponse,
+  ReviewCapturesRequest,
+  ReviewCapturesResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -71,7 +76,34 @@ export const NO_FINDINGS: TermsFindings = {
   prizeValue: null,
   promoter: null,
 };
+export function makeCapture(overrides: Partial<CaptureReport> = {}): CaptureReport {
+  return {
+    id: 'cap-1',
+    pageUrl: 'https://forum.example.com/thread/1',
+    pageTitle: 'Comps thread',
+    entryUrl: 'https://example.com/win-a-car',
+    capturedAt: '2026-11-01T09:00:00.000Z',
+    status: 'failed',
+    attempts: 3,
+    error: 'The model returned no listings',
+    competitions: [{ competitionId: null, title: 'Win a car', url: 'https://example.com/win-a-car', decision: 'failed' }],
+    warnings: [],
+    updatedAt: '2026-11-01T09:05:00.000Z',
+    createdAt: '2026-11-01T09:00:00.000Z',
+    hasPageText: true,
+    ...overrides,
+  };
+}
+
 export class FakeBackofficeApi {
+  captureItems: CaptureReport[] = [makeCapture()];
+  captureCounts: CaptureCounts = { pending: 1, processing: 0, done: 4, failed: 1 };
+  captureError: string | null = null;
+  capturePageText: string | null = 'Page text of the capture';
+  readonly captureRequests: ReviewCapturesRequest[] = [];
+  readonly capturePageCalls: string[] = [];
+  readonly retryCalls: string[] = [];
+  readonly clearCalls: string[] = [];
   failReview = false;
   /** An API error message to fail read-terms with, or null. */
   termsError: string | null = null;
@@ -196,6 +228,43 @@ export class FakeBackofficeApi {
     }
     return of(this.termsResponse);
   }
+  captures(request: ReviewCapturesRequest = {}) {
+    this.captureRequests.push(request);
+    if (this.captureError) {
+      return throwError(() => ({ error: { error: { code: 'internal_error', message: this.captureError } } }));
+    }
+    const status = request.status ?? 'failed';
+    const items = this.captureItems.filter((item) => status === 'all' || item.status === status);
+    return of<ReviewCapturesResponse>({ items, total: items.length, counts: this.captureCounts });
+  }
+
+  capturePage(id: string) {
+    this.capturePageCalls.push(id);
+    const item = this.captureItems.find((capture) => capture.id === id);
+    return of<CapturePageResponse>({
+      id,
+      pageUrl: item?.pageUrl ?? '',
+      pageTitle: item?.pageTitle ?? '',
+      pageText: this.capturePageText,
+    });
+  }
+
+  retryCapture(captureId: string) {
+    this.retryCalls.push(captureId);
+    this.captureItems = this.captureItems.map((item) =>
+      item.id === captureId ? { ...item, status: 'pending', attempts: 0, error: null } : item,
+    );
+    this.captureCounts = { ...this.captureCounts, failed: this.captureCounts.failed - 1, pending: this.captureCounts.pending + 1 };
+    return of({ captureId, status: 'pending' as const });
+  }
+
+  clearCapture(captureId: string) {
+    this.clearCalls.push(captureId);
+    this.captureItems = this.captureItems.filter((item) => item.id !== captureId);
+    this.captureCounts = { ...this.captureCounts, failed: this.captureCounts.failed - 1 };
+    return of({ captureId });
+  }
+
   labelSuggestions() {
     return this.failSuggestions ? throwError(() => new Error('suggestions failed')) : of(this.suggestionsResponse);
   }

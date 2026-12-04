@@ -1,0 +1,109 @@
+<div class="shell">
+  <header class="masthead">
+    <h1 class="title">ComperFlow <span class="title__suffix">Backoffice / captures</span></h1>
+    <nav class="head-tools" aria-label="Backoffice">
+      <a routerLink="/" class="nav" data-testid="nav-review">Review</a>
+      <a routerLink="/captures" class="nav is-active" aria-current="page" data-testid="nav-captures">
+        Captures
+        @if (store.failedCount() > 0) {
+          <span class="badge" data-testid="captures-badge" [attr.aria-label]="store.failedCount() + ' failed captures'">{{ store.failedCount() }}</span>
+        }
+      </a>
+      <cf-theme-toggle />
+      <cf-account-menu signOutTo="/login" />
+      <button type="button" class="refresh" data-testid="captures-refresh" [disabled]="store.loading()" (click)="store.load()">
+        {{ store.loading() ? 'Syncing…' : 'Refresh' }}
+      </button>
+    </nav>
+  </header>
+
+  <section class="captures" aria-labelledby="captures-heading" data-testid="captures">
+    <header class="captures__head">
+      <h2 id="captures-heading">Captures <span class="count" data-testid="captures-total">{{ store.total() }}</span></h2>
+      <div class="tabs" role="group" aria-label="Capture status">
+        @for (tab of tabs; track tab.value) {
+          <button
+            type="button"
+            [attr.data-testid]="'captures-tab-' + tab.value"
+            [class.is-active]="store.status() === tab.value"
+            [attr.aria-pressed]="store.status() === tab.value"
+            (click)="store.setStatus(tab.value)"
+          >
+            {{ tab.label }} <span class="tabs__count" [attr.data-testid]="'captures-count-' + tab.value">{{ count(tab.value) }}</span>
+          </button>
+        }
+      </div>
+    </header>
+
+    @if (store.notice(); as message) {
+      <p class="notice" role="status" data-testid="captures-notice">
+        {{ message }}
+        <button type="button" class="link" (click)="store.dismissNotice()" aria-label="Dismiss message">Dismiss</button>
+      </p>
+    }
+    @if (store.error(); as message) {
+      <p class="error" role="alert" data-testid="captures-error">
+        {{ message }}
+        <button type="button" class="link" (click)="store.dismissError()" aria-label="Dismiss error">Dismiss</button>
+      </p>
+    }
+
+    @if (store.loading() && store.items().length === 0) {
+      <p class="muted" data-testid="captures-loading">Loading captures…</p>
+    } @else if (store.items().length === 0) {
+      <p class="muted" data-testid="captures-empty">No captures here.</p>
+    } @else {
+      <ul class="list">
+        @for (capture of store.items(); track capture.id) {
+          <li class="item" data-testid="capture-item" [attr.data-capture-id]="capture.id">
+            <div class="item__main">
+              <p class="item__title" data-testid="capture-title">{{ capture.pageTitle || 'Untitled page' }}</p>
+              <p class="item__line">
+                <span class="label">Page</span>
+                <a [href]="capture.pageUrl" target="_blank" rel="noopener noreferrer nofollow" class="page-link" data-testid="capture-page-url">{{ capture.pageUrl }}</a>
+              </p>
+              @for (link of entryLinks(capture); track link.url) {
+                <p class="item__line">
+                  <span class="label">Competition link</span>
+                  <a [href]="link.url" target="_blank" rel="noopener noreferrer nofollow" data-testid="capture-entry-url">{{ link.url }}</a>
+                </p>
+              }
+              <p class="item__meta">
+                <span class="status status--{{ capture.status }}" data-testid="capture-status">{{ capture.status }}</span>
+                <span data-testid="capture-attempts">{{ capture.attempts }} {{ capture.attempts === 1 ? 'attempt' : 'attempts' }}</span>
+                <time [attr.datetime]="capture.capturedAt" data-testid="capture-time">{{ when(capture.capturedAt) }}</time>
+              </p>
+              @if (capture.error) {
+                <p class="item__error" data-testid="capture-error">{{ capture.error }}</p>
+              }
+              @for (warning of capture.warnings; track $index) {
+                <p class="item__warning" data-testid="capture-warning">{{ warning }}</p>
+              }
+              @if (capture.competitions.length > 0) {
+                <ul class="decisions">
+                  @for (listing of capture.competitions; track listing.url) {
+                    <li data-testid="capture-decision">{{ listing.title }}: {{ listing.decision }}</li>
+                  }
+                </ul>
+              }
+              @if (showsText(capture.id)) {
+                <pre class="page-text" data-testid="capture-text">{{ store.pageText()[capture.id] ?? 'No page text was kept for this capture.' }}</pre>
+              }
+            </div>
+            <div class="item__actions">
+              @if (capture.hasPageText) {
+                <button type="button" [disabled]="store.busyId() === capture.id" (click)="toggleText(capture)" data-testid="capture-text-toggle">
+                  {{ showsText(capture.id) ? 'Hide page text' : 'Show page text' }}
+                </button>
+              }
+              @if (capture.status === 'failed') {
+                <button type="button" [disabled]="store.busyId() === capture.id" (click)="store.retry(capture.id)" data-testid="capture-retry">Retry</button>
+                <button type="button" class="danger" [disabled]="store.busyId() === capture.id" (click)="clear(capture)" data-testid="capture-clear">Clear</button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</div>

@@ -1,11 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
+  CapturePageResponse,
   CompetitionDetailResponse,
   DashboardStats,
   DeleteCompetitionRequest,
   DeleteCompetitionResponse,
   LabelSuggestionsResponse,
+  ReviewCapturesRequest,
+  ReviewCapturesResponse,
   ReviewCompetitionRequest,
   ReviewCompetitionResponse,
   ReviewQueueRequest,
@@ -47,6 +50,23 @@ export class BackofficeApiService {
   readTerms(request: TermsReadRequest): Observable<TermsReadResponse> {
     return this.http.post<TermsReadResponse>('/api/review/read-terms', request);
   }
+  captures(request: ReviewCapturesRequest = {}): Observable<ReviewCapturesResponse> {
+    return this.http.post<ReviewCapturesResponse>('/api/review/captures', request);
+  }
+
+  /** The page text of one capture, fetched only when the admin asks for it. */
+  capturePage(id: string): Observable<CapturePageResponse> {
+    return this.http.post<CapturePageResponse>('/api/review/capture-page', { id });
+  }
+
+  retryCapture(captureId: string): Observable<{ captureId: string; status: 'pending' }> {
+    return this.http.post<{ captureId: string; status: 'pending' }>('/api/review/capture-retry', { captureId });
+  }
+
+  clearCapture(captureId: string): Observable<{ captureId: string }> {
+    return this.http.post<{ captureId: string }>('/api/review/capture-clear', { captureId });
+  }
+
   stats(): Observable<DashboardStats> {
     return this.http.get<DashboardStats>('/api/stats');
   }

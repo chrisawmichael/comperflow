@@ -56,32 +56,34 @@ Two rules define the split:
 
 ## 2. Capture path
 
-The extension posts a raw page; Tier 1 turns it into validated drafts; Tier 2 writes them. One model call does classification and extraction together.
+The extension posts a raw page and gets a receipt. capture-api saves it to the spool; a background worker later turns it into validated drafts (Tier 1) and ingest-api writes them (Tier 2). One model call does classification and extraction together.
 
 ```mermaid
 flowchart TB
   EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k, no html"]
-  CAPI["capture-api :3100 · capture-api.ts<br/>CORS · body caps · error codes<br/>answers 202 + jobId<br/>jobs.ts holds status in memory"]
+  CAPI["capture-api :3100 · capture-api.ts<br/>CORS · body caps · error codes<br/>writes the page to .data/spool/pending<br/>answers 202 + captureId"]
+  SPOOL["spool-worker.ts · polls pending/<br/>claim by rename · LLM_CONCURRENCY slots<br/>retry with delay · done/ or failed/<br/>reports each state change<br/>(capture_reports via ingest-api)"]
   CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels (or other<br/>plus a suggested label), type,<br/>promoter, draw date, age, entry requirements,<br/>entryQuestions list (max 10)<br/>then terms enrichment (safe-fetch.ts, terms.ts)<br/>fills only empty fields"]
   PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>competition page: url = page address<br/>(mailto: kept for email entry)<br/>dedupes by canonical URL<br/>appends crossword answers<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
   IAPI["ingest-api · POST /api/ingest/drafts<br/>x-service-key · allow-listed draft keys<br/>768-dim check · forces status PENDING<br/>no route can publish<br/>(outbox retries when unreachable)"]
   DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>(other counts as unknown)<br/>on a match: gap fill + forum link<br/>in the same call<br/>questions stored in competition_questions,<br/>gap-fill matches by question text<br/>→ inserted · merged · duplicate")]
 
   EXT -->|"1. raw page"| CAPI
-  CAPI -->|"2. capturePage()"| CLASS
-  CLASS -->|"3. prompt + json_schema"| PARSE
-  PARSE -->|"4. draft + vector"| IAPI
-  IAPI -->|"5. SELECT fn(jsonb)"| DB
+  CAPI -->|"2. spool file"| SPOOL
+  SPOOL -->|"3. capturePage()"| CLASS
+  CLASS -->|"4. prompt + json_schema"| PARSE
+  PARSE -->|"5. draft + vector"| IAPI
+  IAPI -->|"6. SELECT fn(jsonb)"| DB
 
   classDef local fill:#dcfce7,stroke:#16a34a,color:#14532d
   classDef data fill:#fef3c7,stroke:#d97706,color:#78350f
   classDef store fill:#f1f5f9,stroke:#475569,color:#0f172a
-  class CAPI,CLASS,PARSE local
+  class CAPI,SPOOL,CLASS,PARSE local
   class IAPI data
   class DB store
 ```
 
-One edge, one responsibility. The model call, the schema and the parser are deliberately separate boxes because they fail differently: a model timeout, a schema violation and a malformed draft each surfaces at a different point. The extension polls `GET /api/extension/jobs/:id` for the assembled per-draft decisions (`queued` when the draft is waiting in the outbox); nothing in the pipeline reports back through the diagram.
+One edge, one responsibility. The model call, the schema and the parser are deliberately separate boxes because they fail differently: a model timeout, a schema violation and a malformed draft each surfaces at a different point. The extension does not learn the outcome. Per-draft decisions (`queued` when the draft is waiting in the outbox), errors and retries go to the `capture_reports` table, and the backoffice Captures view reads them. Each report row keeps the page URL and title the capture came from and the listing's own entry URL, which differ for a forum thread, and a failed capture keeps its page text.
 
 ---
 
@@ -134,7 +136,7 @@ flowchart LR
   BO -->|"approve · reject · archive<br/>reopen · save · delete"| IAPI
   RAPI["read-api<br/>POST /competitions/list<br/>GET /competitions/:id"] --> BRIDGE
   IAPI["ingest-api<br/>POST /review/action<br/>POST /review/delete"] --> BRIDGE
-  BRIDGE["db.ts bridge<br/>per-service allowlists<br/>(17 of the 18 api_* functions)<br/>JSON in / JSON out"] --> DB
+  BRIDGE["db.ts bridge<br/>per-service allowlists<br/>(19 of the 20 api_* functions)<br/>JSON in / JSON out"] --> DB
   DB[("Postgres + pgvector<br/>v_live_competitions")]
 
   classDef client fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -153,14 +155,16 @@ Tracking is stored per user per competition; `neutral` deletes the row so a list
 Three processes, each with its own allowlist of SQL functions (`READ_FUNCTIONS`, `INGEST_FUNCTIONS` in `db.ts`). capture-api has no database connection: it reads through read-api and writes through ingest-api over HTTP. The Angular apps keep relative `/api/...` URLs; `apps/proxy.conf.cjs` routes each path to its owner in dev.
 ```mermaid
 flowchart TB
-  EXT["Extension"] -->|"/api/extension/capture · enter · jobs/:id · outbox"| CAPI
+  EXT["Extension"] -->|"/api/extension/capture (202) · enter · jobs/:id · outbox"| CAPI
   PUB["Public :4200"] -->|"/api/config · /api/me · /api/competitions/*<br/>Bearer token"| RAPI
   PUB -->|"/api/tracking · /api/comments · /api/reports · /api/me/delete"| IAPI
   BO["Backoffice :4300"] -->|"/api/stats · /api/review/queue · /api/review/reports · /api/labels"| RAPI
   BO -->|"/api/review/action · /api/review/delete"| IAPI
-  BO -->|"/api/review/read-terms"| CAPI
-  CAPI["capture-api :3100<br/>capture.ts · entry.ts · jobs.ts<br/>no database connection"] --> LLM["llm.ts"]
+  BO -->|"/api/review/read-terms · capture-retry · capture-clear"| CAPI
+  BO -->|"/api/review/captures · capture-page"| RAPI
+  CAPI["capture-api :3100<br/>capture.ts · entry.ts · jobs.ts<br/>spool-worker.ts<br/>no database connection"] --> LLM["llm.ts"]
   LLM --> LMS["LM Studio :1234"]
+  CAPI --> SPL["spool<br/>.data/spool/{pending,processing,done,failed}"]
   CAPI --> OUT["outbox<br/>.data/outbox/*.json"]
   OUT -->|"POST /api/ingest/*<br/>x-service-key"| IAPI
   CAPI -->|"competition detail, /api/me"| RAPI
@@ -172,16 +176,16 @@ flowchart TB
   classDef store fill:#f1f5f9,stroke:#475569,color:#0f172a
   classDef model fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
   class EXT,PUB,BO client
-  class CAPI,IAPI,RAPI,OUT,LLM local
+  class CAPI,IAPI,RAPI,OUT,SPL,LLM local
   class DB store
   class LMS model
 ```
 Route ownership (all keep the `/api/` prefix):
 | Service | Routes |
 | --- | --- |
-| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue`, `/api/review/reports` |
-| ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`. JWT: `POST /api/review/action`, `/api/review/delete`, `/api/review/report` (admin), `/api/tracking`, `/api/comments`, `/api/reports`, `/api/me/delete`; `GET /api/health` |
-| capture-api :3100 | `POST /api/extension/capture`, `/api/extension/enter`, `/api/review/read-terms` (admin); `GET /api/extension/jobs/:id`, `/api/extension/outbox`, `/api/health` |
+| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue`, `/api/review/reports`, `/api/review/captures`, `/api/review/capture-page` |
+| ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`, `/api/ingest/captures`, `/api/ingest/captures/clear`. JWT: `POST /api/review/action`, `/api/review/delete`, `/api/review/report` (admin), `/api/tracking`, `/api/comments`, `/api/reports`, `/api/me/delete`; `GET /api/health` |
+| capture-api :3100 | `POST /api/extension/capture`, `/api/extension/enter`, `/api/review/read-terms`, `/api/review/capture-retry`, `/api/review/capture-clear` (admin); `GET /api/extension/jobs/:id`, `/api/extension/outbox`, `/api/health` |
 ### Auth flow
 
 The apps sign in directly with GoTrue and send the resulting JWT to the API. The API never sees a password.
@@ -268,10 +272,11 @@ stateDiagram-v2
 | Embedding step | `llm.embed()` | 768-dim vector for the Tier-3 fingerprint | LM Studio `/v1/embeddings` | Draft stored without fingerprint, warning logged |
 | Entry agent | `workers/src/entry.ts` | 20-step loop, submit refusal, `blocked` / `no-form` outcomes | Chrome via CDP, agent-role LLM | Entry attempt fails, nothing written |
 | LLM factory | `workers/src/llm.ts` | Role → model mapping, provider switch | LM Studio or Ollama | capture-api starts, extension routes answer `503 llm_unavailable` |
-| ingest-api | `workers/src/ingest-api.ts` (route list), `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (8 functions, including `api_auth_identity` for admin checks) | db.ts | Captures queue in the outbox but do not land |
-| read-api | `workers/src/read-api.ts` (route list) | Public and admin queries, no write surface (10 functions) | db.ts | Directory and review queue down; capture still queues |
+| ingest-api | `workers/src/ingest-api.ts` (route list), `ingest-validate.ts`, `service-key.ts` | Service key, JWT auth, validation, 768-dim check, status forcing, write surface (10 functions, including `api_auth_identity` for admin checks) | db.ts | Captures queue in the outbox but do not land |
+| read-api | `workers/src/read-api.ts` (route list) | Public and admin queries, no write surface (12 functions) | db.ts | Directory and review queue down; capture still queues |
+| Spool | `workers/src/spool.ts`, `spool-worker.ts` | One JSON file per captured page in `pending/`, `processing/`, `done/`, `failed/`; polling worker, retry, crash recovery, retention, report events | filesystem, ingest-api (reports) | Pages wait on disk; a processing file returns to pending at restart |
 | Outbox | `workers/src/outbox.ts`, `outbox-flusher.ts` | One JSON file per undelivered draft, retry with backoff, dead files for permanent errors | ingest-api | Queued drafts wait on disk; none lost |
-| Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`; each service passes its own required allowlist (`READ_FUNCTIONS` 10, `INGEST_FUNCTIONS` 8) | Postgres | Every data route 5xx |
+| Bridge | `workers/src/db.ts` | `SELECT fn($1::jsonb)`; each service passes its own required allowlist (`READ_FUNCTIONS` 12, `INGEST_FUNCTIONS` 10) | Postgres | Every data route 5xx |
 | Postgres | `database/` | Dedup funnel, constraints, status rules | — | Everything data-side down |
 
 ---
@@ -309,7 +314,7 @@ Only the cross-tier hop needs versioning and stability. Everything else stays in
 
 | Process | Port | Tier | Survives restart? |
 | --- | --- | --- | --- |
-| capture-api | 3100 | local | jobs no, queued drafts yes (outbox) |
+| capture-api | 3100 | local | entry jobs no; captured pages yes (spool), queued drafts yes (outbox) |
 | ingest-api | 3200 local / hosted URL | data | yes |
 | read-api | 3300 local / hosted URL | data | yes |
 | LM Studio | 1234 | local | n/a |
@@ -325,4 +330,6 @@ Only the cross-tier hop needs versioning and stability. Everything else stays in
 5. **Service key.** `INGEST_SERVICE_KEY`, header `x-service-key`, compared with `timingSafeEqual`. Unset on ingest-api means `503 service_key_unconfigured`; wrong or missing is `401`. `npm run dev` generates one when none is set.
 6. **ingest-api forwards only `source`, `sourceId`, `draft`, `embedding` and an optional `forum`.** Draft keys are an allow-list of `ExtractedCompetitionDraft` fields; `status` or any unknown key is dropped, so no client field reaches `api_ingest_competition`; the listing is always `PENDING`. `api_ingest_competition` links the forum thread and fills gaps on a matched listing inside the same call (one transaction); there is no `/api/ingest/forum-source` route.
 6a. **Terms enrichment runs the same for direct and queued drafts.** `enrichDraftFromTerms` (`workers/src/capture.ts`) decides whether to read a draft's terms; capture calls it after ingest, and the outbox flusher calls it from `onDelivered` after a flushed delivery (best effort, failures are logged).
+6b. **Captures are spooled, not processed on the request.** `POST /api/extension/capture` writes one file and answers `202`, so a burst of tabs cannot exhaust memory and the model sees one capture per free `LLM_CONCURRENCY` slot. The worker lives inside capture-api: it needs the providers, ingest client, terms enricher and outbox submitter capture-api already builds, and a separate process would rebuild them and race on the same directory. The cost is that the extension no longer gets the result; the `capture_reports` table and the backoffice Captures view replace it. Name is `<eligible-at>.<url hash>.<captureId>.json`, so order, retry time and duplicate detection need only a directory listing.
+6c. **Duplicates: newest wins among `pending/` only.** A page captured twice before the worker reached it is the same work and the later text is fresher, so the older file and report row are removed. Anything already processing, done or failed is left alone, because a re-capture after a failure is a deliberate retry; tier 1 to 3 dedup at ingest still prevents duplicate listings.
 7. **Same-origin dev proxy.** `apps/proxy.conf.cjs` routes by path (`READ_API_URL`, `INGEST_API_URL`, `CAPTURE_API_URL`), so the apps keep relative URLs.

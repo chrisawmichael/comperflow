@@ -21,6 +21,12 @@
     </div>
 
     <div class="head-tools">
+      <a routerLink="/captures" class="refresh nav-captures" data-testid="nav-captures">
+        Captures
+        @if (captures.failedCount() > 0) {
+          <span class="nav-badge" data-testid="captures-badge" [attr.aria-label]="captures.failedCount() + ' failed captures'">{{ captures.failedCount() }}</span>
+        }
+      </a>
       <cf-theme-toggle />
       <cf-account-menu signOutTo="/login" />
       <button type="button" class="refresh" data-testid="backoffice-refresh" [disabled]="store.loading()" (click)="store.refresh()">

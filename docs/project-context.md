@@ -68,10 +68,11 @@ comperflow/
 ├── workers/                     # Local AI Processing Hub & JSON API
 │   ├── src/
 │   │   ├── agent.ts             # CLI ingestion pipeline
-│   │   ├── capture-api.ts       # capture-api (:3100): extension jobs, read-terms, outbox depth; no database
+│   │   ├── capture-api.ts       # capture-api (:3100): capture receipt, entry jobs, read-terms, capture retry/clear, outbox depth; no database
 │   │   ├── ingest-api.ts        # ingest-api (:3200): the only writer
 │   │   ├── read-api.ts          # read-api (:3300): queries only
 │   │   ├── outbox.ts            # Durable file outbox for undelivered drafts (+ outbox-flusher.ts)
+│   │   ├── spool.ts             # Capture spool: one file per captured page (+ spool-worker.ts, the polling worker)
 │   │   ├── capture.ts           # Page classification & capture service (+ crossword.ts, prompt-examples.ts, answer-finder.ts, terms-enrich.ts)
 │   │   ├── draft-fields.ts      # Entry-detail schema, prompt rules & validation
 │   │   ├── db.ts                # JSON-in / JSON-out Postgres function bridge
@@ -118,7 +119,7 @@ To keep data pristine, the automated ingestion script inserts raw AI extractions
 
 ### Capture & Entry Pipeline (Chrome Extension)
 
-The extension talks only to capture-api on port 3100, which holds no database connection. It sends drafts to ingest-api (:3200, the only writer) with a service key, and keeps them in a file outbox (`.data/outbox`, files named by `draftOutboxKey` from `libs/ingest-core`) when ingest-api is unreachable. One `api_ingest_competition` call stores the draft, fills gaps on a matched listing and links the forum thread; there is no `Idempotency-Key`. After a queued draft is delivered, its terms are read the same way as for a direct capture. read-api (:3300) serves queries. See `architecture.md`.
+The extension talks only to capture-api on port 3100, which holds no database connection. It sends drafts to ingest-api (:3200, the only writer) with a service key, and saves each captured page to a file spool (`.data/spool`: `pending/`, `processing/`, `done/`, `failed/`) and processes it in the background, reporting every state change to ingest-api (`capture_reports`: page URL and title, the listing's own entry URL, error, attempts, and the page text of a failed capture). It keeps undelivered drafts in a file outbox (`.data/outbox`, files named by `draftOutboxKey` from `libs/ingest-core`) when ingest-api is unreachable. One `api_ingest_competition` call stores the draft, fills gaps on a matched listing and links the forum thread; there is no `Idempotency-Key`. After a queued draft is delivered, its terms are read the same way as for a direct capture. read-api (:3300) serves queries. See `architecture.md`.
 
 A single schema-constrained model call classifies a captured page as `competition`, `forum` or `other` and extracts its listings in the same response, so no fragile HTML post-splitting is needed. A competition page yields exactly one draft whose entry URL is the page's own address (a `mailto:` link replaces it only for email entry); a forum thread yields one draft per competition using that competition's own entry link — never the thread's own address, so a thread that gives no separate link for a competition stores nothing for it — plus a `competition_forums` row. The stored link has its analytics and referral parameters stripped (`stripTrackingParams` in `libs/ingest-core`); when anything was stripped, capture-api probes the cleaned address first (the SSRF-safe fetcher, redirects followed, 10 s, body discarded) and falls back to the address the page gave, with a warning, if it errors or bounces to the site's home page. Each draft carries the listing's title, promoter, prize, start and end dates, labels, competition type (simple form, Gleam, Rafflecopter, Facebook, Instagram, TikTok, …), entry frequency, draw date, winner count, minimum age, eligibility, whether a purchase or account is required, short entry requirements and a terms link, plus every quiz question, tie-breaker and answer on the page as an ordered `entryQuestions` list (page controls such as "Entered" or "Skipped" are ignored). When no label fits the prize the model uses `other` and may add a short `suggestedLabel`, which the backoffice shows for review and counts in a panel. Anything the page does not state is stored as null. Drafts then pass through the normal three-tier funnel and land as `PENDING`.
 
@@ -128,7 +129,7 @@ The entry agent receives the stored question list (or `entryQuestions` from the 
 
 **T&Cs enrichment.** Terms and conditions are usually on a page the extension does not send. After a listing is created or merged (for a queued draft, once it is delivered; not for an already-known listing), capture-api fetches its `termsUrl` (public http/https hosts only, ports 80 and 443, redirects re-checked, 2 MB and 15 s caps, HTML and plain text only), asks the model what the terms state and fills only empty fields through `api_fill_competition_gaps` (entry requirements can also gain the steps the listing lacks), for at most 10 distinct terms links per capture. Failures only produce a warning. In the backoffice, `POST /api/review/read-terms` (admin, 10 per 10 minutes per user) returns suggestions from the link or from pasted text (needed for PDFs) without saving; the editor shows them with Accept and Accept all. Channels record why they were merged (`merge_tier`, `merge_similarity`) and the editor lists them as Known URLs. The public app shows the draw date under the closing date when known.
 
-Both buttons are asynchronous: capture-api returns a job id, the panel polls for status, and only the resulting listings are durable. Jobs are process-local by design.
+Both buttons are asynchronous. Capture page is answered with a receipt (`202 { captureId }`); the page is saved to `.data/spool` and processed later by a worker inside capture-api, with the outcome in the backoffice Captures view. Enter competition returns a job id that the panel polls; jobs are process-local by design, and only the resulting listings are durable.
 
 ### API Documentation
 

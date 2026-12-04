@@ -103,8 +103,8 @@ comperflow/
 │       └── auth-stub.sql           # Minimal auth schema and roles for the test database
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
-│   │   ├── capture-api.ts          # capture-api routes (:3100): extension jobs, read-terms, outbox depth
-│   │   ├── capture-server.ts       # capture-api wiring: providers, entry settings, outbox flusher (no database)
+│   │   ├── capture-api.ts          # capture-api routes (:3100): capture receipt, entry jobs, read-terms, capture retry/clear, outbox depth
+│   │   ├── capture-server.ts       # capture-api wiring: providers, entry settings, outbox flusher, spool worker (no database)
 │   │   ├── ingest-api.ts           # ingest-api routes (:3200): the only writer
 │   │   ├── ingest-server.ts        # ingest-api wiring: pool, INGEST_FUNCTIONS allowlist
 │   │   ├── read-api.ts             # read-api routes (:3300): queries only
@@ -113,6 +113,7 @@ comperflow/
 │   │   ├── auth.ts / rate-limit.ts             # JWT verification against the GoTrue JWKS, admin check; per-user rate limiter
 │   │   ├── ingest-client.ts / read-client.ts   # capture-api's HTTP clients for the other two services
 │   │   ├── outbox.ts / outbox-flusher.ts       # Durable file outbox and retry loop
+│   │   ├── spool.ts / spool-worker.ts          # Capture spool (pending, processing, done, failed) and the polling worker
 │   │   ├── db.ts                   # JSON-in / JSON-out Postgres function bridge
 │   │   ├── llm.ts                  # Provider factory & model roles
 │   │   ├── llm-types.ts            # LlmProvider contract
@@ -142,6 +143,7 @@ comperflow/
 │   └── llm-up.mjs                  # Start LM Studio and load the models
 ├── docs/                           # architecture.md, project-context.md
 ├── .data/outbox/                   # capture-api's undelivered drafts (git-ignored, created on first use)
+├── .data/spool/                    # Captured pages: pending/, processing/, done/, failed/ (git-ignored, created on first use)
 ├── .env.example
 └── README.md
 ```
@@ -266,10 +268,15 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `INGEST_SERVICE_KEY` | none | Shared secret for `POST /api/ingest/*` (header `x-service-key`). Unset means ingest-api answers `503 service_key_unconfigured`. `npm run dev` generates one when it is unset. Never give it to the extension or a browser app |
 | `INGEST_API_URL` / `READ_API_URL` | `http://127.0.0.1:3200` / `:3300` | Where capture-api finds the other services; also the targets of the dev proxy `apps/proxy.conf.cjs` (which also reads `CAPTURE_API_URL`, default `:3100`) |
 | `OUTBOX_DIR` | `<repo>/.data/outbox` | Where capture-api keeps drafts it could not deliver to ingest-api yet |
+| `SPOOL_DIR` | `<repo>/.data/spool` | Where capture-api saves each captured page until the worker has processed it (`pending/`, `processing/`, `done/`, `failed/`) |
+| `CAPTURE_MAX_ATTEMPTS` | `3` | Tries per capture before it moves to `failed/` |
+| `CAPTURE_RETRY_DELAY_MS` | `60000` | Wait before a retry, multiplied by the attempts already made |
+| `SPOOL_DONE_RETENTION_DAYS` | `7` | Days a processed page stays in `done/` before it is deleted. `failed/` is never swept |
+| `SPOOL_POLL_MS` | `2000` | How often the worker lists `pending/` |
 | `LLM_PROVIDER` | `lmstudio` | `lmstudio` or `ollama` |
 | `LM_STUDIO_HOST` | `http://127.0.0.1:1234/v1` | LM Studio base URL |
 | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Capture / classification |
-| `LLM_CONCURRENCY` | `1` | How many captures capture-api runs at once; the rest wait in a FIFO queue (clamped to 32) |
+| `LLM_CONCURRENCY` | `1` | How many spooled captures the worker processes at once; the rest wait as files in `pending/` (clamped to 32) |
 | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Entry agent |
 | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Forum threads |
 | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Escalation only |
@@ -304,7 +311,7 @@ npm run build:extension   # compiles into apps/comperflow-extension/dist
 
 The toolbar icon opens a popup that turns the panel off everywhere or on the current site only (stored in `chrome.storage.local`, applied without a page reload).
 
-The extension needs capture-api running (`npm run api:capture`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the panel shows "queued, will retry". It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comperflow-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
+The extension needs capture-api running (`npm run api:capture`, or `npm run dev`) and a model server. capture-api holds no database connection: it hands drafts to ingest-api, and if ingest-api is down it keeps them in the outbox (`.data/outbox`) and retries, so the capture shows decision `queued` in the Captures view. It has host permission for `http://127.0.0.1:3100/*` and `http://localhost:3100/*`; if you move capture-api, update `API_BASE` in `apps/comperflow-extension/src/config.ts` and the `host_permissions` in `manifest.json`, then rebuild.
 
 ### The panel
 
@@ -312,13 +319,15 @@ The panel sits bottom-right with a collapse toggle.
 
 | Control | What it does |
 | --- | --- |
-| **Capture page** | Sends the page to capture-api for classification and listing extraction |
+| **Capture page** | Saves the page to capture-api's spool and answers "Captured". The page is classified and its listings extracted later, in the background |
 | **Enter competition** | Hands the page URL to the local entry agent |
 | Copy payload | Copies the exact request body Capture page would send (`url`, `title`, `text`, as JSON) to the clipboard, without calling the API. Useful for reproducing a capture in a test or bug report |
-| Status line | Queued / Working, then the outcome or the error |
-| Log | Per-listing decisions, forum link, or the agent's step transcript |
+| Status line | Capturing, then "Captured. ComperFlow will process it in the background." or the error. Enter competition shows Queued / Working and its outcome |
+| Log | A pointer to the backoffice Captures view for a capture, or the agent's step transcript for an entry |
 
 ### Capture page
+
+The extension gets no result for a capture, only receipt. What became of the page (listings, decisions, errors, retries) is in the backoffice **Captures** view at `/captures` (admin). A failed-capture count badge sits in the header of the review page and the Captures page.
 
 The content script sends `url`, `title` and the page text (capped at 60,000 characters, all of which reaches the model). The text is built by `page-text.ts`, not `innerText`, so it keeps cues the model needs: `**bold**`, `~~struck~~`, `[x]`/`[ ]` for checkboxes, `(selected)` options, `[text](url)` links and `[image: alt]`. The raw HTML is no longer sent.
 
@@ -363,7 +372,7 @@ T&Cs reading uses the capture model and the existing admin and rate limit settin
 
 A forum item with no entry link is skipped rather than given a synthetic URL, as is one whose only link is the thread itself: the thread is where the competition was discussed, not where people enter. Both appear as `skipped` in the result.
 
-**When a page is too big.** Capture never fails silently. If the page text was longer than one capture reads, or the page lists more competitions than one capture keeps, the panel says what was left out and why, and the status line notes that part of the page was not captured. If the model's reply is cut off (a page with many listings, such as an email digest of a hundred competitions), the capture fails with that explanation and nothing is saved. Capture such pages in parts, or the page of each competition.
+**When a page is too big.** Capture never fails silently. If the page text was longer than one capture reads, or the page lists more competitions than one capture keeps, the capture's `warnings` in the Captures view say what was left out and why. If the model's reply is cut off (a page with many listings, such as an email digest of a hundred competitions), the capture fails with that explanation and nothing is saved. Capture such pages in parts, or the page of each competition.
 
 ### Enter competition
 
@@ -395,7 +404,7 @@ To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data d
 | --- | --- |
 | No panel on a page | Chrome blocks content scripts on `chrome://`, the Web Store and PDF viewers; reload the page after installing |
 | "Could not reach ComperFlow" | capture-api not running (`npm run api:capture` or `npm run dev`), not on the port in `config.ts`, or the extension was not reloaded in `chrome://extensions` after a rebuild |
-| `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER` |
+| `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER`. Only entry and read-terms need a model on the request; a capture is saved either way and fails later in the Captures view |
 | "produced a N-dimension embedding" | The embedding model is not 768-dim; load nomic-embed-text or migrate the column |
 | "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens` or switch model |
 | Entry stops at `blocked` | Login/CAPTCHA/age gate, or a required field with no `ENTRY_*` value |
@@ -461,16 +470,16 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 
 | Access | Routes |
 | --- | --- |
-| Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture`, `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
-| Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps` |
+| Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture` (202 receipt), `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
+| Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps`, `POST /api/ingest/captures`, `POST /api/ingest/captures/clear` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `POST /api/reports`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
-| Admin | `POST /api/review/queue`, `POST /api/review/reports`, `POST /api/review/report`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `GET /api/stats`, `GET /api/label-suggestions` |
+| Admin | `POST /api/review/queue`, `POST /api/review/reports`, `POST /api/review/report`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `POST /api/review/captures`, `POST /api/review/capture-page`, `POST /api/review/capture-retry`, `POST /api/review/capture-clear`, `GET /api/stats`, `GET /api/label-suggestions` |
 
 The extension routes stay open on purpose. capture-api binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If capture-api is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
-Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id, review/queue and review/reports. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms and health. Capture items report `decision: queued` when ingest-api was unreachable.
+Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id, review/queue, review/reports, review/captures and review/capture-page. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms, review/capture-retry, review/capture-clear and health. Capture items report `decision: queued` when ingest-api was unreachable.
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
@@ -495,7 +504,13 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | POST | `/api/review/action` | `api_review_competition` | Approve / reject / archive / reopen, or `save` to edit without changing status |
 | POST | `/api/review/delete` | `api_delete_competition` | Permanently delete a listing (`{ competitionId }`) |
 | POST | `/api/review/read-terms` | `api_get_competition` (through read-api) | Read a terms page or pasted T&Cs and return suggested fields; saves nothing (admin, rate limited) |
-| POST | `/api/extension/capture` | none (calls ingest-api) | Classify a captured page and queue or create listings |
+| POST | `/api/extension/capture` | none | Save a captured page to the spool; `202 { captureId, status: "received" }` |
+| POST | `/api/review/captures` | `api_review_captures` | List capture reports with a status filter and counts, without page text (admin) |
+| POST | `/api/review/capture-page` | `api_get_capture_page` | The page text of one failed capture (`{ id }`, admin) |
+| POST | `/api/review/capture-retry` | none (calls ingest-api) | Move a failed capture back to `pending/` with attempts reset (`{ captureId }`, admin) |
+| POST | `/api/review/capture-clear` | none (calls ingest-api) | Delete a failed capture's file and report row (`{ captureId }`, admin) |
+| POST | `/api/ingest/captures` | `api_report_capture` | ingest-api: upsert a capture report row by id; an older `updatedAt` is ignored (service key) |
+| POST | `/api/ingest/captures/clear` | `api_clear_capture` | ingest-api: delete a capture report row (service key) |
 | GET | `/api/extension/outbox` | none | Outbox counts: `{ pending, dead }` |
 | POST | `/api/ingest/drafts` | `api_ingest_competition` | ingest-api: store one draft as `PENDING`; on a matched listing it also fills empty fields, and with a `forum` it links the thread, all in one call (service key) |
 | POST | `/api/ingest/gaps` | `api_fill_competition_gaps` | ingest-api: fill empty fields on an existing listing (service key) |
@@ -526,7 +541,7 @@ Poll `GET /api/extension/jobs/:id` until `status` is `succeeded` or `failed`:
 
 Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory and are lost on restart; the created listings are not.
 
-`/api/extension/capture` is different: it holds the request open and answers `200` with the finished capture (below), so a burst of tabs still gets each capture's own answer. Captures go through a FIFO queue so they never reach the local model at once; `LLM_CONCURRENCY` sets how many run together (default `1`). A queued capture can wait many minutes, so capture-api sets its request, headers and keep-alive timeouts to 15 minutes.
+`/api/extension/capture` creates no job. It saves the page to the spool and answers `202` at once (below); the model work happens later in a background worker.
 
 ### POST /api/extension/capture
 
@@ -538,37 +553,41 @@ Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory an
 }
 ```
 
-`url`, `title` and `text` are required. Text is truncated to 60,000 characters. `html` is optional, truncated to 400,000 characters and not used for extraction; the extension does not send it. The body limit is 2 MB. The response is the finished capture described below, sent when this capture's turn in the queue comes up, so it can take minutes; there is no job id to poll. Returns `503 llm_unavailable` when no provider is configured.
-
-Capture result:
+`url`, `title` and `text` are required. Text is truncated to 60,000 characters and the title to 300. `html` is accepted and ignored. The body limit is 2 MB. The route needs no model, so it answers `202` even when no provider is configured:
 
 ```json
-{
-  "pageType": "competition",
-  "reason": "Single prize draw with an entry form.",
-  "forum": null,
-  "captured": [
-    {
-      "competitionId": "9f2c…",
-      "title": "Win a car",
-      "decision": "inserted",
-      "tier": null,
-      "similarity": null,
-      "channelAppended": false,
-      "status": "pending",
-      "filled": [],
-      "termsRead": false
-    }
-  ],
-  "skipped": 0,
-  "errors": [],
-  "warnings": []
-}
+{ "captureId": "0b6b5c1e-1f3a-4f3e-9d0e-7a2f6c1d8e55", "status": "received" }
 ```
 
-`warnings` lists, in plain words, anything on the page this capture did not take in: page text cut at the 60,000-character limit (the extension sends `textTruncated: true`, and the API also sets it when it has to cut longer text itself), or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit, the job fails with a message saying so and nothing is saved, rather than storing part of the page or failing on broken JSON.
+A failed write answers `500 internal_error`. A single `authorizeCapture(req)` function runs first and allows everything today; it is where a token check would go (see todo.md).
 
-`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). Each captured entry also carries a `filled` array (empty on `inserted`) and `termsRead`. `tier` is `1` for a canonical URL hash match (`duplicate`), `2` for a promoter and end date match (`merged`, `similarity` is null) and `3` for an embedding match (`merged`, with a `similarity`). A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps` to copy in details the existing listing lacks (named in `filled` on each captured entry, taken from the ingest response). It never overwrites a value that is already set, except that entry requirements the listing lacks are appended to the list it already has. For a forum page, `forum` carries the linked forum and `captured` holds one entry per listing.
+**Spool lifecycle.** Each capture is one JSON file under `SPOOL_DIR`, written to a temp file and renamed so a crash never leaves half a file. The name is `<eligible-at>.<url hash>.<captureId>.json`, so a directory listing gives the order, the retry time and the duplicate check without reading files.
+
+| Directory | Meaning |
+| --- | --- |
+| `pending/` | Saved, waiting for the worker (or waiting out a retry delay) |
+| `processing/` | Claimed by the worker (a rename). On startup anything left here returns to `pending/` |
+| `done/` | Processed. Deleted after `SPOOL_DONE_RETENTION_DAYS` days |
+| `failed/` | Gave up after `CAPTURE_MAX_ATTEMPTS` tries, or unreadable. Kept until you clear it, with the page text |
+
+The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, running up to `LLM_CONCURRENCY` captures at once. A failure is an exception or a result with errors and no listings; the capture is retried after `CAPTURE_RETRY_DELAY_MS` times the attempts made, then moved to `failed/`. A page the classifier calls `other`, or a draft held in the outbox because ingest-api is down, counts as done.
+
+**Duplicates.** If the same page URL (after the usual tracking-parameter cleanup) is captured again while an earlier copy is still in `pending/`, the newer capture replaces it and the older report row is removed, since the later text is fresher. Captures already processing, done or failed are never replaced: capturing again after a failure is a deliberate retry. The three dedup tiers at ingest still apply.
+
+**Report.** capture-api reports every state change to ingest-api, which writes `capture_reports`; the backoffice Captures view reads it. The spool file is the source of truth: at startup the worker re-reports every file, so a missed report heals. Each row holds:
+
+| Column | Meaning |
+| --- | --- |
+| `page_url`, `page_title` | The page the capture was taken from (a forum thread, say) |
+| `entry_url` | The first extracted listing's own entry link; null when none was produced. It can differ from `page_url` |
+| `competitions` | One object per listing: `competitionId`, `title`, `url` (that listing's own entry link), `decision` |
+| `status`, `attempts`, `error`, `warnings` | Where the capture is and why it failed |
+| `page_text` | The page text (up to 60,000 characters), kept for failed captures only and dropped on `done`. It is returned only by `/api/review/capture-page`, never in the list |
+| `captured_at`, `created_at`, `updated_at` | Timestamps |
+
+`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its 4,000-token limit the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter and end date match (`merged`) and 3 an embedding match (`merged`).
+
+**Captures view.** `/captures` in the backoffice (admin) lists reports with Failed, Pending, Processing, Done and All tabs and counts. Each row shows the page title, the page URL and the competition link(s) as separate links (a failed capture with no entry URL shows the page URL only), the status, attempts, time, error, warnings and listing decisions. "Show page text" loads the saved text of a failed capture on request. Retry and Clear (with a confirmation) act on failed captures only. Retry resets attempts to 0 and sends the file back to `pending/`.
 
 ### POST /api/extension/enter
 
@@ -739,12 +758,9 @@ Needs a token. Body: `{ "confirmEmail": "you@example.com" }`, which must match t
 curl -s http://127.0.0.1:3300/api/health
 curl -s -X POST http://127.0.0.1:3300/api/competitions/list -H 'content-type: application/json' -d '{}'
 
-JOB=$(curl -s -X POST http://127.0.0.1:3100/api/extension/capture \
+curl -s -X POST http://127.0.0.1:3100/api/extension/capture \
   -H 'content-type: application/json' \
-  -d '{"url":"https://example.com/win","title":"Win a car","text":"Enter our free prize draw for a car. Closes 31 May 2027."}' \
-  | python3 -c 'import sys,json; print(json.load(sys.stdin)["jobId"])')
-
-curl -s "http://127.0.0.1:3100/api/extension/jobs/$JOB"
+  -d '{"url":"https://example.com/win","title":"Win a car","text":"Enter our free prize draw for a car. Closes 31 May 2027."}'
 ```
 
 ## Database Management & SQL Execution
@@ -902,7 +918,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
 | `npm run e2e` | glassbox journeys for both apps |
-| `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture-api restart drops in-flight capture and entry jobs (stored listings and the outbox are kept) |
+| `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture-api restart drops in-flight entry jobs (stored listings, the outbox and the capture spool are kept; a capture that was processing goes back to pending) |
 | `npm run read-api:once` / `ingest-api:once` / `capture-api:once --workspace comperflow-workers` | Start one service without watching |
 | `npm run ingest` | Run the CLI ingestion pipeline |
 | `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --entry` adds the entry model) |

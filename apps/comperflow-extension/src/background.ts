@@ -50,69 +50,34 @@ async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageS
   }
 }
 
+/** The capture route only writes the page to disk, so a slow answer means the API is stuck. */
+const CAPTURE_TIMEOUT_MS = 30_000;
 /**
- * Longest a capture request may run before the worker stops waiting for its answer.
- * Captures are queued by the API (one at a time by default), so a burst of 10+ tabs can wait
- * many minutes for its turn; this matches the API's own 15-minute request timeout.
- */
-const CAPTURE_TIMEOUT_MS = 900_000;
-
-/** Captures this worker is waiting on: queued at the API or still being analysed. */
-let pendingCaptures = 0;
-
-/**
- * Shows how many captures are in flight on the toolbar icon, and nothing when none are.
- * The count lives in the worker so it survives the popup closing, which is when it is needed.
- */
-function updateBadge(): void {
-  try {
-    void chrome.action
-      .setBadgeText({ text: pendingCaptures > 0 ? String(pendingCaptures) : '' })
-      .catch(() => undefined);
-  } catch {
-    // A reloaded extension leaves this worker orphaned; a badge is not worth failing a capture over.
-  }
-}
-
-/**
- * Sends one capture and waits for that capture's own result. The request is made here, in the
- * service worker, so closing the popup never aborts a capture that is still in the queue.
+ * Sends one capture. The API saves the page and answers 202 with its id; the analysis happens
+ * later, and its outcome is in the backoffice Captures view, not here.
  */
 async function capture(payload: unknown): Promise<unknown> {
-  pendingCaptures += 1;
-  updateBadge();
+  let response: Response;
   try {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE}/api/extension/capture`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload ?? {}),
-        // Never cut off a capture that is still waiting behind others in the queue.
-        signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
-      });
-    } catch (error) {
-      if (error instanceof Error && error.name === 'TimeoutError') {
-        return {
-          ok: false,
-          error:
-            'ComperFlow did not answer within 15 minutes. The capture may still have been saved; check the backoffice.',
-        };
-      }
-      return unreachable();
+    response = await fetch(`${API_BASE}/api/extension/capture`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+      signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return { ok: false, error: 'ComperFlow did not answer within 30 seconds. The page was probably not saved; try again.' };
     }
-    const body = await readBody(response);
-    if (!response.ok) {
-      return failure(response, body);
-    }
-    // The route replies with the finished capture itself (page type, saved listings, errors).
-    return { ok: true, result: body };
-  } finally {
-    pendingCaptures -= 1;
-    updateBadge();
+    return unreachable();
   }
+  const body = await readBody(response);
+  if (!response.ok) {
+    return failure(response, body);
+  }
+  const receipt = body as { captureId?: unknown; status?: unknown } | null;
+  return { ok: true, result: { captureId: receipt?.captureId, status: receipt?.status } };
 }
-
 /** Starts a job. The entry route answers 202 with `{ jobId }`. */
 async function start(path: string, payload: unknown): Promise<unknown> {
   let response: Response;

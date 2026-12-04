@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { createCaptureApiServer } from './capture-api';
-import { enrichDraftFromTerms } from './capture';
-import { resolveLlmConcurrency } from './capture-queue';
+import { capturePage, enrichDraftFromTerms } from './capture';
+import { entryUrlLoads } from './entry-url';
 import { entryProfileFromEnv, resolveEntryBrowserPath } from './entry';
 import { resolvePort, runService } from './http-kit';
 import { createIngestClient } from './ingest-client';
@@ -10,6 +10,16 @@ import { createOutbox } from './outbox';
 import { createOutboxSubmitter } from './outbox-flusher';
 import { createReadClient } from './read-client';
 import { fetchPublicText } from './safe-fetch';
+import { createSpool } from './spool';
+import {
+  createCaptureReporter,
+  createSpoolWorker,
+  resolveDoneRetentionMs,
+  resolveLlmConcurrency,
+  resolveMaxAttempts,
+  resolvePollMs,
+  resolveRetryDelayMs,
+} from './spool-worker';
 import { createTermsEnricher } from './terms-enrich';
 
 const port = resolvePort('CAPTURE_API_PORT', 3100);
@@ -18,6 +28,7 @@ const ingestUrl = process.env['INGEST_API_URL'] || 'http://127.0.0.1:3200';
 const readUrl = process.env['READ_API_URL'] || 'http://127.0.0.1:3300';
 const serviceKey = process.env['INGEST_SERVICE_KEY'];
 const outboxDir = process.env['OUTBOX_DIR'] || fileURLToPath(new URL('../../.data/outbox', import.meta.url));
+const spoolDir = process.env['SPOOL_DIR'] || fileURLToPath(new URL('../../.data/spool', import.meta.url));
 const llm = createLlmProvider();
 const agentLlm = createLlmProvider(process.env, { role: 'agent' });
 
@@ -35,11 +46,29 @@ const submitter = createOutboxSubmitter({
   onDelivered: (draft, response) => enrichDraftFromTerms(enrichFromTerms, draft, response, new Set()),
   log,
 });
+const spool = createSpool({ dir: spoolDir });
+const reporter = createCaptureReporter(ingest, { log });
+// Pages are analysed here, one file at a time, never inside the capture request.
+const spoolWorker = createSpoolWorker({
+  spool,
+  reporter,
+  log,
+  process: (page) =>
+    capturePage(page, {
+      llm,
+      answerLlm: agentLlm,
+      ingest: (payload) => submitter.submit(payload),
+      enrichFromTerms,
+      checkEntryUrl: (url) => entryUrlLoads(url),
+      onWarning: (message) => log(`Capture warning: ${message}`),
+    }),
+});
 const server = createCaptureApiServer({
   ingest,
+  spool,
+  reporter,
   reader: createReadClient({ baseUrl: readUrl }),
   submitter,
-  enrichFromTerms,
   log,
   llm,
   agentLlm,
@@ -54,20 +83,6 @@ const server = createCaptureApiServer({
   },
 });
 
-/**
- * A queued capture can wait many minutes behind the tabs sent before it, so the HTTP timeouts
- * must outlast the whole queue rather than a single request: 15 minutes for the request itself,
- * and the same for the headers phase and for idle keep-alive sockets (Node's defaults are 60s
- * and 5s, which would cut a waiting capture off).
- *
- * `setTimeout` is left at Node's default of no timeout for the same reason: the socket is idle
- * while the capture waits in line.
- */
-const REQUEST_TIMEOUT_MS = 900_000;
-server.requestTimeout = REQUEST_TIMEOUT_MS;
-server.headersTimeout = REQUEST_TIMEOUT_MS;
-server.keepAliveTimeout = REQUEST_TIMEOUT_MS;
-
 runService(server, {
   name: 'capture-api',
   port,
@@ -75,8 +90,15 @@ runService(server, {
   onListening: () => {
     console.log(`Models — capture: ${llm.chatModel} | entry: ${agentLlm.chatModel} (${llm.name})`);
     console.log(`Outbox: ${outboxDir} -> ${ingestUrl}`);
-    console.log(`Capture queue: ${resolveLlmConcurrency()} capture(s) at once (LLM_CONCURRENCY)`);
+    console.log(
+      `Spool: ${spoolDir} | ${resolveLlmConcurrency()} at once (LLM_CONCURRENCY), ${resolveMaxAttempts()} attempts, ` +
+        `retry after ${resolveRetryDelayMs()} ms, poll ${resolvePollMs()} ms, keep done ${resolveDoneRetentionMs() / 86_400_000} days`,
+    );
     submitter.start();
+    void spoolWorker.start().catch((error: unknown) => console.error('Capture spool failed to start:', error));
   },
-  onShutdown: () => submitter.stop(),
+  onShutdown: () => {
+    spoolWorker.stop();
+    submitter.stop();
+  },
 });

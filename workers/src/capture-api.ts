@@ -1,23 +1,18 @@
 /**
  * capture-api (:3100): the extension's analysis service. It holds no database
  * connection: drafts go to ingest-api through the outbox, reads go to read-api.
- * Admin identity for read-terms is resolved by read-api's GET /api/me.
+ * Admin identity for read-terms and the capture retry/clear actions is resolved by read-api's
+ * GET /api/me. A captured page is only written to the spool here; the spool worker analyses it.
  */
 import type { IncomingMessage, Server } from 'node:http';
 import {
-  MAX_CAPTURE_HTML_CHARS,
-  MAX_CAPTURE_TEXT_CHARS,
+    MAX_CAPTURE_TEXT_CHARS,
   MAX_TERMS_TEXT_CHARS,
-  type CaptureResult,
-  type CapturedPage,
+  type CaptureReceipt,
   type EntryQuestion,
-  type ExtractedCompetitionDraft,
   type TermsFindings,
   type TermsReadResponse,
 } from '@comperflow/shared-models';
-import { capturePage, type EnrichFromTerms } from './capture';
-import { entryUrlLoads } from './entry-url';
-import { createCaptureQueue, resolveLlmConcurrency } from './capture-queue';
 import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
 import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import { enforceRateLimit } from './auth-guards';
@@ -37,15 +32,19 @@ import { createRateLimiter } from './rate-limit';
 import type { ReadClient } from './read-client';
 import { TermsFetchError, fetchPublicText, type PublicText } from './safe-fetch';
 import { readTerms } from './terms';
-import { createTermsEnricher } from './terms-enrich';
+import type { CaptureReporter } from './spool-worker';
+import { toReportEvent, type Spool, type SpoolPage } from './spool';
 
 export interface CaptureApiServerOptions {
-  /** Writes other than drafts (terms gap fill) go through this client. */
+  /** Capture reports and other writes go through ingest-api; capture-api has no database. */
   readonly ingest: IngestClient;
+  /** Where received pages are written for the spool worker. */
+  readonly spool: Spool;
+  readonly reporter: CaptureReporter;
   readonly reader: ReadClient;
   /** Delivers drafts via the durable outbox. */
   readonly submitter: DraftSubmitter;
-  /** Classifies and extracts captured pages. Extension routes answer 503 without it. */
+  /** Reads terms on demand. The enter and read-terms routes answer 503 without it. */
   readonly llm?: LlmProvider;
   /** Stronger provider for the entry agent; falls back to `llm`. */
   readonly agentLlm?: LlmProvider;
@@ -54,12 +53,6 @@ export interface CaptureApiServerOptions {
   readonly termsRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
   /** Fetches terms pages. Defaults to the SSRF-safe fetcher; replaceable in tests. */
   readonly termsFetcher?: (url: string) => Promise<PublicText>;
-  /** Terms enrichment after a capture. Defaults to one built from `llm`, `termsFetcher` and `ingest`. */
-  readonly enrichFromTerms?: EnrichFromTerms;
-  /** Checks that a cleaned entry link still loads. Defaults to the SSRF-safe probe. */
-  readonly checkEntryUrl?: (url: string) => Promise<boolean>;
-  /** Captures run at once. Defaults to `LLM_CONCURRENCY`, itself defaulting to 1. */
-  readonly llmConcurrency?: number;
   readonly allowedOrigins?: readonly string[];
   readonly maxBodyBytes?: number;
   readonly log?: (message: string) => void;
@@ -67,6 +60,8 @@ export interface CaptureApiServerOptions {
 
 /** Body ceiling for a captured page: readable text plus capped markup. */
 const CAPTURE_BODY_LIMIT = 2_000_000;
+/** Body ceiling for a retry or clear request. */
+const ACTION_BODY_LIMIT = 4 * 1024;
 /** Body ceiling for pasted terms. */
 const TERMS_BODY_LIMIT = 512 * 1024;
 
@@ -87,9 +82,6 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
   const log = options.log ?? (() => undefined);
   const maxBodyBytes = options.maxBodyBytes ?? 1_000_000;
   const jobs = new JobRegistry();
-  // Captures are queued, not run on arrival: a burst of tabs waits its turn instead of
-  // overwhelming the local model. The HTTP request stays open until its own capture settles.
-  const captureQueue = createCaptureQueue({ concurrency: options.llmConcurrency ?? resolveLlmConcurrency(), log });
   const termsLimiter = createRateLimiter({
     limit: options.termsRateLimit?.limit ?? 10,
     windowMs: options.termsRateLimit?.windowMs ?? 10 * 60_000,
@@ -145,8 +137,16 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
     return { source: pasted === '' ? 'url' : 'text', findings };
   }
 
-  async function captureRoute(req: IncomingMessage): Promise<CaptureResult> {
-    const llm = requireLlm(options.llm);
+  /**
+   * The single place a capture token check will go (todo.md, Security). Deliberately empty:
+   * the token itself is out of scope for the spool work.
+   */
+  function authorizeCapture(_req: IncomingMessage): void {
+    // Intentionally allows every caller today.
+  }
+
+  async function captureRoute(req: IncomingMessage): Promise<CaptureReceipt> {
+    authorizeCapture(req);
     const body = await readJson(req, Math.max(maxBodyBytes, CAPTURE_BODY_LIMIT));
     const url = requireString(body, 'url');
     const title = requireString(body, 'title');
@@ -159,27 +159,63 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
       typeof body['framesUnread'] === 'number' && Number.isFinite(body['framesUnread'])
         ? Math.min(Math.max(Math.trunc(body['framesUnread']), 0), 50)
         : 0;
-    const page: CapturedPage = {
+    const page: SpoolPage = {
       url,
       title: title.slice(0, 300),
       text: text.slice(0, MAX_CAPTURE_TEXT_CHARS),
       // The extension cuts the text before sending and says so; another caller may send more than the limit.
       textTruncated: body['textTruncated'] === true || text.length > MAX_CAPTURE_TEXT_CHARS,
       framesUnread,
-      html: typeof body['html'] === 'string' ? body['html'].slice(0, MAX_CAPTURE_HTML_CHARS) : undefined,
       capturedAt: new Date().toISOString(),
     };
-    // The reply is this capture's own outcome, sent only when its queued task settles.
-    return captureQueue.run(() =>
-      capturePage(page, {
-        llm,
-        answerLlm: options.agentLlm,
-        ingest: (payload) => options.submitter.submit(payload),
-        enrichFromTerms: options.enrichFromTerms ?? createTermsEnricher({ llm, fetchText: fetchTerms, ingest: options.ingest }),
-        checkEntryUrl: options.checkEntryUrl ?? ((url) => entryUrlLoads(url)),
-        onWarning: (message) => log(`Capture warning: ${message}`),
-      }),
+    let submitted;
+    try {
+      submitted = await options.spool.submit(page);
+    } catch (error) {
+      log(`Capture spool write failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ApiHttpError(500, 'internal_error', 'Could not save the page');
+    }
+    // Reports are best effort and never block the extension's answer.
+    void options.reporter.report(
+      toReportEvent(
+        { id: submitted.id, page, status: 'pending', attempts: 0, error: null, competitions: [], warnings: [] },
+        new Date().toISOString(),
+      ),
     );
+    for (const id of submitted.superseded) {
+      void options.reporter.clear(id);
+    }
+    return { captureId: submitted.id, status: 'received' };
+  }
+
+  /** Shared by the retry and clear actions: admin only, body `{ captureId }`. */
+  async function captureAdminId(req: IncomingMessage): Promise<string> {
+    const user = await options.reader.me(req.headers.authorization);
+    if (!user.isAdmin) {
+      throw new ApiHttpError(403, 'forbidden', 'Administrator access is required');
+    }
+    const captureId = requireString(await readJson(req, ACTION_BODY_LIMIT), 'captureId');
+    requireUuid(captureId, 'captureId');
+    return captureId;
+  }
+
+  async function captureRetryRoute(req: IncomingMessage): Promise<{ captureId: string; status: 'pending' }> {
+    const captureId = await captureAdminId(req);
+    const record = await options.spool.retryFailed(captureId);
+    if (!record) {
+      throw new ApiHttpError(404, 'not_found', 'No failed capture with that id');
+    }
+    await options.reporter.report(toReportEvent(record, new Date().toISOString()));
+    return { captureId, status: 'pending' };
+  }
+
+  async function captureClearRoute(req: IncomingMessage): Promise<{ captureId: string }> {
+    const captureId = await captureAdminId(req);
+    if (!(await options.spool.clearFailed(captureId))) {
+      throw new ApiHttpError(404, 'not_found', 'No failed capture with that id');
+    }
+    await options.reporter.clear(captureId);
+    return { captureId };
   }
 
   async function enterRoute(req: IncomingMessage): Promise<{ jobId: string }> {
@@ -214,7 +250,11 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
     {
       method: 'GET',
       path: '/api/health',
-      handle: async () => ({ status: 'ok', outbox: await options.submitter.counts() }),
+      handle: async () => ({
+        status: 'ok',
+        outbox: await options.submitter.counts(),
+        spool: await options.spool.counts(),
+      }),
     },
     { method: 'GET', path: '/api/extension/outbox', handle: () => options.submitter.counts() },
     {
@@ -229,8 +269,10 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
       },
     },
     { method: 'POST', path: '/api/review/read-terms', handle: ({ req }) => readTermsRoute(req) },
-    // 200 with this capture's own result, however long it waited in the queue.
-    { method: 'POST', path: '/api/extension/capture', handle: ({ req }) => captureRoute(req) },
+    // The page is only written to the spool here; the spool worker analyses it later.
+    { method: 'POST', path: '/api/extension/capture', handle: async (ctx) => ctx.json(202, await captureRoute(ctx.req)) },
+    { method: 'POST', path: '/api/review/capture-retry', handle: ({ req }) => captureRetryRoute(req) },
+    { method: 'POST', path: '/api/review/capture-clear', handle: ({ req }) => captureClearRoute(req) },
     { method: 'POST', path: '/api/extension/enter', handle: async (ctx) => ctx.json(202, await enterRoute(ctx.req)) },
   ];
 

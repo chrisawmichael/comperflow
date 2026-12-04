@@ -21,7 +21,6 @@
     "@comperflow/shared-models": "*",
     "@mechris3/glassbox": "^0.5.2",
     "jose": "^6.2.18",
-    "p-limit": "^6.2.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {

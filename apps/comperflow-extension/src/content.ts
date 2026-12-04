@@ -15,25 +15,9 @@ interface Reply {
   readonly ok: boolean;
   readonly jobId?: string;
   readonly job?: JobSnapshot;
-  /** A finished capture's own result: the capture route answers directly instead of a job id. */
+  /** The capture route's receipt: the page was saved and will be processed later. */
   readonly result?: unknown;
   readonly error?: string;
-}
-
-interface CaptureResultView {
-  readonly pageType: string;
-  readonly reason: string;
-  readonly forum: { readonly name: string } | null;
-  readonly captured: readonly {
-    readonly title: string;
-    readonly decision: string;
-    readonly tier: number | null;
-    readonly filled?: readonly string[];
-    readonly termsRead?: boolean;
-  }[];
-  readonly skipped?: number;
-  readonly errors: readonly string[];
-  readonly warnings?: readonly string[];
 }
 
 interface EntryResultView {
@@ -319,106 +303,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     };
   }
 
-  function fieldName(field: string): string {
-    return field.replace(/([A-Z])/g, ' $1').toLowerCase();
-  }
-
-  function label(pageType: string): string {
-    if (pageType === 'competition') {
-      return 'Competition page';
-    }
-    return pageType === 'forum' ? 'Forum thread' : 'Not a competition page';
-  }
-
   function delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  function renderCapture(result: CaptureResultView): void {
-    const saved = result.captured.length;
-    const created = result.captured.filter((item) => item.decision === 'inserted').length;
-    const merged = result.captured.filter((item) => item.decision === 'merged').length;
-    const queued = result.captured.filter((item) => item.decision === 'queued').length;
-    const known = saved - created - merged - queued;
-    const skipped = result.skipped ?? 0;
-    const failed = result.errors.length;
-    const warnings = result.warnings ?? [];
-    const parsed = saved + skipped + failed;
-
-    if (result.pageType === 'other') {
-      setStatus('No competition found on this page.', 'idle');
-    } else if (parsed === 0) {
-      setStatus(`${label(result.pageType)}, but no competitions could be read from it.`, 'error');
-    } else if (saved === 0) {
-      setStatus(`Found ${parsed} but none were saved.`, 'error');
-    } else if (failed > 0 || skipped > 0) {
-      setStatus(`Saved ${saved} of ${parsed} found.`, 'busy');
-    } else if (queued > 0 && created === 0 && merged === 0) {
-      setStatus(`Queued ${queued} listing${queued === 1 ? '' : 's'}; the ingest service is unreachable, so they will be retried.`, 'busy');
-    } else if (created === 0) {
-      const added = result.captured.filter((item) => (item.filled ?? []).length > 0).length;
-      setStatus(
-        added > 0
-          ? `Already in ComperFlow. Filled in missing details on ${added}.`
-          : 'Already in ComperFlow. Nothing new to add.',
-        'ok',
-      );
-    } else {
-      setStatus(`Saved ${created} new listing${created === 1 ? '' : 's'} for review.`, 'ok');
-    }
-
-    // Part of the page was left out: never let the status read as a clean success.
-    if (warnings.length > 0 && status.classList.contains('ok')) {
-      setStatus(`${status.textContent ?? ''} Part of the page was not captured.`, 'busy');
-    }
-    for (const warning of warnings) {
-      addLog(`! ${warning}`);
-    }
-    addLog(`Page type: ${label(result.pageType)}`);
-    if (result.reason) {
-      addLog(result.reason);
-    }
-    if (parsed > 0) {
-      addLog(`Parsed ${parsed} listing${parsed === 1 ? '' : 's'}`);
-    }
-    if (saved > 0) {
-      const parts = [
-        created > 0 ? `${created} new` : '',
-        merged > 0 ? `${merged} merged into existing` : '',
-        queued > 0 ? `${queued} queued, will retry` : '',
-        known > 0 ? `${known} already known` : '',
-      ].filter((part) => part !== '');
-      addLog(`Saved: ${parts.join(', ')}`);
-    }
-    if (skipped > 0) {
-      addLog(`Skipped ${skipped} with no usable title or link`);
-    }
-
-    for (const item of result.captured) {
-      const decision =
-        item.decision === 'inserted'
-          ? 'Created'
-          : item.decision === 'merged'
-            ? `Merged (tier ${item.tier ?? '?'})`
-            : item.decision === 'queued'
-              ? 'Queued, will retry'
-              : 'Already known';
-      addLog(`${decision}: ${item.title}`);
-      if (item.filled && item.filled.length > 0) {
-        addLog(`Filled in on the existing listing: ${item.filled.map(fieldName).join(', ')}`);
-      }
-      if (item.termsRead) {
-        addLog('Read the terms and conditions');
-      }
-    }
-    if (result.forum) {
-      addLog(`Forum: ${result.forum.name}`);
-    }
-    for (const problem of result.errors) {
-      addLog(`! Not saved: ${problem}`);
-    }
+  function renderReceived(): void {
+    setStatus('Captured. ComperFlow will process it in the background.', 'ok');
+    addLog('Check the backoffice Captures view if it does not appear');
   }
-
   function renderEntry(result: EntryResultView): void {
     const tone: Tone =
       result.status === 'ready-to-submit'
@@ -488,11 +380,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         ? { type: 'cp.capture', payload }
         : { type: 'cp.enter', payload: { url: location.href, title: document.title } };
 
-      if (kind === 'capture') {
-        // The capture waits in the API's queue, so this reply can take minutes. The request is
-        // made by the service worker, so closing the popup does not cancel it.
-        setStatus('Sent. Waiting for the model…', 'busy');
-      }
       const reply = await send(message);
       if (!reply.ok) {
         setStatus('Request failed.', 'error');
@@ -500,11 +387,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
       if (kind === 'capture') {
-        // The capture route answers with this capture's own result, not a job to follow.
+        // The capture route only confirms receipt; there is no result or job to follow.
         if (reply.result) {
-          renderCapture(reply.result as CaptureResultView);
+          renderReceived();
         } else {
-          setStatus('Finished without a result.', 'error');
+          setStatus('Request failed.', 'error');
+          addLog('! ComperFlow returned no receipt, so the page may not have been saved.');
         }
         return;
       }

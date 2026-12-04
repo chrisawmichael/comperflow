@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createCaptureApiServer, type CaptureApiServerOptions } from '../src/capture-api';
 import { ApiHttpError } from '../src/http-kit';
-import { IngestClientError, createIngestClient, type IngestClient } from '../src/ingest-client';
-import { createOutbox } from '../src/outbox';
-import { createOutboxSubmitter } from '../src/outbox-flusher';
+import type { IngestClient } from '../src/ingest-client';
+import { capturePage } from '../src/capture';
+import { createSpool, type Spool, type SpoolPage, type SpoolRecord } from '../src/spool';
+import { createSpoolWorker, type CaptureReporter } from '../src/spool-worker';
+import type { CaptureReportEvent } from '@comperflow/shared-models';
 import type { ReadClient } from '../src/read-client';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -109,6 +111,25 @@ const submitterStub = (behaviour: () => Promise<unknown> = async () => inserted)
   counts: async () => ({ pending: 0, dead: 0 }),
 });
 
+let spoolDir = '';
+let spool: Spool;
+let reported: CaptureReportEvent[] = [];
+let cleared: string[] = [];
+const reporterStub: CaptureReporter = {
+  report: async (event) => {
+    reported.push(event);
+  },
+  clear: async (id) => {
+    cleared.push(id);
+  },
+};
+beforeEach(async () => {
+  spoolDir = await mkdtemp(join(tmpdir(), 'capture-api-spool-'));
+  spool = createSpool({ dir: spoolDir });
+  reported = [];
+  cleared = [];
+});
+afterEach(() => rm(spoolDir, { recursive: true, force: true }));
 async function withServer(
   run: (url: string) => Promise<void>,
   extra: Partial<CaptureApiServerOptions> = {},
@@ -117,6 +138,8 @@ async function withServer(
   ingestCalls = [];
   const local = createCaptureApiServer({
     ingest: ingestStub(),
+    spool,
+    reporter: reporterStub,
     reader: readerStub,
     submitter: submitterStub(),
     llm,
@@ -149,27 +172,19 @@ const readTermsRequest = (url: string, token: string | undefined, body: unknown)
   fetch(`${url}/api/review/read-terms`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
 const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
 
-/** The capture route answers with the finished capture itself, not a job to poll. */
-interface CaptureView {
-  captured: { status: string; decision: string; competitionId: string | null; filled: string[]; termsRead: boolean }[];
-  errors: string[];
-  warnings: string[];
-}
-
-async function runCapture(url: string, request: Record<string, unknown> = {}): Promise<CaptureView> {
-  const response = await fetch(`${url}/api/extension/capture`, {
+const postCapture = (url: string, request: Record<string, unknown> = {}) =>
+  fetch(`${url}/api/extension/capture`, {
     method: 'POST',
     headers: json(),
-    body: JSON.stringify({ url: 'https://acme.example/win', title: 'Win a car', text: 'Win a car', ...request }),
+    body: JSON.stringify({ url: 'https://forum.example/thread/1', title: 'Win a car', text: 'Win a car', ...request }),
   });
-  assert.equal(response.status, 200);
-  return (await response.json()) as CaptureView;
-}
-
+const pendingFiles = async (): Promise<string[]> => (await readdir(join(spoolDir, 'pending'))).sort();
 describe('capture-api surface', () => {
   it('takes no database caller and answers 404 for routes it does not own', async () => {
     const options = {
       ingest: ingestStub(),
+      spool: createSpool({ dir: '/nonexistent' }),
+      reporter: reporterStub,
       reader: readerStub,
       submitter: submitterStub(),
       log: () => undefined,
@@ -184,11 +199,15 @@ describe('capture-api surface', () => {
     });
   });
 
-  it('reports health and outbox depth, and answers 405 for a wrong method', async () => {
+  it('reports health with outbox depth and spool counts, and answers 405 for a wrong method', async () => {
     await withServer(
       async (url) => {
         const health = await fetch(`${url}/api/health`);
-        assert.deepEqual(await health.json(), { status: 'ok', outbox: { pending: 3, dead: 1 } });
+        assert.deepEqual(await health.json(), {
+          status: 'ok',
+          outbox: { pending: 3, dead: 1 },
+          spool: { pending: 0, processing: 0, done: 0, failed: 0 },
+        });
         const outbox = await fetch(`${url}/api/extension/outbox`);
         assert.deepEqual(await outbox.json(), { pending: 3, dead: 1 });
         assert.equal((await fetch(`${url}/api/extension/capture`)).status, 405);
@@ -223,16 +242,11 @@ describe('capture-api surface', () => {
     );
   });
 
-  it('answers 503 llm_unavailable on extension routes without a model', async () => {
+  it('accepts a capture without a model but answers 503 llm_unavailable for the enter route', async () => {
     await withServer(
       async (url) => {
-        const capture = await fetch(`${url}/api/extension/capture`, {
-          method: 'POST',
-          headers: json(),
-          body: JSON.stringify({ url: 'https://example.com', title: 't', text: 'x' }),
-        });
-        assert.equal(capture.status, 503);
-        assert.equal(await errorCode(capture), 'llm_unavailable');
+        const capture = await postCapture(url, { url: 'https://example.com', title: 't', text: 'x' });
+        assert.equal(capture.status, 202);
         const enter = await fetch(`${url}/api/extension/enter`, {
           method: 'POST',
           headers: json(),
@@ -402,162 +416,155 @@ describe('capture-api read-terms', () => {
 });
 
 describe('capture-api capture', () => {
-  it('warns when the page text was cut, whether the extension says so or the text is too long', async () => {
+  it('answers 202, writes one file to pending/ and reports it, without calling the model', async () => {
     await withServer(async (url) => {
-      const plain = await runCapture(url);
-      assert.deepEqual(plain.warnings, []);
-      const flagged = await runCapture(url, { textTruncated: true });
-      assert.match(flagged.warnings.join(' '), /longer than the 60,000 characters/);
-      const long = await runCapture(url, { text: `Win a car. ${'x'.repeat(60_001)}` });
-      assert.match(long.warnings.join(' '), /longer than the 60,000 characters/);
+      const response = await postCapture(url, { html: '<p>ignored</p>', framesUnread: 99, title: 'T'.repeat(400) });
+      assert.equal(response.status, 202);
+      const body = (await response.json()) as { captureId: string; status: string };
+      assert.equal(body.status, 'received');
+      const files = await pendingFiles();
+      assert.equal(files.length, 1);
+      assert.ok(files[0].includes(body.captureId));
+      const stored = JSON.parse(await readFile(join(spoolDir, 'pending', files[0]), 'utf8')) as SpoolRecord;
+      assert.equal(stored.page.url, 'https://forum.example/thread/1');
+      assert.equal(stored.page.title.length, 300);
+      assert.equal(stored.page.framesUnread, 50);
+      assert.equal('html' in stored.page, false);
+      assert.equal(prompts.length, 0);
+      assert.equal(reported.length, 1);
+      assert.equal(reported[0].id, body.captureId);
+      assert.equal(reported[0].status, 'pending');
+      assert.equal(reported[0].pageUrl, 'https://forum.example/thread/1');
     });
   });
 
-  it('reads the terms and fills gaps through ingest-api only', async () => {
+  it('keeps validation as before: 400 invalid_request, 413 for an oversized body', async () => {
     await withServer(async (url) => {
-      const result = await runCapture(url);
-      const item = result.captured[0];
-      assert.equal(item?.termsRead, true);
-      assert.deepEqual(item?.filled, ['endDate', 'drawDate', 'minAge']);
-      assert.equal(item?.status, 'pending');
-      assert.deepEqual(ingestCalls, [`gaps:${JSON.stringify(FINDINGS)}`]);
+      for (const request of [{ url: undefined }, { title: undefined }, { text: '   ' }]) {
+        const response = await postCapture(url, request);
+        assert.equal(response.status, 400);
+        assert.equal(await errorCode(response), 'invalid_request');
+      }
+      const big = await postCapture(url, { text: 'x'.repeat(2_000_100) });
+      assert.equal(big.status, 413);
+      assert.equal((await spool.counts()).pending, 0);
     });
   });
 
-  it('still returns the listing, with no error entry, when enrichment fails', async () => {
+  it('flags text over the limit as truncated and cuts it', async () => {
+    await withServer(async (url) => {
+      await postCapture(url, { text: `Win a car. ${'x'.repeat(60_001)}` });
+      const [name] = await pendingFiles();
+      const stored = JSON.parse(await readFile(join(spoolDir, 'pending', name), 'utf8')) as SpoolRecord;
+      assert.equal(stored.page.text.length, 60_000);
+      assert.equal(stored.page.textTruncated, true);
+    });
+  });
+
+  it('clears the report of a pending capture the new one replaces', async () => {
+    await withServer(async (url) => {
+      const first = (await (await postCapture(url)).json()) as { captureId: string };
+      await postCapture(url, { text: 'newer text' });
+      assert.deepEqual(cleared, [first.captureId]);
+      assert.equal((await pendingFiles()).length, 1);
+    });
+  });
+
+  it('answers 500 internal_error when the page cannot be saved', async () => {
+    const blocked = join(spoolDir, 'not-a-dir');
+    await writeFile(blocked, 'file');
     await withServer(
       async (url) => {
-        const result = await runCapture(url);
-        assert.equal(result.captured.length, 1);
-        assert.equal(result.captured[0].termsRead, false);
-        assert.deepEqual(result.errors, []);
+        const response = await postCapture(url);
+        assert.equal(response.status, 500);
+        const error = ((await response.json()) as { error: { code: string; message: string } }).error;
+        assert.equal(error.code, 'internal_error');
+        assert.equal(error.message, 'Could not save the page');
       },
-      { ingest: ingestStub(true) },
+      { spool: createSpool({ dir: join(blocked, 'spool') }) },
     );
   });
 
-  it('sends the service key and no idempotency key to ingest-api, and nothing client-side', async () => {
-    const seen: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
-    const fakeFetch = (async (target: string, init: RequestInit) => {
-      seen.push({
-        url: target,
-        headers: init.headers as Record<string, string>,
-        body: JSON.parse(init.body as string),
+  it('is analysed later by the worker: both URLs and the page text reach the report', async () => {
+    await withServer(async (url) => {
+      await postCapture(url, { text: 'Win a car at https://acme.example/win' });
+      // A forum thread: the listing's own entry link differs from the thread the capture came from.
+      const forumLlm = {
+        ...llm,
+        complete: async () =>
+          JSON.stringify({ ...JSON.parse(captureReply), pageType: 'forum', forum: { name: 'Comp Forum', slug: 'comp-forum' } }),
+      };
+      const worker = createSpoolWorker({
+        spool,
+        reporter: reporterStub,
+        concurrency: 1,
+        maxAttempts: 1,
+        process: (page: SpoolPage) =>
+          capturePage(page, { llm: forumLlm, ingest: async () => inserted as never, onWarning: () => undefined }),
       });
-      return new Response(JSON.stringify(inserted), { status: 200 });
-    }) as unknown as typeof fetch;
-    const dir = await mkdtemp(join(tmpdir(), 'capture-api-spec-'));
-    try {
-      const client = createIngestClient({ baseUrl: 'http://ingest.test', serviceKey: 'secret', fetch: fakeFetch });
-      const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir }), client });
-      await withServer(
-        async (url) => {
-          const result = await runCapture(url, { status: 'live', competitionStatus: 'live' });
-          assert.equal(result.captured.length, 1);
-        },
-        { ingest: client, submitter },
-      );
-      const draftPost = seen.find((entry) => entry.url.endsWith('/api/ingest/drafts'));
-      assert.ok(draftPost);
-      assert.equal(draftPost.headers['x-service-key'], 'secret');
-      assert.equal(draftPost.headers['idempotency-key'], undefined);
-      assert.deepEqual(Object.keys(draftPost.body).sort(), ['draft', 'embedding', 'source']);
-      assert.equal('status' in draftPost.body, false);
-      assert.deepEqual(await readdir(dir), []);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('answers with a queued item and a file in the outbox while ingest-api is down', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'capture-api-spec-'));
-    try {
-      const down = createIngestClient({
-        baseUrl: 'http://ingest.test',
-        serviceKey: 'secret',
-        fetch: (async () => {
-          throw new TypeError('fetch failed');
-        }) as unknown as typeof fetch,
-      });
-      const submitter = createOutboxSubmitter({ outbox: createOutbox({ dir }), client: down });
-      await withServer(
-        async (url) => {
-          const result = await runCapture(url);
-          assert.equal(result.captured[0].decision, 'queued');
-          assert.equal(result.captured[0].competitionId, null);
-          assert.deepEqual(result.errors, []);
-          assert.deepEqual(await (await fetch(`${url}/api/extension/outbox`)).json(), { pending: 1, dead: 0 });
-        },
-        { ingest: down, submitter },
-      );
-      assert.equal((await readdir(dir)).length, 1);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('reports a permanent rejection as an error in the answer', async () => {
-    await withServer(
-      async (url) => {
-        const result = await runCapture(url);
-        assert.equal(result.captured.length, 0);
-        assert.match(result.errors[0], /bad draft/);
-      },
-      {
-        submitter: submitterStub(async () => {
-          throw new IngestClientError(422, 'bad draft', false);
-        }),
-      },
-    );
+      await worker.tick();
+      await worker.idle();
+      const done = reported.at(-1);
+      assert.equal(done?.status, 'done');
+      assert.equal(done?.pageUrl, 'https://forum.example/thread/1');
+      assert.equal(done?.entryUrl, 'https://acme.example/win');
+      assert.equal(done?.competitions[0]?.url, 'https://acme.example/win');
+    });
   });
 });
 
-describe('capture-api capture queue', () => {
-  /** An LLM that records how many calls are in flight at once. */
-  const slowLlm = (counter: { running: number; peak: number }) => ({
-    ...llm,
-    complete: async (request: { user: string }) => {
-      counter.running += 1;
-      counter.peak = Math.max(counter.peak, counter.running);
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 15));
-        return request.user.includes('<terms>') ? JSON.stringify(FINDINGS) : captureReply;
-      } finally {
-        counter.running -= 1;
-      }
-    },
+describe('capture-api retry and clear', () => {
+  async function failedCapture(): Promise<string> {
+    const { id } = await spool.submit({
+      url: 'https://forum.example/thread/2',
+      title: 'Thread',
+      text: 'page text',
+      textTruncated: false,
+      framesUnread: 0,
+      capturedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const [name] = await spool.listPending(Date.now() + 1000);
+    await spool.claim(name);
+    const record = (await spool.read('processing', name)) as SpoolRecord;
+    await spool.fail(name, { ...record, status: 'failed', attempts: 3, error: 'boom' });
+    return id;
+  }
+  const action = (url: string, path: string, token: string | undefined, body: unknown) =>
+    fetch(`${url}/api/review/${path}`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
+
+  for (const path of ['capture-retry', 'capture-clear']) {
+    it(`${path}: 401 anonymous, 403 non-admin, 400 bad id, 404 unknown`, async () => {
+      await withServer(async (url) => {
+        const id = '00000000-0000-4000-8000-0000000000cc';
+        assert.equal((await action(url, path, undefined, { captureId: id })).status, 401);
+        assert.equal((await action(url, path, 'user-token', { captureId: id })).status, 403);
+        assert.equal((await action(url, path, 'admin-token', { captureId: 'nope' })).status, 400);
+        assert.equal((await action(url, path, 'admin-token', { captureId: id })).status, 404);
+        assert.equal((await fetch(`${url}/api/review/${path}`, { headers: bearer('admin-token') })).status, 405);
+      });
+    });
+  }
+
+  it('retry moves the failed file to pending/ and reports pending', async () => {
+    const id = await failedCapture();
+    await withServer(async (url) => {
+      const response = await action(url, 'capture-retry', 'admin-token', { captureId: id });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { captureId: id, status: 'pending' });
+      assert.equal((await pendingFiles()).length, 1);
+      assert.deepEqual(await readdir(join(spoolDir, 'failed')), []);
+      assert.equal(reported.at(-1)?.status, 'pending');
+      assert.equal(reported.at(-1)?.attempts, 0);
+    });
   });
 
-  it('queues a burst, runs one capture at a time, and still answers every request', async () => {
-    const counter = { running: 0, peak: 0 };
-    const logs: string[] = [];
-    await withServer(
-      async (url) => {
-        const answers = await Promise.all([runCapture(url), runCapture(url), runCapture(url)]);
-        for (const answer of answers) {
-          assert.equal(answer.captured.length, 1);
-          assert.deepEqual(answer.errors, []);
-        }
-      },
-      { llm: slowLlm(counter) as never, log: (message) => logs.push(message) },
-    );
-    assert.equal(counter.peak, 1, 'only one capture may reach the model at a time');
-    const queueLogs = logs.filter((line) => line.startsWith('[Queue]'));
-    assert.equal(queueLogs.filter((line) => line.includes('Enqueued')).length, 3);
-    assert.equal(queueLogs.filter((line) => line.includes('Started')).length, 3);
-    assert.equal(queueLogs.filter((line) => line.includes('Finished')).length, 3);
-    // The last capture waited behind the other two, so its enqueue line shows a queue.
-    assert.ok(queueLogs.some((line) => /waiting: [23]\)/.test(line)), queueLogs.join('\n'));
-  });
-
-  it('runs captures together when LLM_CONCURRENCY allows more than one', async () => {
-    const counter = { running: 0, peak: 0 };
-    await withServer(
-      async (url) => {
-        await Promise.all([runCapture(url), runCapture(url)]);
-      },
-      { llm: slowLlm(counter) as never, llmConcurrency: 2 },
-    );
-    assert.equal(counter.peak, 2);
+  it('clear deletes the failed file and the report row', async () => {
+    const id = await failedCapture();
+    await withServer(async (url) => {
+      const response = await action(url, 'capture-clear', 'admin-token', { captureId: id });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await readdir(join(spoolDir, 'failed')), []);
+      assert.deepEqual(cleared, [id]);
+    });
   });
 });

@@ -198,7 +198,7 @@ Day to day, three things need to be running. Only the last is started by `npm ru
 
 `npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. If any one process exits (for example because its port is already in use), `npm run dev` stops all the others, so check that nothing else holds :3100, :3200, :3300, :4200 or :4300. Stop everything with Ctrl+C.
 
-`npm run restart` resets and restarts the whole stack in one go, for example after new migrations. It stops anything on :3000, :3100, :3200, :3300, :4200 and :4300, starts Supabase if needed, runs `db:reset` (this deletes all dev data) and `db:apply`, loads the models (`llm:up`, a warning only if that fails), rebuilds the extension, then runs `npm run dev`. Press the extension's reload button in `chrome://extensions` afterwards. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
+`npm run restart` resets and restarts the whole stack in one go, for example after new migrations. It stops anything on :3000, :3100, :3200, :3300, :4200 and :4300, starts Supabase if needed, runs `db:reset` (this deletes all dev data), empties the capture spool (every file in `pending`, `processing`, `done` and `failed` under `.data/spool`, or `SPOOL_DIR`) and runs `db:apply`, loads the models (`llm:up`, a warning only if that fails), rebuilds the extension, then runs `npm run dev`. Press the extension's reload button in `chrome://extensions` afterwards. `npm run llm:down` unloads all models and `npm run db:down` stops Supabase.
 
 ## Local AI Configuration
 
@@ -909,7 +909,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm start` / `start:public` | Serve the public app on :4200 |
 | `npm run start:backoffice` | Serve the backoffice on :4300 |
 | `npm run dev` | Start read-api, ingest-api, capture-api, the public app and the backoffice together, after warning about a missing Supabase or LM Studio. Generates an `INGEST_SERVICE_KEY` for the run when `.env` has none |
-| `npm run restart` | Stop the three services and both apps, reset the dev database (deletes dev data), re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
+| `npm run restart` | Stop the three services and both apps, reset the dev database (deletes dev data), empty the capture spool, re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comperflow-extension/dist` |
 | `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` because libs have no test target and lib spec globs were not picked up |

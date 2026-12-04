@@ -9,6 +9,8 @@
  *      earlier `npm run dev` in another terminal.
  *   2. Starts Supabase if it is not running (needs Docker).
  *   3. Resets the dev database: migrations + seed. This DELETES all dev data.
+ *      Also empties the capture spool (pending, processing, done and failed under SPOOL_DIR,
+ *      default .data/spool), so no capture outlives the report rows the reset deletes.
  *   4. Re-applies the test database used by `npm run test:db`.
  *   5. Loads the LM Studio models (already-loaded models are left alone). A failure here
  *      only warns, because the apps still run without the models.
@@ -18,8 +20,13 @@
  * A failure in steps 2 to 4 or 6 stops the script before anything is started.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const PORTS = [3000, 3100, 3200, 3300, 4200, 4300];
+const SPOOL_DIR = process.env['SPOOL_DIR'] || fileURLToPath(new URL('../.data/spool', import.meta.url));
+const SPOOL_SUBDIRS = ['pending', 'processing', 'done', 'failed'];
 function log(message) {
   console.log(`[restart] ${message}`);
 }
@@ -49,6 +56,24 @@ function freePort(port) {
   }
   return pids.length > 0;
 }
+/** Deletes every file in the spool's four directories; the directories themselves are kept. */
+function clearSpool() {
+  let removed = 0;
+  for (const sub of SPOOL_SUBDIRS) {
+    const dir = join(SPOOL_DIR, sub);
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue; // Not created yet: capture-api makes it on start.
+    }
+    for (const name of names) {
+      rmSync(join(dir, name), { recursive: true, force: true });
+      removed += 1;
+    }
+  }
+  log(`cleared the capture spool (${removed} file${removed === 1 ? '' : 's'}) in ${SPOOL_DIR}`);
+}
 async function waitForPortsFree(timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -70,6 +95,7 @@ if (status.error || status.status !== 0) {
   must('starting Supabase', NPM, ['run', 'db:up']);
 }
 must('resetting the dev database (migrations + seed)', NPM, ['run', 'db:reset']);
+clearSpool();
 must('applying the test database', NPM, ['run', 'db:apply']);
 log('loading the LM Studio models');
 if (!run(NPM, ['run', 'llm:up'])) {

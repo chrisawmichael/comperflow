@@ -2,7 +2,7 @@
  * HTTP client for ingest-api's service-key routes. capture-api has no database
  * connection, so every write goes through here.
  */
-import type { IngestCompetitionPayload, IngestCompetitionResponse } from '@comperflow/shared-models';
+import type { CaptureReportEvent, IngestCompetitionPayload, IngestCompetitionResponse } from '@comperflow/shared-models';
 
 export interface IngestClientOptions {
   readonly baseUrl: string;
@@ -36,6 +36,10 @@ export interface FillGapsPayload {
 export interface IngestClient {
   postDraft(payload: IngestCompetitionPayload): Promise<IngestCompetitionResponse>;
   fillGaps(payload: FillGapsPayload): Promise<{ readonly filled: readonly string[] }>;
+  /** Upserts the capture's report row (ingest-api ignores events older than the stored one). */
+  reportCapture(event: CaptureReportEvent): Promise<unknown>;
+  /** Deletes the capture's report row. */
+  clearCapture(id: string): Promise<unknown>;
 }
 
 export function isRetryableStatus(status: number): boolean {
@@ -88,5 +92,7 @@ export function createIngestClient(options: IngestClientOptions): IngestClient {
   return {
     postDraft: (payload) => post<IngestCompetitionResponse>('/api/ingest/drafts', payload),
     fillGaps: (payload) => post<{ filled: string[] }>('/api/ingest/gaps', payload),
+    reportCapture: (event) => post<unknown>('/api/ingest/captures', event),
+    clearCapture: (id) => post<unknown>('/api/ingest/captures/clear', { id }),
   };
 }

@@ -74,6 +74,8 @@ const inserted = {
 let ingestCalls: string[] = [];
 const ingestStub = (fillFails = false): IngestClient => ({
   postDraft: async () => inserted as never,
+  reportCapture: async () => ({}),
+  clearCapture: async () => ({}),
   fillGaps: async (payload) => {
     ingestCalls.push(`gaps:${JSON.stringify(payload.draft)}`);
     if (fillFails) {

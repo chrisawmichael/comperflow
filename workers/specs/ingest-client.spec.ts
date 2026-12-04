@@ -45,6 +45,23 @@ describe('ingest client', () => {
     ]);
   });
 
+  it('posts capture reports and clears to their own routes', async () => {
+    const { fetch: f, seen } = stub(200, { ok: true });
+    const client = createIngestClient({ baseUrl: 'http://ingest.test', serviceKey: 'secret', fetch: f });
+    const event = { id: 'i', pageUrl: 'u', status: 'pending' } as never;
+    await client.reportCapture(event);
+    await client.clearCapture('i');
+    assert.deepEqual(seen.map((entry) => entry.url), [
+      'http://ingest.test/api/ingest/captures',
+      'http://ingest.test/api/ingest/captures/clear',
+    ]);
+    assert.equal(seen[0].headers['x-service-key'], 'secret');
+    assert.deepEqual(seen[0].body, event);
+    assert.deepEqual(seen[1].body, { id: 'i' });
+    const down = createIngestClient({ baseUrl: 'http://x.test', fetch: stub(503).fetch });
+    await assert.rejects(down.reportCapture(event), (error: unknown) => error instanceof IngestClientError && error.retryable);
+    await assert.rejects(down.clearCapture('i'), (error: unknown) => error instanceof IngestClientError && error.retryable);
+  });
   it('marks 5xx, 401, 403, 408, 429 and network errors retryable', async () => {
     for (const status of [500, 503, 401, 403, 408, 429]) {
       const client = createIngestClient({ baseUrl: 'http://x.test', fetch: stub(status, { error: { code: 'c', message: 'm' } }).fetch });

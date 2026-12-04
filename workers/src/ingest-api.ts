@@ -36,6 +36,21 @@ export interface IngestApiServerOptions {
 /** Drafts carry up to 768 floats plus entry questions. */
 const DRAFT_BODY_LIMIT = 2_000_000;
 
+/** The only fields of a capture report event that reach the database. */
+const CAPTURE_EVENT_KEYS = [
+  'id',
+  'pageUrl',
+  'pageTitle',
+  'entryUrl',
+  'capturedAt',
+  'status',
+  'attempts',
+  'error',
+  'competitions',
+  'warnings',
+  'pageText',
+  'updatedAt',
+] as const;
 export function createIngestApiServer(options: IngestApiServerOptions): Server {
   const { call } = options;
   const log = options.log ?? (() => undefined);
@@ -76,6 +91,39 @@ export function createIngestApiServer(options: IngestApiServerOptions): Server {
           throw new ApiHttpError(400, 'invalid_request', '"draft" must be an object');
         }
         return call('api_fill_competition_gaps', { competitionId, draft: body['draft'] });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/ingest/captures',
+      async handle({ req }) {
+        checkServiceKey(req, options.serviceKey);
+        const body = await readJson(req, draftBodyLimit);
+        requireUuid(requireString(body, 'id'), 'id');
+        requireString(body, 'pageUrl');
+        requireString(body, 'status');
+        requireString(body, 'updatedAt');
+        if (typeof body['attempts'] !== 'number' || !Number.isFinite(body['attempts'])) {
+          throw new ApiHttpError(400, 'invalid_request', '"attempts" must be a number');
+        }
+        const event: Record<string, unknown> = {};
+        for (const key of CAPTURE_EVENT_KEYS) {
+          if (body[key] !== undefined) {
+            event[key] = body[key];
+          }
+        }
+        return call('api_report_capture', event);
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/ingest/captures/clear',
+      async handle({ req }) {
+        checkServiceKey(req, options.serviceKey);
+        const body = await readJson(req, maxBodyBytes);
+        const id = requireString(body, 'id');
+        requireUuid(id, 'id');
+        return call('api_clear_capture', { id });
       },
     },
     {

@@ -54,6 +54,8 @@ function fakeClient(behaviour: () => Promise<unknown>) {
       return (await behaviour()) as never;
     },
     fillGaps: async () => ({ filled: [] }),
+    reportCapture: async () => ({}),
+    clearCapture: async () => ({}),
   };
   return { client, posted };
 }

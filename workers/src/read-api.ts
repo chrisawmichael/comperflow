@@ -11,6 +11,7 @@ import {
   createJsonService,
   describe,
   readJson,
+  requireString,
   requireUuid,
   type Route,
 } from './http-kit';
@@ -142,6 +143,29 @@ export function createReadApiServer(options: ReadApiServerOptions): Server {
       async handle({ req }) {
         await requireAdmin(req);
         return call('api_review_reports', await readJson(req, maxBodyBytes));
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/review/captures',
+      async handle({ req }) {
+        await requireAdmin(req);
+        return call('api_review_captures', await readJson(req, maxBodyBytes));
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/review/capture-page',
+      async handle({ req }) {
+        await requireAdmin(req);
+        const body = await readJson(req, maxBodyBytes);
+        const id = requireString(body, 'id');
+        requireUuid(id, 'id');
+        const result = await call('api_get_capture_page', { id });
+        if (result === null || result === undefined) {
+          throw new ApiHttpError(404, 'not_found', 'Capture not found');
+        }
+        return result;
       },
     },
     {

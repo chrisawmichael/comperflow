@@ -297,6 +297,43 @@ describe('ingest-api user routes', () => {
     assert.equal(captured[0].payload['status'], 'resolved');
   });
 
+  it('takes capture reports and clears only with the service key', async () => {
+    const CAPTURE_ID = '00000000-0000-4000-8000-0000000000cc';
+    const event = {
+      id: CAPTURE_ID,
+      pageUrl: 'https://forum.example.com/t/1',
+      pageTitle: 'Thread',
+      entryUrl: 'https://brand.example.com/win',
+      capturedAt: '2025-01-01T00:00:00.000Z',
+      status: 'failed',
+      attempts: 3,
+      error: 'boom',
+      competitions: [],
+      warnings: [],
+      pageText: 'text',
+      updatedAt: '2025-01-01T00:00:01.000Z',
+      extra: 'dropped',
+    };
+    const post = (path: string, body: unknown, headers: Record<string, string> = { 'x-service-key': KEY }) =>
+      fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    captured = [];
+    assert.equal((await post('/api/ingest/captures', event, {})).status, 401);
+    assert.equal((await post('/api/ingest/captures', event, { authorization: 'Bearer admin-token' })).status, 401);
+    assert.equal((await post('/api/ingest/captures/clear', { id: CAPTURE_ID }, {})).status, 401);
+    assert.equal(captured.length, 0);
+    assert.equal((await post('/api/ingest/captures', { ...event, id: 'nope' })).status, 400);
+    assert.equal((await post('/api/ingest/captures', { ...event, pageUrl: undefined })).status, 400);
+    assert.equal((await post('/api/ingest/captures', { ...event, attempts: 'x' })).status, 400);
+    assert.equal((await post('/api/ingest/captures/clear', { id: 'nope' })).status, 400);
+    assert.equal(captured.length, 0);
+    assert.equal((await post('/api/ingest/captures', event)).status, 200);
+    const { extra: _extra, ...allowed } = event;
+    assert.equal(captured[0].fn, 'api_report_capture');
+    assert.deepEqual(captured[0].payload, allowed);
+    assert.equal((await post('/api/ingest/captures/clear', { id: CAPTURE_ID })).status, 200);
+    assert.equal(captured[1].fn, 'api_clear_capture');
+    assert.deepEqual(captured[1].payload, { id: CAPTURE_ID });
+  });
   it('refuses account delete for admins and rate limits users', async () => {
     const del = (token: string) =>
       fetch(`${baseUrl}/api/me/delete`, {

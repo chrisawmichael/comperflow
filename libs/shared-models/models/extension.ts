@@ -35,6 +35,8 @@ export interface CapturedListing {
   /** Null while the listing is `queued`: ingest-api has not stored it yet. */
   readonly competitionId: string | null;
   readonly title: string;
+  /** The competition's own entry URL as extracted from the page (not the page the capture came from). */
+  readonly url: string;
   /** `queued` means ingest-api was unreachable; the draft is saved and will be delivered later. */
   readonly decision: IngestDecision | 'queued';
   readonly tier: DedupTier | null;

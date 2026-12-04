@@ -1,4 +1,5 @@
 export * from './api';
+export * from './captures';
 export * from './competition';
 export * from './discussion';
 export * from './constants';

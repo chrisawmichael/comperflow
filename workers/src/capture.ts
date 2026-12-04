@@ -667,6 +667,7 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
           captured.push({
             competitionId: null,
             title: draft.title,
+            url: draft.url,
             decision: 'queued',
             tier: null,
             similarity: null,
@@ -697,6 +698,7 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
       captured.push({
         competitionId: response.competitionId,
         title: response.competition?.title ?? draft.title,
+        url: draft.url,
         decision: response.decision,
         tier: response.tier,
         similarity: response.similarity,

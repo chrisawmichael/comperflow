@@ -30,6 +30,9 @@ async function fakeCall<T>(fn: SqlFunction, payload: Record<string, unknown> = {
   if (dbDown && fn === 'api_dashboard_stats') {
     throw new Error('connection refused');
   }
+  if (fn === 'api_get_capture_page' && payload['id'] === '00000000-0000-4000-8000-0000000000ee') {
+    return null as T;
+  }
   if (fn === 'api_get_competition' && payload['competitionId'] !== COMP_ID) {
     return null as T;
   }
@@ -152,6 +155,27 @@ describe('read-api', () => {
       assert.equal((await fetch(`${baseUrl}${path}`, init('user-token'))).status, 403, path);
       assert.equal((await fetch(`${baseUrl}${path}`, init('admin-token'))).status, 200, path);
     }
+  });
+
+  it('lists captures and serves page text for admins only', async () => {
+    const CAPTURE_ID = '00000000-0000-4000-8000-0000000000cc';
+    const post = (path: string, body: unknown, token?: string) =>
+      fetch(`${baseUrl}${path}`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
+    for (const path of ['/api/review/captures', '/api/review/capture-page']) {
+      assert.equal((await post(path, { id: CAPTURE_ID })).status, 401, path);
+      assert.equal((await post(path, { id: CAPTURE_ID }, 'user-token')).status, 403, path);
+    }
+    captured = [];
+    assert.equal((await post('/api/review/captures', { status: 'failed', limit: 5 }, 'admin-token')).status, 200);
+    assert.equal(captured[0].fn, 'api_review_captures');
+    assert.deepEqual(captured[0].payload, { status: 'failed', limit: 5 });
+    assert.equal((await post('/api/review/capture-page', { id: 'nope' }, 'admin-token')).status, 400);
+    assert.equal((await post('/api/review/capture-page', {}, 'admin-token')).status, 400);
+    assert.equal((await post('/api/review/capture-page', { id: CAPTURE_ID }, 'admin-token')).status, 200);
+    assert.equal(captured.at(-1)?.fn, 'api_get_capture_page');
+    assert.deepEqual(captured.at(-1)?.payload, { id: CAPTURE_ID });
+    const missing = await post('/api/review/capture-page', { id: '00000000-0000-4000-8000-0000000000ee' }, 'admin-token');
+    assert.equal(missing.status, 404);
   });
 
   it('limits account export per user', async () => {

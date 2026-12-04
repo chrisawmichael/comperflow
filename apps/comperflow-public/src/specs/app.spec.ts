@@ -44,6 +44,25 @@ function count(selector: string): number {
   return (fixture.nativeElement as HTMLElement).querySelectorAll(selector).length;
 }
 
+/** Runs the request a filter change starts and renders its result. */
+function flush(): void {
+  TestBed.tick();
+  fixture.detectChanges();
+}
+
+/** Clicks a control that waits out the filter debounce, then renders the result. */
+function clickAndSettle(selector: string): void {
+  vi.useFakeTimers();
+  try {
+    element<HTMLButtonElement>(selector).click();
+    TestBed.tick();
+    vi.advanceTimersByTime(400);
+  } finally {
+    vi.useRealTimers();
+  }
+  fixture.detectChanges();
+}
+
 describe('Public app shell', () => {
   it('shows the signed-in email and signs out from the masthead', async () => {
     expect(element('[data-testid="account-email"]').textContent).toContain('user@example.com');
@@ -104,31 +123,38 @@ describe('Public app shell', () => {
     expect(api.trackingCalls).toHaveLength(0);
   });
 
-  it('filters instantly from the search box and clears back to the full list', () => {
+  it('waits for the search to be flushed, then shows the matching page', () => {
     const search = element<HTMLInputElement>('[data-testid="search-input"]');
     search.value = 'coffee';
     search.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
+    flush();
 
+    // Typing changes the box at once but does not hit the API yet.
+    expect(api.listCalls).toHaveLength(1);
+
+    search.dispatchEvent(new Event('blur'));
+    flush();
+
+    expect(api.listCalls.at(-1)?.search).toBe('coffee');
     expect(count('[data-testid="competition-row"]')).toBe(1);
-    expect(element('[data-testid="result-count"]').textContent).toContain('1 of 2 listings');
+    expect(element('[data-testid="result-count"]').textContent).toContain('1 of 1 listings');
 
     search.value = 'nothing matches this';
     search.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
+    search.dispatchEvent(new Event('blur'));
+    flush();
 
     expect(count('[data-testid="competition-row"]')).toBe(0);
     expect(element('[data-testid="empty-state"]')).toBeTruthy();
 
-    element<HTMLButtonElement>('[data-testid="empty-clear"]').click();
-    fixture.detectChanges();
+    clickAndSettle('[data-testid="empty-clear"]');
     expect(count('[data-testid="competition-row"]')).toBe(2);
   });
 
-  it('filters by tracking state from the tab strip', () => {
-    element<HTMLButtonElement>('[data-testid="filter-entered"]').click();
-    fixture.detectChanges();
+  it('asks the API for the tracking tab and shows its rows', () => {
+    clickAndSettle('[data-testid="filter-entered"]');
 
+    expect(api.listCalls.at(-1)?.trackingState).toBe('entered');
     expect(count('[data-testid="competition-row"]')).toBe(1);
     expect(element('[data-testid="tracking-toggle-coffee"]').getAttribute('data-state')).toBe('entered');
   });

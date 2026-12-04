@@ -284,7 +284,7 @@ stateDiagram-v2
 | capture-api → model | outbound | page text ≤60k fenced as data, `json_schema`, temp 0.1 | `buildPageAnalysisPrompt()` |
 | capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload` + `embedding: number[768]` + `source`, header `x-service-key`; `forum` rides in the payload | `libs/shared-models/models/ingestion.ts` |
 | ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
-| Public → read-api | inbound | list query (`search`, `label`, `trackingState`, `sort`, `sortDirection`, `limit`) | `api_list_competitions` |
+| Public → read-api | inbound | list query (`search`, `labels[]`, `competitionTypes[]`, `excludeLabels[]`, `excludeCompetitionTypes[]`, `trackingState`, `sort`, `sortDirection`, `limit`, `offset`) | `api_list_competitions` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
 | Browser → ingest-api / read-api (account data) | inbound, token | `GET /api/me/export`, `POST /api/me/delete {confirmEmail}`; `userId` from the token; rate limited; admins cannot delete | `api_export_my_data`, `api_delete_account` |
 | Browser → read-api / ingest-api | inbound, token | `Authorization: Bearer <Supabase JWT>`; `userId` comes from the token, never the body; admin routes also need an `ADMIN_EMAILS` match | `workers/src/auth.ts`, `GET /api/me` |

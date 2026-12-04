@@ -1,4 +1,4 @@
-import type { Competition, TrackingState } from '@comperflow/shared-models';
+import type { TrackingState } from '@comperflow/shared-models';
 
 export type ViewMode = 'table' | 'tiles';
 export type TrackingFilter = TrackingState | 'all';
@@ -8,15 +8,6 @@ export type ChipState = 'include' | 'exclude';
 export type ChipFilter = ReadonlyMap<string, ChipState>;
 /** A click cycles none → include → exclude → none. Right-click jumps to exclude (again clears). */
 export type ChipGesture = 'cycle' | 'exclude';
-
-export interface CompetitionsFilters {
-  readonly search: string;
-  /** Prize type: label slugs. */
-  readonly labels: ChipFilter;
-  /** Entry route: competition type slugs. */
-  readonly routes: ChipFilter;
-  readonly tracking: TrackingFilter;
-}
 
 const DAY_MS = 86_400_000;
 
@@ -28,56 +19,6 @@ export function nextChipState(current: ChipState | undefined, gesture: ChipGestu
     return 'include';
   }
   return current === 'include' ? 'exclude' : null;
-}
-
-/**
- * A listing passes when it has none of the excluded values and, if anything is included,
- * at least one included value. Included values are OR-ed, so "Cars + Tech" means either.
- */
-export function matchesChips(values: readonly string[], filter: ChipFilter): boolean {
-  let hasInclude = false;
-  let matchedInclude = false;
-  for (const [value, state] of filter) {
-    const present = values.includes(value);
-    if (state === 'exclude' && present) {
-      return false;
-    }
-    if (state === 'include') {
-      hasInclude = true;
-      matchedInclude ||= present;
-    }
-  }
-  return !hasInclude || matchedInclude;
-}
-
-export function routeValues(competition: Competition): string[] {
-  return competition.competitionType ? [competition.competitionType] : [];
-}
-
-export function filterCompetitions(items: readonly Competition[], filters: CompetitionsFilters): Competition[] {
-  const search = filters.search.trim().toLowerCase();
-  return items.filter((competition) => {
-    if (!matchesChips(competition.labels.map((label) => label.slug), filters.labels)) {
-      return false;
-    }
-    if (!matchesChips(routeValues(competition), filters.routes)) {
-      return false;
-    }
-    if (filters.tracking !== 'all' && competition.trackingState !== filters.tracking) {
-      return false;
-    }
-    if (!search) {
-      return true;
-    }
-    const haystack = [
-      competition.title,
-      competition.description,
-      ...competition.labels.map((label) => `${label.name} ${label.slug}`),
-    ]
-      .join(' ')
-      .toLowerCase();
-    return search.split(/\s+/).every((term) => haystack.includes(term));
-  });
 }
 
 export function daysRemaining(endDate: string | null, today: Date = new Date()): number | null {

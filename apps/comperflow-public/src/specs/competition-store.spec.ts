@@ -1,17 +1,18 @@
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import type { ListCompetitionsResponse } from '@comperflow/shared-models';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthStore } from '@comperflow/auth';
 import { CompetitionApiService } from '../app/services/competition-api.service';
 import { CompetitionStore } from '../app/store/competition-store';
-import { FakeAuthStore, FakeCompetitionApi, makeLabel } from './fixtures';
+import { FakeAuthStore, FakeCompetitionApi } from './fixtures';
 
 let api: FakeCompetitionApi;
 let auth: FakeAuthStore;
 let store: CompetitionStore;
 
 beforeEach(() => {
+  vi.useFakeTimers();
   localStorage.clear();
   api = new FakeCompetitionApi();
   auth = new FakeAuthStore();
@@ -31,7 +32,18 @@ function load(): void {
   TestBed.tick();
 }
 
+/** Runs the request a filter change starts, once its debounce has elapsed. */
+function settle(): void {
+  TestBed.tick();
+  vi.advanceTimersByTime(400);
+  TestBed.tick();
+}
+
 describe('CompetitionStore', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('does not track for an anonymous visitor and says so', () => {
     load();
     auth.signedOut();
@@ -62,7 +74,7 @@ describe('CompetitionStore', () => {
   it('reloads the list when the signed-in user changes', () => {
     load();
     auth.signedOut();
-    TestBed.tick();
+    settle();
     expect(api.listCalls).toHaveLength(2);
   });
 
@@ -82,7 +94,7 @@ describe('CompetitionStore', () => {
     };
     load();
     auth.signedOut();
-    TestBed.tick();
+    settle();
     expect(api.listCalls).toHaveLength(2);
     second.next({ ...api.response, items: [api.response.items[1]] });
     first.next({ ...api.response, items: [api.response.items[0]] });
@@ -98,32 +110,122 @@ describe('CompetitionStore', () => {
     expect(api.listCalls[0].limit).toBe(500);
     expect(store.hasCompetitions()).toBe(true);
     expect(store.competitions().map((item) => item.id)).toEqual(['coffee', 'car']);
+    expect(store.total()).toBe(2);
     expect(store.counts()).toEqual({ all: 2, neutral: 1, entered: 1, ignored: 0 });
     expect(store.error()).toBeNull();
     expect(store.lastSyncedAt()).toBeInstanceOf(Date);
   });
 
-  it('filters and sorts entirely through signals', () => {
+  it('sends every filter to the API and shows the rows it returns', () => {
     load();
 
     store.setSearch('coffee');
-    expect(store.competitions()).toHaveLength(1);
+    settle();
+    expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ search: 'coffee' }));
 
-    store.setSearch('');
     store.toggleChip('labels', 'cars', 'cycle');
-    expect(store.competitions()).toEqual([expect.objectContaining({ id: 'car' })]);
-    expect(store.activeFilterCount()).toBe(1);
+    settle();
+    expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ labels: ['cars'], excludeLabels: [] }));
+    expect(store.activeFilterCount()).toBe(2);
+
     store.toggleChip('labels', 'cars', 'cycle');
-    expect(store.competitions()).toEqual([expect.objectContaining({ id: 'coffee' })]);
+    settle();
+    expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ labels: [], excludeLabels: ['cars'] }));
+
+    store.toggleChip('routes', 'instagram', 'exclude');
+    settle();
+    expect(api.listCalls.at(-1)).toEqual(
+      expect.objectContaining({ competitionTypes: [], excludeCompetitionTypes: ['instagram'] }),
+    );
+    store.toggleChip('routes', 'instagram', 'exclude');
     store.toggleChip('labels', 'cars', 'cycle');
-    expect(store.labelChips().size).toBe(0);
+
     store.setTrackingFilter('entered');
-    expect(store.competitions()).toEqual([expect.objectContaining({ id: 'coffee' })]);
-
+    settle();
+    expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ trackingState: 'entered' }));
 
     store.clearFilters();
+    settle();
     expect(store.activeFilterCount()).toBe(0);
-    expect(store.competitions()).toHaveLength(2);
+    expect(api.listCalls.at(-1)).toEqual(
+      expect.objectContaining({ search: '', labels: [], excludeLabels: [], trackingState: 'all' }),
+    );
+  });
+
+  it('waits for a typing pause, and sends a flush at once', () => {
+    load();
+    const before = api.listCalls.length;
+
+    store.setSearch('c');
+    TestBed.tick();
+    store.setSearch('co');
+    vi.advanceTimersByTime(200);
+    TestBed.tick();
+    expect(api.listCalls).toHaveLength(before);
+
+    store.flushFilters();
+    TestBed.tick();
+    expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ search: 'co' }));
+    expect(api.listCalls).toHaveLength(before + 1);
+  });
+
+  it('coalesces rapid chip clicks into one request, and a flush with nothing new sends nothing', () => {
+    load();
+    const before = api.listCalls.length;
+
+    store.toggleChip('labels', 'cars', 'cycle');
+    store.toggleChip('labels', 'tech', 'cycle');
+    store.toggleChip('routes', 'instagram', 'cycle');
+    vi.advanceTimersByTime(200);
+    TestBed.tick();
+
+    expect(api.listCalls).toHaveLength(before + 1);
+    expect(api.listCalls.at(-1)).toEqual(
+      expect.objectContaining({ labels: ['cars', 'tech'], competitionTypes: ['instagram'] }),
+    );
+
+    store.flushFilters();
+    TestBed.tick();
+    expect(api.listCalls).toHaveLength(before + 1);
+  });
+
+  it('takes the total, counts and facets from the server, not from the rows it downloaded', () => {
+    const server: ListCompetitionsResponse = {
+      items: api.response.items.slice(0, 1),
+      total: 420,
+      counts: { all: 420, neutral: 300, entered: 100, ignored: 20 },
+      labelFacets: [{ label: 'food-drink', count: 40 }],
+      routeFacets: [{ competitionType: 'instagram', count: 25 }],
+    };
+    api.listCompetitions = (request) => {
+      api.listCalls.push(request);
+      return of(server);
+    };
+    load();
+
+    expect(store.competitions()).toHaveLength(1);
+    expect(store.total()).toBe(420);
+    expect(store.counts()).toEqual({ all: 420, neutral: 300, entered: 100, ignored: 20 });
+    expect(store.labelOptions()).toEqual([
+      expect.objectContaining({ value: 'food-drink', label: 'Food & Drink', count: 40 }),
+    ]);
+    expect(store.routeOptions()).toEqual([
+      expect.objectContaining({ value: 'instagram', label: 'Instagram', count: 25 }),
+    ]);
+  });
+
+  it('keeps a chip that is set even when the server has no facet count for it', () => {
+    api.listCompetitions = (request) => {
+      api.listCalls.push(request);
+      return of({ ...api.response, labelFacets: [], routeFacets: [] });
+    };
+    load();
+
+    expect(store.labelOptions()).toEqual([]);
+    store.toggleChip('routes', 'instagram', 'cycle');
+    expect(store.routeOptions()).toEqual([
+      { value: 'instagram', label: 'Instagram', count: 0, state: 'include' },
+    ]);
   });
 
   it('asks the API for the first page in the default order', () => {
@@ -133,31 +235,31 @@ describe('CompetitionStore', () => {
   it('re-requests from the API when the sort changes, and keeps the order it returns', () => {
     load();
     store.setSort('prize-value');
-    TestBed.tick();
+    settle();
     expect(api.listCalls).toHaveLength(2);
     expect(api.listCalls[1]).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'desc' }));
     store.toggleSortDirection();
-    TestBed.tick();
+    settle();
     expect(api.listCalls[2]).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'asc' }));
     expect(store.sortDirection()).toBe('asc');
     api.response = { ...api.response, items: [...api.response.items].reverse() };
     store.toggleSortDirection();
-    TestBed.tick();
+    settle();
     expect(store.competitions().map((item) => item.id)).toEqual(['car', 'coffee']);
   });
   it('sortBy starts a new column in its default direction and flips the same column', () => {
     load();
     store.sortBy('ending-soon');
-    TestBed.tick();
+    settle();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'ending-soon', sortDirection: 'desc' }));
     store.sortBy('prize-value');
-    TestBed.tick();
+    settle();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'desc' }));
     store.sortBy('prize-value');
-    TestBed.tick();
+    settle();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'prize-value', sortDirection: 'asc' }));
     store.sortBy('ending-soon');
-    TestBed.tick();
+    settle();
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'ending-soon', sortDirection: 'asc' }));
   });
 
@@ -214,35 +316,11 @@ describe('CompetitionStore', () => {
     };
     load();
     store.setSort('title');
-    TestBed.tick();
+    settle();
     expect(api.listCalls).toHaveLength(2);
     second.next({ ...api.response, items: [api.response.items[1]] });
     first.next({ ...api.response, items: [api.response.items[0]] });
     expect(store.competitions().map((item) => item.id)).toEqual(['car']);
     expect(store.loading()).toBe(false);
-  });
-  it('offers a Books chip for a listing labelled books', () => {
-    api.response = {
-      ...api.response,
-      items: api.response.items.map((item, index) =>
-        index === 0 ? { ...item, labels: [makeLabel('books', 'Books', 14)] } : item,
-      ),
-    };
-    load();
-    expect(store.labelOptions().find((option) => option.value === 'books')).toMatchObject({ label: 'Books & Entertainment', count: 1 });
-  });
-  it('offers chips only for prize types and routes in the catalogue', () => {
-    api.response = {
-      ...api.response,
-      items: api.response.items.map((item, index) =>
-        index === 0 ? { ...item, competitionType: 'instagram', competitionTypeName: 'Instagram' } : item,
-      ),
-    };
-    load();
-    expect(store.labelOptions().map((option) => option.value)).toEqual(['cars', 'food-drink', 'tech']);
-    expect(store.routeOptions()).toEqual([{ value: 'instagram', label: 'Instagram', count: 1, state: null }]);
-    store.toggleChip('routes', 'instagram', 'exclude');
-    expect(store.routeOptions()[0].state).toBe('exclude');
-    expect(store.competitions().map((item) => item.id)).toEqual(['car']);
   });
 });

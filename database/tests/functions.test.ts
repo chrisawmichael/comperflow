@@ -902,6 +902,7 @@ describe('public directory API', () => {
     assert.ok(payload.counts.entered >= 2);
     assert.ok(payload.counts.ignored >= 1);
     assert.ok(payload.labelFacets.length > 0);
+    assert.ok(payload.routeFacets.length > 0);
   });
 
   it('filters by search, category and tracking state', async () => {
@@ -925,6 +926,43 @@ describe('public directory API', () => {
     });
     assert.ok(ignored.total >= 1);
     assert.ok(ignored.items.every((item) => item.trackingState === 'ignored'));
+  });
+
+  it('lists several included labels or routes, and their exclusions, in one request', async () => {
+    const all = await call<ListCompetitionsResponse>('api_list_competitions', { userId: DEMO_USER_ID });
+    const [first, second = first] = all.labelFacets.map((facet) => facet.label);
+
+    const anyOf = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      labels: [first, second],
+    });
+    assert.ok(anyOf.items.every((item) => item.labels.some((label) => label.slug === first || label.slug === second)));
+    assert.ok(anyOf.total >= (all.labelFacets.find((facet) => facet.label === first)?.count ?? 1));
+
+    const hidden = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      excludeLabels: [first],
+    });
+    assert.ok(hidden.items.every((item) => item.labels.every((label) => label.slug !== first)));
+    assert.ok(hidden.total < all.total);
+
+    assert.ok(all.routeFacets.length > 0);
+    for (const facet of all.routeFacets.slice(0, 2)) {
+      const only = await call<ListCompetitionsResponse>('api_list_competitions', {
+        userId: DEMO_USER_ID,
+        competitionTypes: [facet.competitionType],
+        limit: 500,
+      });
+      assert.equal(only.total, facet.count);
+      assert.ok(only.items.every((item) => item.competitionType === facet.competitionType));
+
+      const without = await call<ListCompetitionsResponse>('api_list_competitions', {
+        userId: DEMO_USER_ID,
+        excludeCompetitionTypes: [facet.competitionType],
+        limit: 500,
+      });
+      assert.ok(without.items.every((item) => item.competitionType !== facet.competitionType));
+    }
   });
 
   it('lists the other live routes of the same prize as siblings', async () => {

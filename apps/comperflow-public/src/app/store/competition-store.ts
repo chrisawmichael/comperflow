@@ -2,25 +2,26 @@ import { computed, effect, inject } from '@angular/core';
 import { AuthStore } from '@comperflow/auth';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { catchError, filter, mergeMap, of, pipe, switchMap, tap } from 'rxjs';
+import { catchError, debounce, distinctUntilChanged, filter, mergeMap, of, pipe, switchMap, tap, timer } from 'rxjs';
 import {
   DEFAULT_SORT_DIRECTION,
   COMPETITION_LABELS,
+  COMPETITION_TYPE_OPTIONS,
   MAX_LIST_LIMIT,
   nextTrackingState,
-  summarizeTracking,
   type Competition,
   type CompetitionSort,
+  type LabelFacet,
+  type RouteFacet,
   type SortDirection,
+  type TrackingCounts,
   type TrackingState,
 } from '@comperflow/shared-models';
 import { CompetitionApiService } from '../services/competition-api.service';
 import { withTrackingState } from '../signals/tracking-update';
 import {
-  filterCompetitions,
   formatRelativeTime,
   nextChipState,
-  routeValues,
   type ChipFilter,
   type ChipGesture,
   type ChipState,
@@ -29,6 +30,9 @@ import {
 } from '../models/view';
 
 const VIEW_MODE_KEY = 'comperflow:view-mode';
+/** Typing waits longer than a click. A flush (Enter, blur, Refresh) sends at once. */
+const SEARCH_DEBOUNCE_MS = 250;
+const FILTER_DEBOUNCE_MS = 150;
 
 export type ChipKind = 'labels' | 'routes';
 
@@ -47,11 +51,31 @@ function readStoredViewMode(): ViewMode {
   }
 }
 
+/** The slugs a chip row currently includes or excludes. */
+function chipValues(chips: ChipFilter, state: ChipState): string[] {
+  return [...chips].filter(([, value]) => value === state).map(([value]) => value);
+}
+
+/** A chip's display name. Every entry route in the catalogue has one. */
+function typeLabel(slug: string): string {
+  return (COMPETITION_TYPE_OPTIONS as Record<string, string>)[slug] ?? slug;
+}
+
 interface CompetitionState {
-  /** Private by convention: read through `competitions`, `counts` and the option computeds. */
+  /** Private by convention: the rows the API returned, read through `competitions`. */
   _catalogue: readonly Competition[];
+  /** How many listings match the current filters, from the API's `total`. */
+  total: number;
+  /** The tracking tab totals, from the API's `counts`. */
+  counts: TrackingCounts;
+  /** Prize-type counts across the matching listings, from the API's `labelFacets`. */
+  labelFacets: readonly LabelFacet[];
+  /** Entry-route counts across the matching listings, from the API's `routeFacets`. */
+  routeFacets: readonly RouteFacet[];
   /** Counts `load()` and `refresh()` calls. Zero means no page has asked for the list yet. */
   loadTick: number;
+  /** Bumped by `flushFilters()` so Enter or blur sends the pending filter without waiting. */
+  flushTick: number;
   loading: boolean;
   error: string | null;
   lastSyncedAt: Date | null;
@@ -76,7 +100,12 @@ export const CompetitionStore = signalStore(
   { providedIn: 'root' },
   withState<CompetitionState>(() => ({
     _catalogue: [],
+    total: 0,
+    counts: { all: 0, neutral: 0, entered: 0, ignored: 0 },
+    labelFacets: [],
+    routeFacets: [],
     loadTick: 0,
+    flushTick: 0,
     loading: false,
     error: null,
     lastSyncedAt: null,
@@ -89,16 +118,8 @@ export const CompetitionStore = signalStore(
     viewMode: readStoredViewMode(),
   })),
   withComputed((store) => ({
-    counts: computed(() => summarizeTracking(store._catalogue())),
-    /** Filtered view of the catalogue. The order is whatever the API returned for the current sort. */
-    competitions: computed(() =>
-      filterCompetitions(store._catalogue(), {
-        search: store.search(),
-        labels: store.labelChips(),
-        routes: store.routeChips(),
-        tracking: store.trackingFilter(),
-      }),
-    ),
+    /** The rows the API returned for the current filters, in the order it returned them. */
+    competitions: computed(() => store._catalogue()),
     activeFilterCount: computed(() => {
       let count = 0;
       if (store.search().trim()) count += 1;
@@ -106,14 +127,9 @@ export const CompetitionStore = signalStore(
       if (store.trackingFilter() !== 'all') count += 1;
       return count;
     }),
-    /** Prize types present in the catalogue, plus any chip still set. Counts ignore the chip filters. */
+    /** Prize type chips: the server's facet counts, plus any chip that is still set. */
     labelOptions: computed<readonly ChipOption[]>(() => {
-      const counts = new Map<string, number>();
-      for (const competition of store._catalogue()) {
-        for (const label of competition.labels) {
-          counts.set(label.slug, (counts.get(label.slug) ?? 0) + 1);
-        }
-      }
+      const counts = new Map(store.labelFacets().map((facet) => [facet.label, facet.count]));
       const chips = store.labelChips();
       return COMPETITION_LABELS.filter((option) => counts.has(option.value) || chips.has(option.value)).map(
         (option) => ({
@@ -124,35 +140,35 @@ export const CompetitionStore = signalStore(
         }),
       );
     }),
-    /** Entry routes present in the catalogue, by name. */
+    /** Entry route chips: the server's facet counts, plus any chip that is still set. */
     routeOptions: computed<readonly ChipOption[]>(() => {
-      const found = new Map<string, { label: string; count: number }>();
-      for (const competition of store._catalogue()) {
-        const [slug] = routeValues(competition);
-        if (!slug) {
-          continue;
-        }
-        const entry = found.get(slug) ?? {
-          label: competition.competitionTypeName ?? slug,
-          count: 0,
-        };
-        found.set(slug, { ...entry, count: entry.count + 1 });
-      }
+      const counts = new Map(store.routeFacets().map((facet) => [facet.competitionType, facet.count]));
       const chips = store.routeChips();
       for (const slug of chips.keys()) {
-        if (!found.has(slug)) {
-          found.set(slug, { label: slug, count: 0 });
+        if (!counts.has(slug)) {
+          counts.set(slug, 0);
         }
       }
-      return [...found.entries()]
-        .map(([value, entry]) => ({
+      return [...counts]
+        .map(([value, count]) => ({
           value,
-          ...entry,
+          label: typeLabel(value),
+          count,
           state: chips.get(value) ?? null,
         }))
         .sort((a, b) => a.label.localeCompare(b.label, 'en-GB'));
     }),
-    hasCompetitions: computed(() => store._catalogue().length > 0),
+    /**
+     * Whether the directory has any live listing at all. With a filter set, an
+     * empty page means nothing matched, not that the directory is empty.
+     */
+    hasCompetitions: computed(() => {
+      const filtered =
+        store.search().trim() !== '' ||
+        store.labelChips().size + store.routeChips().size > 0 ||
+        store.trackingFilter() !== 'all';
+      return filtered || store.total() > 0;
+    }),
     syncLabel: computed(() => formatRelativeTime(store.lastSyncedAt())),
   })),
   withMethods((store) => {
@@ -160,26 +176,69 @@ export const CompetitionStore = signalStore(
     const auth = inject(AuthStore);
     // The user id is part of the request so a sign-in or sign-out reloads the list. It is not sent to the API.
     // Nothing is requested until a page has called load() and the stored session has been applied.
+    // Every filter is part of the request: the API filters, sorts and pages.
     const request = computed(() =>
       store.loadTick() > 0 && auth.ready()
         ? {
             userId: auth.userId(),
+            search: store.search(),
+            labels: chipValues(store.labelChips(), 'include'),
+            excludeLabels: chipValues(store.labelChips(), 'exclude'),
+            competitionTypes: chipValues(store.routeChips(), 'include'),
+            excludeCompetitionTypes: chipValues(store.routeChips(), 'exclude'),
+            trackingState: store.trackingFilter(),
             sort: store.sort(),
             sortDirection: store.sortDirection(),
             tick: store.loadTick(),
+            flushTick: store.flushTick(),
           }
         : null,
     );
-    // switchMap: a newer request supersedes one still in flight, so a quick second sort change wins.
+    type ListRequest = NonNullable<ReturnType<typeof request>>;
+    /** Everything that changes the rows, so a flush with nothing new asks nothing. */
+    const filterKey = (value: ListRequest): string =>
+      JSON.stringify([
+        value.userId,
+        value.search,
+        value.labels,
+        value.excludeLabels,
+        value.competitionTypes,
+        value.excludeCompetitionTypes,
+        value.trackingState,
+        value.sort,
+        value.sortDirection,
+      ]);
+    let previousRequest: ListRequest | null = null;
+    /** 0 sends at once; otherwise the wait a newer change may replace. */
+    const waitFor = (value: ListRequest): number => {
+      const previous = previousRequest;
+      previousRequest = value;
+      if (previous === null || value.tick !== previous.tick || value.flushTick !== previous.flushTick) {
+        return 0;
+      }
+      return value.search !== previous.search ? SEARCH_DEBOUNCE_MS : FILTER_DEBOUNCE_MS;
+    };
+    // debounce: a burst of typing or chip clicks becomes one request. switchMap: a newer
+    // filter supersedes one still in flight, so its response never overwrites a newer one.
     const fetch = rxMethod<ReturnType<typeof request>>(
       pipe(
         filter((value) => value !== null),
+        debounce((value) => {
+          const wait = waitFor(value);
+          return wait === 0 ? of(null) : timer(wait);
+        }),
+        // A blur sends the filters already on screen; do not ask for them twice.
+        distinctUntilChanged((a, b) => a.tick === b.tick && filterKey(a) === filterKey(b)),
         tap(() => patchState(store, { loading: true, error: null })),
-        switchMap(({ sort, sortDirection }) =>
-          api.listCompetitions({ sort, sortDirection, limit: MAX_LIST_LIMIT }).pipe(
+        switchMap(({ tick: _tick, userId: _userId, ...filters }) =>
+          api.listCompetitions({ ...filters, limit: MAX_LIST_LIMIT }).pipe(
             tap((response) =>
               patchState(store, {
                 _catalogue: response.items,
+                total: response.total,
+                counts: response.counts,
+                labelFacets: response.labelFacets,
+                routeFacets: response.routeFacets,
                 lastSyncedAt: new Date(),
                 loading: false,
               }),
@@ -199,11 +258,14 @@ export const CompetitionStore = signalStore(
     const sendTracking = rxMethod<TrackingChange>(
       mergeMap(({ competitionId, next, previous }) =>
         api.setTracking({ competitionId, state: next }).pipe(
-          tap((response) =>
+          tap((response) => {
             patchState(store, (state) => ({
               _catalogue: withTrackingState(state._catalogue, response.competitionId, response.state),
-            })),
-          ),
+            }));
+            // The list, `total`, `counts` and the facets are the server's answer, so ask
+            // again once the listing has moved between tracking tabs.
+            load();
+          }),
           catchError(() => {
             patchState(store, (state) => ({
               _catalogue: withTrackingState(state._catalogue, competitionId, previous),
@@ -253,6 +315,10 @@ export const CompetitionStore = signalStore(
       refresh: load,
       setSearch(value: string): void {
         patchState(store, { search: value });
+      },
+      /** Sends the pending filter now: Enter in the search box, or leaving it. */
+      flushFilters(): void {
+        patchState(store, (state) => ({ flushTick: state.flushTick + 1 }));
       },
       toggleChip(kind: ChipKind, value: string, gesture: ChipGesture): void {
         const key = kind === 'labels' ? 'labelChips' : 'routeChips';

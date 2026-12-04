@@ -92,7 +92,9 @@ comperflow/
 │   │   ├── 20250101001900_more_labels.sql    # five more labels; cars and books widened
 │   │   ├── 20250101002000_mailto_entry_urls.sql # canonicalize_url accepts mailto: entry links
 │   │   ├── 20250101002100_ingest_forum_and_gaps.sql # api_ingest_competition also fills gaps and links the forum thread
-│   │   └── 20250101002200_merge_entry_requirements.sql # gap fill tops up entry requirements
+│   │   ├── 20250101002200_merge_entry_requirements.sql # gap fill tops up entry requirements
+│   │   ├── 20250101002300_comments_and_reports.sql # bounded comments, competition_reports
+│   │   └── 20250101002400_server_filters.sql # directory chip filters in SQL, route facets
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -416,6 +418,8 @@ The public directory has two rows of filter chips, **Prize type** and **Entry ro
 
 Right-click a chip to exclude it in one step. The two rows combine, so including Cash and excluding Gleam shows cash prizes not entered through Gleam. A line under the chips says what is active ("Showing Cash or Tech, via Gleam · Hiding Instagram") with a **Clear** link; with no chips set it shows a one-time tip.
 
+Filtering happens in the database. The app posts every chip, the search term and the tracking tab to `/api/competitions/list` and prints the page the API returns; `total`, `counts`, `labelFacets` and `routeFacets` come back with it, so a chip count does not move while the other row is cycled.
+
 ## Keyboard Shortcuts
 
 Shortcuts never fire while focus is in a text field, and never with Alt held.
@@ -595,7 +599,10 @@ Entry result:
 ```json
 {
   "search": "car",
-  "label": "cars",
+  "labels": ["cars"],
+  "excludeLabels": [],
+  "competitionTypes": ["gleam"],
+  "excludeCompetitionTypes": [],
   "trackingState": "all",
   "sort": "ending-soon",
   "sortDirection": "asc",
@@ -605,9 +612,9 @@ Entry result:
 }
 ```
 
-`sort` is one of `ending-soon`, `newest`, `prize-value`, `title`. `sortDirection` is `asc` or `desc`; when omitted, `ending-soon` and `title` run ascending and `newest` and `prize-value` run descending. Listings with no end date or prize value come last in either direction. The public app sends a new request whenever the sort or direction changes, rather than re-ordering in the browser. `limit` is clamped to 1–500 and defaults to 100. `label` accepts a category slug or `all`; `trackingState` accepts `neutral`, `entered`, `ignored` or `all`.
+`sort` is one of `ending-soon`, `newest`, `prize-value`, `title`. `sortDirection` is `asc` or `desc`; when omitted, `ending-soon` and `title` run ascending and `newest` and `prize-value` run descending. Listings with no end date or prize value come last in either direction. The public app sends a new request whenever any filter changes, rather than re-ordering in the browser, and coalesces a burst: typing waits 250 ms (sent on Enter or blur) and rapid chip or tab clicks 150 ms, while the pill's pressed state changes at once. `limit` is clamped to 1–500 and defaults to 100. `search` matches the title, description or a label name. `labels`/`competitionTypes` are OR-ed: a listing needs at least one of them, and one with no entry route is dropped once a route is included. `excludeLabels`/`excludeCompetitionTypes` always win. The single `label` and `competitionType` are still accepted for older callers, and `trackingState` accepts `neutral`, `entered`, `ignored` or `all`.
 
-Response: `{ items, total, counts, labelFacets }`, where `counts` has `all`/`neutral`/`entered`/`ignored`.
+Response: `{ items, total, counts, labelFacets, routeFacets }`. `total` counts the listings matching every filter, `counts` has `all`/`neutral`/`entered`/`ignored` and ignores only the tracking tab, and `labelFacets`/`routeFacets` count prize types and entry routes across what the search matches, ignoring the chip rows.
 
 Each item carries `entryQuestions`, the ordered list `[{ "question", "answer", "kind" }]` (empty when the listing has none); the public app shows every entry in order, labelling tie-breakers. Each item also carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
 
@@ -792,10 +799,14 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds a new `api_ingest_competition` that calls the internal `ingest_competition_core` (the dedup funnel and insert, defined in migration 18), then (when the decision is not `inserted`) `api_fill_competition_gaps`, then (when the payload has `forum`) `api_attach_forum_source`. One call is one transaction, so the forum link and gap fill cannot be lost on their own. The result is the core result plus `filled`. Safe to re-run.
 23. **`supabase/migrations/20250101002200_merge_entry_requirements.sql`**
    * **Purpose:** Redefines `api_fill_competition_gaps` so entry requirements are topped up rather than only filled when empty: steps the listing does not have are appended after the ones it has, in the capture's order, and an existing step is never reworded, moved or removed. An empty list is still filled whole, and every other field stays fill-only. It is what lets a re-capture add a bonus entry the earlier prompt missed. Safe to re-run.
-24. **`supabase/seed.sql`**
+24. **`supabase/migrations/20250101002300_comments_and_reports.sql`**
+   * **Purpose:** Adds `competition_reports` (one row per person, listing and reason, so a double submit updates the note instead of queueing twice; reasons `wrong-prize`, `dead-link`, `wrong-end-date`, `duplicate`, `spam` or `other`, status `open`, `resolved` or `dismissed`) and redefines `api_add_comment` to return the same shape `api_get_competition` sends and to cap the content at 2000 characters.
+25. **`supabase/migrations/20250101002400_server_filters.sql`**
+   * **Purpose:** Redefines `api_list_competitions` so the directory filters in SQL: `labels[]` and `competitionTypes[]` include (OR-ed), `excludeLabels[]` and `excludeCompetitionTypes[]` exclude, the single `label`/`competitionType` still work, and the response gains `routeFacets[]` next to `labelFacets[]`. Safe to re-run.
+26. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are eighteen `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 10 (`api_list_competitions`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`) and file 23 (`api_fill_competition_gaps`). The services call seventeen of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are eighteen `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 25 (`api_list_competitions`). The services call seventeen of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
 
 `api_attach_forum_source` (called inside `api_ingest_competition` when the draft payload has a `forum`) upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 

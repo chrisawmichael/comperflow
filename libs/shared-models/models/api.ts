@@ -30,7 +30,16 @@ export const COMPETITION_SORTS: readonly { value: CompetitionSort; label: string
 
 export interface ListCompetitionsRequest {
   readonly search?: string;
+  /** One prize type slug, kept for older callers. Prefer `labels`. */
   readonly label?: CompetitionCategory | 'all';
+  /** Prize type slugs to show: OR-ed, a listing needs at least one of them. */
+  readonly labels?: readonly string[];
+  /** Prize type slugs to hide: any one of them drops the listing. */
+  readonly excludeLabels?: readonly string[];
+  /** Entry route slugs (competition types) to show: OR-ed. */
+  readonly competitionTypes?: readonly string[];
+  /** Entry route slugs to hide: any one of them drops the listing. */
+  readonly excludeCompetitionTypes?: readonly string[];
   readonly trackingState?: TrackingState | 'all';
   readonly sort?: CompetitionSort;
   readonly sortDirection?: SortDirection;
@@ -44,11 +53,18 @@ export interface LabelFacet {
   readonly count: number;
 }
 
+/** One entry route (competition type slug) and how many listings use it. */
+export interface RouteFacet {
+  readonly competitionType: string;
+  readonly count: number;
+}
+
 export interface ListCompetitionsResponse {
   readonly items: Competition[];
   readonly total: number;
   readonly counts: TrackingCounts;
   readonly labelFacets: LabelFacet[];
+  readonly routeFacets: RouteFacet[];
 }
 
 export interface SetTrackingRequest {

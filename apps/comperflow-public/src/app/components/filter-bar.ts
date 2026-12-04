@@ -56,6 +56,11 @@ export class FilterBar {
     this.store.setSearch((event.target as HTMLInputElement).value);
   }
 
+  /** Enter or leaving the box sends what was typed without waiting for the debounce. */
+  protected flushSearch(): void {
+    this.store.flushFilters();
+  }
+
 
   protected setTracking(value: TrackingFilter): void {
     this.store.setTrackingFilter(value);

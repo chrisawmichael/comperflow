@@ -10,6 +10,8 @@
         data-testid="search-input"
         [value]="store.search()"
         (input)="setSearch($event)"
+        (keydown.enter)="flushSearch()"
+        (blur)="flushSearch()"
       />
     </label>
 
@@ -80,7 +82,7 @@
 
     <div class="toolbar__meta">
       <span class="result-count" data-testid="result-count">
-        {{ store.competitions().length }} of {{ store.counts().all }} listings
+        {{ store.total() }} of {{ store.counts().all }} listings
       </span>
       @if (store.activeFilterCount() > 0) {
         <button type="button" class="clear" data-testid="clear-filters" (click)="store.clearFilters()">

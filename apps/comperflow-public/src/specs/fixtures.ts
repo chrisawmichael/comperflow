@@ -12,6 +12,7 @@ import type {
 import type {
   Competition,
   CompetitionLabel,
+  LabelFacet,
   ListCompetitionsRequest,
   ListCompetitionsResponse,
   MeResponse,
@@ -55,6 +56,36 @@ export const FIXED_IDS = {
   tv: '20000000-0000-4000-8000-000000000006',
 } as const;
 
+/** Mirrors api_list_competitions: includes are OR-ed within a row and an exclusion wins. */
+function passes(
+  values: readonly string[],
+  include: readonly string[] | undefined,
+  exclude: readonly string[] | undefined,
+): boolean {
+  if (values.some((value) => exclude?.includes(value))) {
+    return false;
+  }
+  const shown = include ?? [];
+  return shown.length === 0 || values.some((value) => shown.includes(value));
+}
+
+/** The SQL matches every search word across the title, description and label names. */
+function matchesSearch(competition: Competition, search: string): boolean {
+  const haystack = [
+    competition.title,
+    competition.description,
+    ...competition.labels.map((label) => `${label.name} ${label.slug}`),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return search
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((term) => haystack.includes(term));
+}
+
 /** In-memory implementation of the API service used by store and component specs. */
 export class FakeCompetitionApi {
   failTracking = false;
@@ -83,11 +114,51 @@ export class FakeCompetitionApi {
     total: 2,
     counts: { all: 2, neutral: 1, entered: 1, ignored: 0 },
     labelFacets: [],
+    routeFacets: [],
   };
 
+  /** Filters, counts and facets the way api_list_competitions does, so specs see a filtered page. */
   listCompetitions(request: ListCompetitionsRequest) {
     this.listCalls.push(request);
-    return of(this.response);
+    const searched = this.response.items.filter((item) => matchesSearch(item, request.search ?? ''));
+    const chipped = searched.filter(
+      (item) =>
+        passes(item.labels.map((label) => label.slug), request.labels, request.excludeLabels) &&
+        passes(
+          item.competitionType ? [item.competitionType] : [],
+          request.competitionTypes,
+          request.excludeCompetitionTypes,
+        ),
+    );
+    const items = chipped.filter(
+      (item) =>
+        !request.trackingState || request.trackingState === 'all' || item.trackingState === request.trackingState,
+    );
+    const counts = { all: chipped.length, neutral: 0, entered: 0, ignored: 0 };
+    const labelFacets = new Map<string, number>();
+    const routeFacets = new Map<string, number>();
+    for (const item of chipped) {
+      counts[item.trackingState] += 1;
+    }
+    for (const item of searched) {
+      for (const label of item.labels) {
+        labelFacets.set(label.slug, (labelFacets.get(label.slug) ?? 0) + 1);
+      }
+      if (item.competitionType) {
+        routeFacets.set(item.competitionType, (routeFacets.get(item.competitionType) ?? 0) + 1);
+      }
+    }
+    const facets: LabelFacet[] = [...labelFacets].map(([label, count]) => ({
+      label: label as LabelFacet['label'],
+      count,
+    }));
+    return of<ListCompetitionsResponse>({
+      items,
+      total: items.length,
+      counts,
+      labelFacets: facets,
+      routeFacets: [...routeFacets].map(([competitionType, count]) => ({ competitionType, count })),
+    });
   }
 
   setTracking(request: SetTrackingRequest) {
@@ -95,6 +166,13 @@ export class FakeCompetitionApi {
     if (this.failTracking) {
       return throwError(() => new Error('API unavailable'));
     }
+    // The real API stores the state, so a reload after the save returns it.
+    this.response = {
+      ...this.response,
+      items: this.response.items.map((item) =>
+        item.id === request.competitionId ? { ...item, trackingState: request.state } : item,
+      ),
+    };
     return of<SetTrackingResponse>({ competitionId: request.competitionId, state: request.state });
   }
 }

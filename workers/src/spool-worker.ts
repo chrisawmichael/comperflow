@@ -156,8 +156,9 @@ export function createSpoolWorker(options: SpoolWorkerOptions): SpoolWorker {
     }
     const notSaved = result.errors.map((message) => `Not saved: ${message}`);
     const warnings = [...result.warnings, ...notSaved];
+    const classified: SpoolRecord = { ...record, pageType: result.pageType, pageReason: result.reason || null };
     if (isFailure(result)) {
-      await failOrRetry(name, record, result.errors.join('; '), warnings);
+      await failOrRetry(name, classified, result.errors.join('; '), warnings);
       return;
     }
     const competitions: CaptureListingRef[] = result.captured.map((item) => ({
@@ -166,7 +167,7 @@ export function createSpoolWorker(options: SpoolWorkerOptions): SpoolWorker {
       url: item.url,
       decision: item.decision,
     }));
-    const done: SpoolRecord = { ...record, status: 'done', error: null, competitions, warnings };
+    const done: SpoolRecord = { ...classified, status: 'done', error: null, competitions, warnings };
     await spool.complete(name, done);
     await send(done);
   }

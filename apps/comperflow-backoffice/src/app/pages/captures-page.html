@@ -72,7 +72,13 @@
                 <span class="status status--{{ capture.status }}" data-testid="capture-status">{{ capture.status }}</span>
                 <span data-testid="capture-attempts">{{ capture.attempts }} {{ capture.attempts === 1 ? 'attempt' : 'attempts' }}</span>
                 <time [attr.datetime]="capture.capturedAt" data-testid="capture-time">{{ when(capture.capturedAt) }}</time>
+                @if (capture.pageType) {
+                  <span data-testid="capture-page-type">Read as {{ capture.pageType }} page</span>
+                }
               </p>
+              @if (capture.pageReason) {
+                <p class="item__reason" data-testid="capture-page-reason">{{ capture.pageReason }}</p>
+              }
               @if (capture.error) {
                 <p class="item__error" data-testid="capture-error">{{ capture.error }}</p>
               }

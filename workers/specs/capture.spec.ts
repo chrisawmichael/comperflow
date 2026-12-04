@@ -364,6 +364,24 @@ describe('capture entry link of a competition page', () => {
     assert.equal(parsePageAnalysis(reply({ url: mailto }), mumsnet).competitions[0].url, mailto);
   });
 
+  it('uses an off-site link the page contains when a forum thread is read as a competition page', () => {
+    const penguin = 'https://www.penguin.co.uk/discover/articles/win-a-signed-copy-of-how-lucky-am-i-and-an-exclusive-mr-skelly-bundle';
+    const thread = {
+      url: 'https://forums.moneysavingexpert.com/discussion/6693354/e-11-12-win-a-signed-copy#latest',
+      title: 'E: 11/12 Win a signed copy — MoneySavingExpert Forum',
+      text: `**[Penguin](${penguin})**\n\nurl: **${penguin}**\n\nWe're giving one lucky reader the chance to win.`,
+    };
+    assert.equal(parsePageAnalysis(reply({ url: penguin }), thread).competitions[0].url, penguin);
+  });
+  it('ignores an off-site link the page text does not contain', () => {
+    const parsed = parsePageAnalysis(reply({ url: 'https://elsewhere.example/win' }), mumsnet);
+    assert.equal(parsed.competitions[0].url, mumsnet.url);
+  });
+  it('treats www and the bare domain as the same site', () => {
+    const page = { ...mumsnet, text: 'Win a day out at https://mumsnet.com/h/competitions' };
+    const parsed = parsePageAnalysis(reply({ url: 'https://mumsnet.com/h/competitions' }), page);
+    assert.equal(parsed.competitions[0].url, mumsnet.url);
+  });
   it('still uses each forum item its own entry link', () => {
     const forum = JSON.stringify({
       pageType: 'forum',
@@ -379,6 +397,11 @@ describe('capture entry link of a competition page', () => {
     const prompt = buildPageAnalysisPrompt(page);
     assert.match(prompt, /includes a thread about\s+a single competition/);
     assert.match(prompt, /A forum thread that merely reports a competition is not one/);
+  });
+  it('tells the model to use the off-site link when a page sends readers to another website to enter', () => {
+    const prompt = buildPageAnalysisPrompt(page);
+    assert.match(prompt, /sends readers to another website to enter or to read the full competition/);
+    assert.match(prompt, /url is that other website's link, copied exactly/);
   });
   it('tells the model a competition page uses its own address', () => {
     assert.match(buildPageAnalysisPrompt(page), /For a "competition" page, url is this page's own address/);

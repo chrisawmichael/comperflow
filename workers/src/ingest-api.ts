@@ -42,6 +42,8 @@ const CAPTURE_EVENT_KEYS = [
   'pageUrl',
   'pageTitle',
   'entryUrl',
+  'pageType',
+  'pageReason',
   'capturedAt',
   'status',
   'attempts',

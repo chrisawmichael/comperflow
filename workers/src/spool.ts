@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hashCanonicalUrl } from '@comperflow/ingest-core';
-import type { CaptureListingRef, CaptureReportEvent, CaptureStatus, CapturedPage } from '@comperflow/shared-models';
+import type { CaptureListingRef, CapturePageType, CaptureReportEvent, CaptureStatus, CapturedPage } from '@comperflow/shared-models';
 
 export type SpoolDir = CaptureStatus;
 export const SPOOL_DIRS: readonly SpoolDir[] = ['pending', 'processing', 'done', 'failed'];
@@ -26,6 +26,9 @@ export interface SpoolRecord {
   readonly error: string | null;
   readonly competitions: readonly CaptureListingRef[];
   readonly warnings: readonly string[];
+  /** How the model classified the page; absent until processed (and in files spooled before this field). */
+  readonly pageType?: CapturePageType | null;
+  readonly pageReason?: string | null;
 }
 
 export interface SpoolFile {
@@ -114,6 +117,8 @@ export function toReportEvent(record: SpoolRecord, updatedAt: string): CaptureRe
     pageUrl: record.page.url,
     pageTitle: record.page.title,
     entryUrl: record.competitions[0]?.url ?? null,
+    pageType: record.pageType ?? null,
+    pageReason: record.pageReason ?? null,
     capturedAt: record.page.capturedAt,
     status: record.status,
     attempts: record.attempts,

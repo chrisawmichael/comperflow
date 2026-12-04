@@ -135,6 +135,16 @@ describe('spool worker', () => {
     const stored = JSON.parse(await readFile(join(dir, 'done', (await list('done'))[0]), 'utf8')) as SpoolRecord;
     assert.equal(stored.competitions.length, 2);
   });
+  it('keeps how the model classified the page, in the done file and the report', async () => {
+    await spool.submit(page('https://forum.example/thread/2'));
+    await drain(make(async () => result({ pageType: 'forum', reason: 'A thread about one competition.' })));
+    const done = events.at(-1);
+    assert.equal(done?.pageType, 'forum');
+    assert.equal(done?.pageReason, 'A thread about one competition.');
+    assert.equal(events[0].pageType, null);
+    const stored = JSON.parse(await readFile(join(dir, 'done', (await list('done'))[0]), 'utf8')) as SpoolRecord;
+    assert.equal(stored.pageType, 'forum');
+  });
 
   it('treats a queued decision and a non-competition page as successes', async () => {
     await spool.submit(page('https://a.example/1'));

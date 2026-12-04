@@ -135,8 +135,9 @@ Rules:
   use the thread's own address as a competition's url: the thread is where it was discussed, not
   where people enter. When the thread names no separate entry link, null is the honest answer.
 - For "other", competitions must be an empty array.
-- url is where to enter. For a "competition" page, url is this page's own address, even when the page links to other pages (menus, breadcrumbs, related articles);
-  the only exception is a competition entered by email. For a "forum" page, url is each competition's own entry link. When the competition is entered by sending an email, url is a mailto: link: the address, then the subject line the page requires,
+- url is where to enter. For a "competition" page, url is this page's own address, even when the page links to other pages on its own site (menus, breadcrumbs, related articles).
+  There are two exceptions. When the page sends readers to another website to enter or to read the full competition (for example a post quoting a promoter's competition and linking to it), url is that other website's link, copied exactly as the page gives it.
+  The other exception is a competition entered by email. For a "forum" page, url is each competition's own entry link. When the competition is entered by sending an email, url is a mailto: link: the address, then the subject line the page requires,
   with spaces written as %20, for example "mailto:${EXAMPLE_MAILTO_ADDRESS}?subject=${EXAMPLE_MAILTO_SUBJECT}". When the page requires no subject, url is "mailto:" and the address alone.
   Never put the entrant's answers, name, address or any other message text in the link.
 - labels: choose from ${LABEL_SLUGS.join(', ')}. Label what the prize itself is, as the page states it: one label for each kind of thing the winner receives.
@@ -379,9 +380,11 @@ function samePage(a: string, b: string): boolean {
 
 /**
  * The listing's entry link. A competition page is itself where people enter, so its listing
- * always uses the page address: the model's url is used only when it is a mailto: link (entry
- * by email). Otherwise the model could pick any link on the page, such as a "Competitions"
- * breadcrumb, and the listing would no longer match a capture of the same page from a forum.
+ * uses the page address. The model's url is used instead only when it is a mailto: link (entry
+ * by email) or an off-site link the page text contains: a link on the page's own site could be
+ * a "Competitions" breadcrumb, and the listing would no longer match a capture of the same page
+ * from a forum. The off-site case catches a forum thread the model mislabelled as a competition
+ * page, whose entry link is the promoter's site the post links to.
  * A forum item needs its own entry link: the thread's own address is not one (it is where the
  * competition was discussed, not where people enter), and an item with no link is skipped.
  * Either way, the stored link drops analytics and referral parameters.
@@ -390,7 +393,7 @@ function entryUrlFor(raw: unknown, page: CapturedPage, pageType: CapturePageType
   const candidate = typeof raw === 'string' ? raw.trim() : '';
   const usable = isEntryUrl(candidate) && !isCopiedExampleMailto(candidate, page.text);
   if (pageType === 'competition') {
-    const chosen = usable && isMailtoLink(candidate) ? candidate : page.url;
+    const chosen = usable && (isMailtoLink(candidate) || isOffSiteLinkOnPage(candidate, page)) ? candidate : page.url;
     return { url: stripTrackingParams(chosen), original: chosen };
   }
   if (!usable || samePage(candidate, page.url)) {
@@ -399,6 +402,21 @@ function entryUrlFor(raw: unknown, page: CapturedPage, pageType: CapturePageType
   return { url: stripTrackingParams(candidate), original: candidate };
 }
 
+/** The host without a leading "www.", or null for a link that is not http(s). */
+function siteOf(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.hostname.toLowerCase().replace(/^www\./, '') : null;
+  } catch {
+    return null;
+  }
+}
+/** True for an http(s) link on a different site from the page that the page text itself contains. */
+function isOffSiteLinkOnPage(candidate: string, page: CapturedPage): boolean {
+  const site = siteOf(candidate);
+  const pageSite = siteOf(page.url);
+  return site !== null && pageSite !== null && site !== pageSite && page.text.includes(candidate);
+}
 /** Null when the value is a prompt example the page does not contain; otherwise the value. */
 function withoutExample(value: string | null, examples: readonly string[], pageText: string): string | null {
   return isCopiedExample(value, examples, pageText) ? null : value;

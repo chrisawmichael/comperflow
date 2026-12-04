@@ -174,7 +174,8 @@
 .item__line,
 .item__meta,
 .item__error,
-.item__warning {
+.item__warning,
+.item__reason {
   margin: 0.15rem 0 0;
   font-size: 0.76rem;
   overflow-wrap: anywhere;
@@ -211,6 +212,11 @@
 }
 .item__warning {
   color: var(--color-text-secondary);
+}
+
+.item__reason {
+  color: var(--color-text-secondary);
+  font-style: italic;
 }
 .decisions {
   margin: 0.3rem 0 0;

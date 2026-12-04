@@ -1,3 +1,4 @@
+import type { CapturePageType } from './extension';
 /** Capture spool report: one row per page the extension sent, from receipt to done or failed. */
 export type CaptureStatus = 'pending' | 'processing' | 'done' | 'failed';
 
@@ -11,6 +12,10 @@ export interface CaptureListingRef {
 
 /** What capture-api reports to ingest-api on every state change. */
 export interface CaptureReportEvent {
+  /** How the model classified the page; null until the capture has been processed. */
+  readonly pageType: CapturePageType | null;
+  /** The model's one-line reason for that classification; null until processed. */
+  readonly pageReason: string | null;
   readonly id: string;
   /** The page the capture was taken from (a forum thread, say). */
   readonly pageUrl: string;

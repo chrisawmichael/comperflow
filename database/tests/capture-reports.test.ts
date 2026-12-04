@@ -1,5 +1,5 @@
 /**
- * Integration tests for capture_reports (migration 20250101002500).
+ * Integration tests for capture_reports (migrations 20250101002500 and 20250101002600).
  * Run with `npm run test:db` after `npm run db:apply`.
  */
 import assert from 'node:assert/strict';
@@ -62,6 +62,16 @@ describe('capture_reports', () => {
     }
   });
 
+  it('keeps the page type and reason, and stores an unknown page type as null', async () => {
+    const e = event({ status: 'done', pageType: 'forum', pageReason: 'A thread about one competition.' });
+    await call('api_report_capture', e);
+    let { items } = await list();
+    assert.equal(items[0].pageType, 'forum');
+    assert.equal(items[0].pageReason, 'A thread about one competition.');
+    await call('api_report_capture', { ...e, pageType: 'blog', updatedAt: '2025-01-01T10:01:00.000Z' });
+    ({ items } = await list());
+    assert.equal(items[0].pageType, null);
+  });
   it('inserts a capture with both URLs and its listings', async () => {
     const e = event({
       competitions: [{ competitionId: null, title: 'Win', url: `${MARK}win`, decision: 'queued' }],

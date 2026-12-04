@@ -82,6 +82,8 @@ export function makeCapture(overrides: Partial<CaptureReport> = {}): CaptureRepo
     pageUrl: 'https://forum.example.com/thread/1',
     pageTitle: 'Comps thread',
     entryUrl: 'https://example.com/win-a-car',
+    pageType: 'forum',
+    pageReason: 'A forum thread listing competitions.',
     capturedAt: '2026-11-01T09:00:00.000Z',
     status: 'failed',
     attempts: 3,

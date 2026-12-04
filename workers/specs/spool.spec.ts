@@ -78,6 +78,13 @@ describe('spool submit', () => {
     assert.deepEqual(ids, [other.id, fresh.id].sort());
   });
 
+  it('leaves exactly one pending file when the same page is submitted concurrently', async () => {
+    const results = await Promise.all(Array.from({ length: 8 }, () => spool.submit(page('https://a.example/x'))));
+    const files = await list('pending');
+    assert.equal(files.length, 1);
+    const survivor = files[0].split('.')[2];
+    assert.ok(results.some((result) => result.id === survivor));
+  });
   it('does not touch a copy that is already being processed', async () => {
     const first = await spool.submit(page('https://a.example/x'));
     const [name] = await spool.listPending(clock);
@@ -170,6 +177,16 @@ describe('spool recover and sweep', () => {
     assert.deepEqual(ids, [stuck.id, midRetry.id].sort());
   });
 
+  it('drops a processing file whose outcome is already in failed/', async () => {
+    const sub = await spool.submit(page('https://a.example/f'));
+    const [name] = await spool.listPending(NOW);
+    await spool.claim(name);
+    await writeFile(join(dir, 'failed', name), JSON.stringify(record(sub.id, 'https://a.example/f', { status: 'failed' })));
+    await spool.recover();
+    assert.deepEqual(await list('processing'), []);
+    assert.deepEqual(await list('pending'), []);
+    assert.equal((await list('failed')).length, 1);
+  });
   it('removes stale temp files only', async () => {
     await spool.submit(page('https://a.example/x'));
     const old = join(dir, 'pending', 'x.json.1.old.tmp');
@@ -222,6 +239,17 @@ describe('spool read', () => {
     assert.match(stored.error ?? '', /Unreadable spool file/);
     assert.equal(stored.id, '00000000-0000-4000-8000-000000000001');
     assert.ok(failed.some((file) => file.endsWith('.corrupt')));
+  });
+  it('hands the quarantine record, with a non-empty page URL, to onQuarantine', async () => {
+    const seen: SpoolRecord[] = [];
+    const watched = createSpool({ dir, now: () => clock, onQuarantine: (item) => seen.push(item) });
+    await watched.counts();
+    const name = spoolName(NOW, urlHash('y'), '00000000-0000-4000-8000-000000000002');
+    await writeFile(join(dir, 'pending', name), 'nope');
+    assert.equal(await watched.read('pending', name), null);
+    assert.equal(seen.length, 1);
+    assert.notEqual(seen[0].page.url, '');
+    assert.equal(seen[0].status, 'failed');
   });
 
   it('does not rewrite files on a plain listing', async () => {

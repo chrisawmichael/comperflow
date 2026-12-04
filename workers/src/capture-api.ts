@@ -211,10 +211,13 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
 
   async function captureClearRoute(req: IncomingMessage): Promise<{ captureId: string }> {
     const captureId = await captureAdminId(req);
+    // The report row goes first: if ingest-api is down the file stays and the clear can be repeated.
+    if (!(await options.reporter.clear(captureId))) {
+      throw new ApiHttpError(502, 'report_unavailable', 'Could not remove the capture report; try again');
+    }
     if (!(await options.spool.clearFailed(captureId))) {
       throw new ApiHttpError(404, 'not_found', 'No failed capture with that id');
     }
-    await options.reporter.clear(captureId);
     return { captureId };
   }
 

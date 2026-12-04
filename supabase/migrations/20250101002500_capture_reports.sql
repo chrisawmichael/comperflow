@@ -101,10 +101,8 @@ AS $$
 DECLARE
   v_id uuid := nullif(payload ->> 'id', '')::uuid;
 BEGIN
+  -- Idempotent: a capture that was never reported (or is already cleared) is not an error.
   DELETE FROM capture_reports WHERE id = v_id;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Capture not found' USING ERRCODE = '22023';
-  END IF;
   RETURN jsonb_build_object('id', v_id);
 END;
 $$;

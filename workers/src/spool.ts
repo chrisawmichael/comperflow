@@ -125,7 +125,12 @@ export function toReportEvent(record: SpoolRecord, updatedAt: string): CaptureRe
   };
 }
 
-export function createSpool(options: { readonly dir: string; readonly now?: () => number }): Spool {
+export function createSpool(options: {
+  readonly dir: string;
+  readonly now?: () => number;
+  /** Called with the failed record written for an unreadable file, so it can be reported. */
+  readonly onQuarantine?: (record: SpoolRecord) => void;
+}): Spool {
   const { dir } = options;
   const now = options.now ?? Date.now;
   const path = (where: SpoolDir, name: string): string => join(dir, where, name);
@@ -167,7 +172,7 @@ export function createSpool(options: { readonly dir: string; readonly now?: () =
     const parsed = parseName(name);
     const record: SpoolRecord = {
       id: parsed?.id ?? randomUUID(),
-      page: { url: '', title: name, text: '', textTruncated: false, framesUnread: 0, capturedAt: new Date(now()).toISOString() },
+      page: { url: `spool-file:${name}`, title: name, text: '', textTruncated: false, framesUnread: 0, capturedAt: new Date(now()).toISOString() },
       status: 'failed',
       attempts: 0,
       error: `Unreadable spool file: ${reason}`,
@@ -183,6 +188,7 @@ export function createSpool(options: { readonly dir: string; readonly now?: () =
       }
     }
     await write('failed', failedName, record);
+    options.onQuarantine?.(record);
   }
 
   async function findFailed(id: string): Promise<string | null> {
@@ -218,7 +224,8 @@ export function createSpool(options: { readonly dir: string; readonly now?: () =
       const superseded: string[] = [];
       for (const other of await names('pending')) {
         const parsed = parseName(other);
-        if (other !== name && parsed?.hash === hash) {
+        // Only older files go: two interleaved submits of one page then leave exactly one survivor.
+        if (other < name && parsed?.hash === hash) {
           await remove('pending', other);
           superseded.push(parsed.id);
         }
@@ -294,9 +301,16 @@ export function createSpool(options: { readonly dir: string; readonly now?: () =
     },
 
     async recover() {
-      const pendingIds = new Set((await names('pending')).map((name) => parseName(name)?.id));
+      // A processing file whose id already sits in pending/, done/ or failed/ is a leftover of a crash
+      // between writing the outcome and removing the claim, so it is dropped instead of run again.
+      const settledIds = new Set<string | undefined>();
+      for (const where of ['pending', 'done', 'failed'] as const) {
+        for (const name of await names(where)) {
+          settledIds.add(parseName(name)?.id);
+        }
+      }
       for (const name of await names('processing')) {
-        if (pendingIds.has(parseName(name)?.id)) {
+        if (settledIds.has(parseName(name)?.id)) {
           await remove('processing', name);
         } else {
           await rename(path('processing', name), path('pending', name));

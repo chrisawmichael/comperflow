@@ -61,7 +61,7 @@ const reporter = {
   report: async (event: CaptureReportEvent) => {
     events.push(event);
   },
-  clear: async () => undefined,
+  clear: async () => true,
 };
 const list = async (where: string): Promise<string[]> => (await readdir(join(dir, where))).sort();
 const make = (processPage: (page: SpoolPage) => Promise<CaptureResult>, over: Record<string, unknown> = {}) =>

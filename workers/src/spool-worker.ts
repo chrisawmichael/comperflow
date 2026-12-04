@@ -40,7 +40,8 @@ export const resolvePollMs = (raw: string | undefined = process.env['SPOOL_POLL_
 /** Sends report rows to ingest-api. Never throws: a missed report heals at the next startup. */
 export interface CaptureReporter {
   report(event: CaptureReportEvent): Promise<void>;
-  clear(id: string): Promise<void>;
+  /** True when ingest-api confirmed the row is gone. */
+  clear(id: string): Promise<boolean>;
 }
 
 export function createCaptureReporter(
@@ -57,23 +58,26 @@ export function createCaptureReporter(
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const log = options.log ?? (() => undefined);
 
-  async function attempt(what: string, send: () => Promise<unknown>): Promise<void> {
+  async function attempt(what: string, send: () => Promise<unknown>): Promise<boolean> {
     for (let index = 1; index <= tries; index += 1) {
       try {
         await send();
-        return;
+        return true;
       } catch (error) {
         if (index === tries) {
           log(`Capture report (${what}) not delivered: ${describe(error)}`);
-          return;
+          return false;
         }
         await sleep(backoffMs * 2 ** (index - 1));
       }
     }
+    return false;
   }
 
   return {
-    report: (event) => attempt(`${event.id} ${event.status}`, () => client.reportCapture(event)),
+    report: async (event) => {
+      await attempt(`${event.id} ${event.status}`, () => client.reportCapture(event));
+    },
     clear: (id) => attempt(`${id} clear`, () => client.clearCapture(id)),
   };
 }
@@ -221,11 +225,12 @@ export function createSpoolWorker(options: SpoolWorkerOptions): SpoolWorker {
         return;
       }
       await spool.recover();
+      // Re-report before polling starts, so a late pending event cannot overwrite a newer done/failed row.
+      await reconcile();
       timer = setInterval(() => guarded('poll', tick), pollMs);
       timer.unref();
       sweepTimer = setInterval(() => guarded('sweep', sweep), HOUR_MS);
       sweepTimer.unref();
-      await reconcile();
       await sweep();
     },
     stop() {

@@ -10,7 +10,7 @@ import { createOutbox } from './outbox';
 import { createOutboxSubmitter } from './outbox-flusher';
 import { createReadClient } from './read-client';
 import { fetchPublicText } from './safe-fetch';
-import { createSpool } from './spool';
+import { createSpool, toReportEvent } from './spool';
 import {
   createCaptureReporter,
   createSpoolWorker,
@@ -46,8 +46,11 @@ const submitter = createOutboxSubmitter({
   onDelivered: (draft, response) => enrichDraftFromTerms(enrichFromTerms, draft, response, new Set()),
   log,
 });
-const spool = createSpool({ dir: spoolDir });
 const reporter = createCaptureReporter(ingest, { log });
+const spool = createSpool({
+  dir: spoolDir,
+  onQuarantine: (record) => void reporter.report(toReportEvent(record, new Date().toISOString())),
+});
 // Pages are analysed here, one file at a time, never inside the capture request.
 const spoolWorker = createSpoolWorker({
   spool,

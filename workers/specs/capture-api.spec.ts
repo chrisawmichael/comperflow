@@ -115,12 +115,14 @@ let spoolDir = '';
 let spool: Spool;
 let reported: CaptureReportEvent[] = [];
 let cleared: string[] = [];
+let clearDelivered = true;
 const reporterStub: CaptureReporter = {
   report: async (event) => {
     reported.push(event);
   },
   clear: async (id) => {
     cleared.push(id);
+    return clearDelivered;
   },
 };
 beforeEach(async () => {
@@ -128,6 +130,7 @@ beforeEach(async () => {
   spool = createSpool({ dir: spoolDir });
   reported = [];
   cleared = [];
+  clearDelivered = true;
 });
 afterEach(() => rm(spoolDir, { recursive: true, force: true }));
 async function withServer(
@@ -565,6 +568,15 @@ describe('capture-api retry and clear', () => {
       assert.equal(response.status, 200);
       assert.deepEqual(await readdir(join(spoolDir, 'failed')), []);
       assert.deepEqual(cleared, [id]);
+    });
+  });
+  it('clear keeps the failed file and answers 502 when the report row cannot be removed', async () => {
+    const id = await failedCapture();
+    clearDelivered = false;
+    await withServer(async (url) => {
+      const response = await action(url, 'capture-clear', 'admin-token', { captureId: id });
+      assert.equal(response.status, 502);
+      assert.equal((await readdir(join(spoolDir, 'failed'))).length, 1);
     });
   });
 });

@@ -136,12 +136,12 @@ describe('capture_reports', () => {
     assert.ok(items[0].pageUrl.startsWith(MARK));
   });
 
-  it('clears a capture and rejects an unknown id', async () => {
+  it('clears a capture and accepts an unknown id', async () => {
     const e = event();
     await call('api_report_capture', e);
     await call('api_clear_capture', { id: e['id'] });
     assert.equal((await list()).total, 0);
-    await assert.rejects(call('api_clear_capture', { id: e['id'] }), /Capture not found/);
+    await call('api_clear_capture', { id: e['id'] });
   });
 
   it('rejects an unknown status, a missing id and a missing pageUrl', async () => {

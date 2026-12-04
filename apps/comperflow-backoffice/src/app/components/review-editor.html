@@ -53,10 +53,19 @@
       }
     </div>
 
-    @if (store.forums().length > 0) {
+    @if (store.forums().length > 0 || store.capturePages().length > 0) {
       <div class="channels" data-testid="selected-forums">
         <h3>Captured from</h3>
         <ul>
+          @for (capture of store.capturePages(); track capture.id) {
+            <li data-testid="capture-page">
+              <span class="source">{{ capture.pageType ?? 'page' }}</span>
+              <span class="origin">{{ formatDateTime(capture.capturedAt) }}</span>
+              <a [href]="capture.pageUrl" target="_blank" rel="noopener noreferrer nofollow">
+                {{ capture.pageTitle || capture.pageUrl }}
+              </a>
+            </li>
+          }
           @for (forum of store.forums(); track forum.id) {
             <li>
               <span class="source">{{ forum.forumName }}</span>
@@ -193,12 +202,12 @@
         </label>
         <label class="field field--wide">
           <span>Prize description</span>
-          <input
-            type="text"
+          <textarea
+            rows="2"
             data-testid="draft-prize-description"
             [value]="draft.prizeDescription"
             (input)="setText('prizeDescription', $event)"
-          />
+          ></textarea>
         </label>
         <label class="field field--wide">
           <span>Description</span>

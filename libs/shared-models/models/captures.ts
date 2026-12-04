@@ -61,6 +61,20 @@ export interface ReviewCapturesResponse {
   readonly counts: CaptureCounts;
 }
 
+/** One page a listing was captured from (from capture_reports, set from the tab, not by the model). */
+export interface CompetitionCapturePage {
+  readonly id: string;
+  readonly pageUrl: string;
+  readonly pageTitle: string;
+  readonly pageType: CapturePageType | null;
+  readonly status: CaptureStatus;
+  readonly capturedAt: string;
+}
+
+export interface CompetitionCapturesResponse {
+  readonly items: readonly CompetitionCapturePage[];
+}
+
 export interface CapturePageResponse {
   readonly id: string;
   readonly pageUrl: string;

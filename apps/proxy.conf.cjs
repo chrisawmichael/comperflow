@@ -16,6 +16,7 @@ module.exports = {
   '/api/review/capture-clear': to(capture),
   '/api/review/captures': to(read),
   '/api/review/capture-page': to(read),
+  '/api/review/competition-captures': to(read),
   // The plural list is matched before the singular resolve route, so it must stay above it.
   '/api/review/reports': to(read),
   '/api/review/report': to(ingest),

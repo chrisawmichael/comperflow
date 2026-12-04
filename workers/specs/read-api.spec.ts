@@ -177,6 +177,18 @@ describe('read-api', () => {
     const missing = await post('/api/review/capture-page', { id: '00000000-0000-4000-8000-0000000000ee' }, 'admin-token');
     assert.equal(missing.status, 404);
   });
+  it('lists the pages a listing was captured from for admins only', async () => {
+    const path = '/api/review/competition-captures';
+    const post = (body: unknown, token?: string) =>
+      fetch(`${baseUrl}${path}`, { method: 'POST', headers: json(token), body: JSON.stringify(body) });
+    assert.equal((await post({ competitionId: COMP_ID })).status, 401);
+    assert.equal((await post({ competitionId: COMP_ID }, 'user-token')).status, 403);
+    assert.equal((await post({ competitionId: 'nope' }, 'admin-token')).status, 400);
+    captured = [];
+    assert.equal((await post({ competitionId: COMP_ID, extra: 1 }, 'admin-token')).status, 200);
+    assert.equal(captured[0].fn, 'api_competition_captures');
+    assert.deepEqual(captured[0].payload, { competitionId: COMP_ID });
+  });
 
   it('limits account export per user', async () => {
     now += 120_000;

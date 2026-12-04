@@ -32,6 +32,7 @@ export const READ_FUNCTIONS = [
   'api_review_reports',
   'api_review_captures',
   'api_get_capture_page',
+  'api_competition_captures',
   'api_dashboard_stats',
   'api_label_suggestions',
   'api_list_labels',

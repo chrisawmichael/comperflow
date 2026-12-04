@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   CapturePageResponse,
+  CompetitionCapturesResponse,
   CompetitionDetailResponse,
   DashboardStats,
   DeleteCompetitionRequest,
@@ -76,5 +77,10 @@ export class BackofficeApiService {
   }
   competitionDetail(competitionId: string): Observable<CompetitionDetailResponse> {
     return this.http.get<CompetitionDetailResponse>(`/api/competitions/${competitionId}`);
+  }
+
+  /** Every page this listing was captured from, as recorded by capture-api (admin only). */
+  competitionCaptures(competitionId: string): Observable<CompetitionCapturesResponse> {
+    return this.http.post<CompetitionCapturesResponse>('/api/review/competition-captures', { competitionId });
   }
 }

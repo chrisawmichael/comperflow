@@ -1,5 +1,5 @@
 /**
- * Integration tests for capture_reports (migrations 20250101002500 to 20250101002700).
+ * Integration tests for capture_reports (migrations 20250101002500 to 20250101002800).
  * Run with `npm run test:db` after `npm run db:apply`.
  */
 import assert from 'node:assert/strict';
@@ -77,6 +77,26 @@ describe('capture_reports', () => {
     await call('api_report_capture', { ...e, pageType: 'blog', updatedAt: '2025-01-01T10:01:00.000Z' });
     ({ items } = await list());
     assert.equal(items[0].pageType, null);
+  });
+
+  it('lists every capture page that produced a listing, newest first, and nothing for another listing', async () => {
+    const listing = randomUUID();
+    const ref = (id: string | null) => [{ competitionId: id, title: 'Win', url: `${MARK}win`, decision: 'inserted' }];
+    const older = event({ status: 'done', competitions: ref(listing), capturedAt: '2025-01-01T09:00:00.000Z' });
+    const newer = event({ status: 'done', competitions: ref(listing), pageType: 'forum', capturedAt: '2025-01-02T09:00:00.000Z' });
+    await call('api_report_capture', older);
+    await call('api_report_capture', newer);
+    await call('api_report_capture', event({ status: 'done', competitions: ref(randomUUID()) }));
+    await call('api_report_capture', event({ status: 'done', competitions: ref(null) }));
+    const { items } = await call<{ items: { id: string; pageUrl: string; pageType: string | null }[] }>(
+      'api_competition_captures',
+      { competitionId: listing },
+    );
+    assert.deepEqual(items.map((item) => item.id), [newer['id'], older['id']]);
+    assert.equal(items[0].pageUrl, newer['pageUrl']);
+    assert.equal(items[0].pageType, 'forum');
+    const none = await call<{ items: unknown[] }>('api_competition_captures', { competitionId: randomUUID() });
+    assert.deepEqual(none.items, []);
   });
 
   it('keeps a reason of up to 1000 characters and treats non-array signals as none', async () => {

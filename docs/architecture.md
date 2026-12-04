@@ -161,7 +161,7 @@ flowchart TB
   BO["Backoffice :4300"] -->|"/api/stats · /api/review/queue · /api/review/reports · /api/labels"| RAPI
   BO -->|"/api/review/action · /api/review/delete"| IAPI
   BO -->|"/api/review/read-terms · capture-retry · capture-clear"| CAPI
-  BO -->|"/api/review/captures · capture-page"| RAPI
+  BO -->|"/api/review/captures · capture-page · competition-captures"| RAPI
   CAPI["capture-api :3100<br/>capture.ts · entry.ts · jobs.ts<br/>spool-worker.ts<br/>no database connection"] --> LLM["llm.ts"]
   LLM --> LMS["LM Studio :1234"]
   CAPI --> SPL["spool<br/>.data/spool/{pending,processing,done,failed}"]
@@ -183,7 +183,7 @@ flowchart TB
 Route ownership (all keep the `/api/` prefix):
 | Service | Routes |
 | --- | --- |
-| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue`, `/api/review/reports`, `/api/review/captures`, `/api/review/capture-page` |
+| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue`, `/api/review/reports`, `/api/review/captures`, `/api/review/capture-page`, `/api/review/competition-captures` |
 | ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`, `/api/ingest/captures`, `/api/ingest/captures/clear`. JWT: `POST /api/review/action`, `/api/review/delete`, `/api/review/report` (admin), `/api/tracking`, `/api/comments`, `/api/reports`, `/api/me/delete`; `GET /api/health` |
 | capture-api :3100 | `POST /api/extension/capture`, `/api/extension/enter`, `/api/review/read-terms`, `/api/review/capture-retry`, `/api/review/capture-clear` (admin); `GET /api/extension/jobs/:id`, `/api/extension/outbox`, `/api/health` |
 ### Auth flow

@@ -4,6 +4,7 @@ import type {
   CapturePageResponse,
   CaptureReport,
   Competition,
+  CompetitionCapturePage,
   CompetitionChannel,
   CompetitionDetailResponse,
   CompetitionLabel,
@@ -120,6 +121,8 @@ export class FakeBackofficeApi {
   readonly requestedStatuses: string[] = [];
   readonly detailCalls: string[] = [];
   forums: CompetitionDetailResponse['forums'] = [];
+  capturePages: CompetitionCapturePage[] = [];
+  readonly competitionCapturesCalls: string[] = [];
   /** Channels returned for every listing; the original entry URL when unset. */
   channels: CompetitionChannel[] | null = null;
 
@@ -273,6 +276,11 @@ export class FakeBackofficeApi {
   }
   stats() {
     return of(this.statsResponse);
+  }
+
+  competitionCaptures(competitionId: string) {
+    this.competitionCapturesCalls.push(competitionId);
+    return of({ items: this.capturePages });
   }
 
   competitionDetail(competitionId: string) {

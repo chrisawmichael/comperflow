@@ -889,6 +889,11 @@ describe('prize fields in the capture prompt', () => {
   it('separates the prize from its value and forbids estimates', () => {
     const prompt = buildPageAnalysisPrompt({ url: 'https://example.com', title: 'Win', text: 'Win a saddle' });
     assert.match(prompt, /prizeDescription names the prize itself/);
+    assert.match(prompt, /keep every item it names, with its quantity and its own name or title/);
+    assert.match(prompt, /Do not shorten it to the headline or the title/);
+    assert.match(prompt, /description is one factual sentence .* giving the context that is not the prize/);
+    assert.match(prompt, /Never repeat the prize or list what it includes: prizeDescription holds that/);
+    assert.match(prompt, /When the page says nothing beyond the prize, description is an empty string/);
     assert.match(prompt, /prizeValue .* only when the page states it/);
     assert.match(prompt, /Never estimate a value from the prize/);
   });

@@ -238,6 +238,23 @@ describe('ReviewStore', () => {
     expect(store.forums()).toHaveLength(1);
   });
 
+  it('loads the pages a listing was captured from, whatever the page type', async () => {
+    api.capturePages = [
+      {
+        id: 'cap-9',
+        pageUrl: 'https://forums.example.com/thread/9',
+        pageTitle: 'E: 11/12 Win a book',
+        pageType: 'competition',
+        status: 'done',
+        capturedAt: '2026-12-04T13:07:00.000Z',
+      },
+    ];
+    store.load();
+    await settle();
+    expect(store.capturePages().map((page) => page.pageUrl)).toEqual(['https://forums.example.com/thread/9']);
+    expect(api.competitionCapturesCalls.at(-1)).toBe(store.selectedId());
+  });
+
   it('restores the original draft on reset', () => {
     store.load();
     const original = store.draft();

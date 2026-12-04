@@ -50,7 +50,7 @@
               >
             </div>
             @if (row.competition.prizeDescription) {
-              <p class="prize-line" data-testid="prize-description"><span class="prize-line__label">Prize:</span> {{ row.competition.prizeDescription }}</p>
+              <p class="prize-line" data-testid="prize-description" [attr.title]="row.competition.prizeDescription"><span class="prize-line__label">Prize:</span> {{ row.competition.prizeDescription }}</p>
             }
             @if (row.competition.description) {
               <cf-clamped-text [text]="row.competition.description" [entryUrl]="row.competition.url" [lines]="2" />

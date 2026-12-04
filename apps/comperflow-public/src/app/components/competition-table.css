@@ -223,6 +223,12 @@ th[aria-sort='descending'] .sort__icon::after {
   font-size: 0.82rem;
   font-weight: 600;
   line-height: 1.4;
+  /* A full prize list can run long: two lines here, the whole text on the listing page and in the tooltip. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .prize-line__label {
   color: var(--color-text-tertiary);

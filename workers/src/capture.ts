@@ -169,9 +169,14 @@ Rules:
 - suggestedLabel: only when labels includes other, a short category name (one to three words, for example Weddings or Property) that would have fitted the prize; otherwise null. Do not repeat a name already in the label list.
 - promoter is the brand or organisation running the competition (e.g. "${EXAMPLE_PROMOTER}"), or null when the page does not say. Never use the forum poster's username.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
-- prizeDescription names the prize itself in a short phrase, as the page describes it (for example "${EXAMPLE_PRIZE}" or "${EXAMPLE_CASH_PRIZE}"), or null when the page does not say.
+- prizeDescription names the prize itself, as the page describes it (for example "${EXAMPLE_PRIZE}" or "${EXAMPLE_CASH_PRIZE}"), or null when the page does not say.
+  When the page lists what the prize includes, keep every item it names, with its quantity and its own name or title, in one or two plain sentences,
+  for example "Signed copies of two named books, plus a plush toy, an enamel mug, notebooks and an art print." Do not shorten it to the headline or the title.
+  Leave out marketing language and anything that is not part of the prize.
 - prizeValue is the prize's value in GBP as a number, only when the page states it (for example "worth £1,500", "RRP £299" or "£500 cash"). Otherwise null. Never estimate a value from the prize, and never put prize text or anything other than a stated amount here.
-- description is one factual sentence of at most ${MAX_MODEL_DESCRIPTION_CHARS} characters. No marketing language.
+- description is one factual sentence of at most ${MAX_MODEL_DESCRIPTION_CHARS} characters giving the context that is not the prize: who is running the competition
+  and why (a book launch, an anniversary, a new product), or anything notable about entering. Never repeat the prize or list what it includes: prizeDescription holds that.
+  When the page says nothing beyond the prize, description is an empty string. No marketing language.
 ${DRAFT_EXTRA_PROMPT_RULES}
 - forum is the forum name and slug (lower-case, hyphenated) for "forum" pages, otherwise null.
 - Never invent a prize, date or URL. Copy what the page says.
@@ -191,6 +196,9 @@ TEXT:
 ${text}
 </page>`;
 }
+
+/** Room for a prize list of one or two sentences; longer replies are cut. */
+const MAX_PRIZE_DESCRIPTION_CHARS = 600;
 
 /** Room for the two or three sentences the prompt asks for. */
 export const MAX_REASON_CHARS = 1000;
@@ -370,7 +378,7 @@ function toDraft(
   // Complete from the listing's own words, not the whole page: a forum thread can
   // name several destinations for different competitions.
   const labels = completeHolidayLabels(
-    toLabels(record['labels'], `${title} ${description}`),
+    toLabels(record['labels'], `${title} ${description} ${typeof record['prizeDescription'] === 'string' ? record['prizeDescription'] : ''}`),
     `${title} ${description} ${typeof record['prizeDescription'] === 'string' ? record['prizeDescription'] : ''}`,
   );
   const extras = parseDraftExtras(record);
@@ -388,7 +396,7 @@ function toDraft(
       labels,
       entryFrequency: frequency,
       prizeValue: parsePrizeValue(record['prizeValue']),
-      prizeDescription: withoutExample(nullableText(record['prizeDescription']), EXAMPLE_PRIZES, page.text),
+      prizeDescription: withoutExample(nullableText(record['prizeDescription'])?.slice(0, MAX_PRIZE_DESCRIPTION_CHARS) ?? null, EXAMPLE_PRIZES, page.text),
       suggestedLabel: parseSuggestedLabel(record['suggestedLabel'], labels),
       ...extras,
       entryRequirements: (extras.entryRequirements ?? []).filter((item) => !isCopiedExample(item, [EXAMPLE_REQUIREMENT], page.text)),

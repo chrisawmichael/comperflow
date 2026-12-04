@@ -26,7 +26,7 @@
         >Details &amp; comments@if (card.competition.commentsCount) {<span class="discuss__count"> ({{ card.competition.commentsCount }})</span>}</a
       >
       @if (card.competition.prizeDescription) {
-        <p class="prize-line" data-testid="prize-description"><span class="prize-line__label">Prize:</span> {{ card.competition.prizeDescription }}</p>
+        <p class="prize-line" data-testid="prize-description" [attr.title]="card.competition.prizeDescription"><span class="prize-line__label">Prize:</span> {{ card.competition.prizeDescription }}</p>
       }
       @if (card.competition.description) {
         <cf-clamped-text class="tile__description" [text]="card.competition.description" [entryUrl]="card.competition.url" [lines]="3" />

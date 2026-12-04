@@ -1,7 +1,13 @@
 import { inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { computed } from '@angular/core';
-import type { Competition, CompetitionChannel, CompetitionForum, ReviewAction } from '@comperflow/shared-models';
+import type {
+  Competition,
+  CompetitionCapturePage,
+  CompetitionChannel,
+  CompetitionForum,
+  ReviewAction,
+} from '@comperflow/shared-models';
 import { apiErrorMessage, withMessages } from '@comperflow/store-features';
 import { patchState, signalStore, withComputed, withFeature, withMethods, withProps, withState } from '@ngrx/signals';
 import { removeEntity, setAllEntities, withEntities } from '@ngrx/signals/entities';
@@ -49,12 +55,18 @@ export const ReviewStore = signalStore(
         params: () => selectedId() ?? undefined,
         stream: ({ params }) => api.competitionDetail(params).pipe(catchError(() => of(null))),
       }),
+      _capturePages: rxResource({
+        params: () => selectedId() ?? undefined,
+        stream: ({ params }) => api.competitionCaptures(params).pipe(catchError(() => of(null))),
+      }),
     };
   }),
-  withComputed(({ _detail, selected, draft }) => ({
+  withComputed(({ _detail, _capturePages, selected, draft }) => ({
     channels: computed<readonly CompetitionChannel[]>(() => _detail.value()?.channels ?? []),
     /** Forum threads the selected listing was captured from. */
     forums: computed<readonly CompetitionForum[]>(() => _detail.value()?.forums ?? []),
+    /** Pages the selected listing was captured from, taken from the tab by capture-api (no model involved). */
+    capturePages: computed<readonly CompetitionCapturePage[]>(() => _capturePages.value()?.items ?? []),
     loadingChannels: computed(() => _detail.isLoading()),
     actions: computed<readonly ReviewAction[]>(() => {
       const status = selected()?.status;

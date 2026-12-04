@@ -97,7 +97,8 @@ comperflow/
 │   │   ├── 20250101002400_server_filters.sql # directory chip filters in SQL, route facets
 │   │   ├── 20250101002500_capture_reports.sql # capture_reports: the spool's report for the backoffice
 │   │   ├── 20250101002600_capture_page_type.sql # capture_reports keeps the model's page type and reason
-│   │   └── 20250101002700_capture_page_signals.sql # capture_reports keeps the forum signs the model saw
+│   │   ├── 20250101002700_capture_page_signals.sql # capture_reports keeps the forum signs the model saw
+│   │   └── 20250101002800_competition_capture_pages.sql # api_competition_captures: the pages a listing was captured from
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -338,7 +339,7 @@ The classifier returns one of three page types:
 
 | Page type | What is stored |
 | --- | --- |
-| `competition` | Exactly one `pending` listing for the page, with the page's own address as its entry URL. Only a `mailto:` link for an email entry, or a link to another site that the page text contains, replaces it, so a breadcrumb or menu link on the page's own site is never used; the off-site case catches a forum thread the model read as a competition page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize; the prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, lists the page's entry requirements under the description as "How to enter", and the Prize column shows the value or a dash |
+| `competition` | Exactly one `pending` listing for the page, with the page's own address as its entry URL. Only a `mailto:` link for an email entry, or a link to another site that the page text contains, replaces it, so a breadcrumb or menu link on the page's own site is never used; the off-site case catches a forum thread the model read as a competition page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize and every item the page lists in it, in one or two sentences (up to 600 characters); the table and tiles show its first two lines and the listing page shows it all. The description is one sentence of context that is not the prize (who runs it and why, anything notable about entering), and is empty when the page gives none, so the two fields do not repeat each other. The prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, lists the page's entry requirements under the description as "How to enter", and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link (never the thread's own address), plus a `competition_forums` row linking the thread |
 | `other` | Nothing — the panel reports that it is not a competition page |
 
@@ -477,12 +478,12 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 | Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps`, `POST /api/ingest/captures`, `POST /api/ingest/captures/clear` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `POST /api/reports`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
-| Admin | `POST /api/review/queue`, `POST /api/review/reports`, `POST /api/review/report`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `POST /api/review/captures`, `POST /api/review/capture-page`, `POST /api/review/capture-retry`, `POST /api/review/capture-clear`, `GET /api/stats`, `GET /api/label-suggestions` |
+| Admin | `POST /api/review/queue`, `POST /api/review/reports`, `POST /api/review/report`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `POST /api/review/captures`, `POST /api/review/capture-page`, `POST /api/review/competition-captures`, `POST /api/review/capture-retry`, `POST /api/review/capture-clear`, `GET /api/stats`, `GET /api/label-suggestions` |
 
 The extension routes stay open on purpose. capture-api binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If capture-api is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
-Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id, review/queue, review/reports, review/captures and review/capture-page. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms, review/capture-retry, review/capture-clear and health. Capture items report `decision: queued` when ingest-api was unreachable.
+Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id, review/queue, review/reports, review/captures, review/capture-page and review/competition-captures. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms, review/capture-retry, review/capture-clear and health. Capture items report `decision: queued` when ingest-api was unreachable.
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
@@ -510,6 +511,7 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | POST | `/api/extension/capture` | none | Save a captured page to the spool; `202 { captureId, status: "received" }` |
 | POST | `/api/review/captures` | `api_review_captures` | List capture reports with a status filter and counts, without page text (admin) |
 | POST | `/api/review/capture-page` | `api_get_capture_page` | The page text of one failed capture (`{ id }`, admin) |
+| POST | `/api/review/competition-captures` | `api_competition_captures` | Every page a listing was captured from (`{ competitionId }`, admin), newest first: `pageUrl`, `pageTitle`, `pageType`, `status`, `capturedAt`. The page URL and title come from the browser tab, not the model. The review editor lists them under "Captured from" |
 | POST | `/api/review/capture-retry` | none (calls ingest-api) | Move a failed capture back to `pending/` with attempts reset (`{ captureId }`, admin) |
 | POST | `/api/review/capture-clear` | none (calls ingest-api) | Delete a failed capture's file and report row (`{ captureId }`, admin) |
 | POST | `/api/ingest/captures` | `api_report_capture` | ingest-api: upsert a capture report row by id; an older `updatedAt` is ignored (service key) |
@@ -829,7 +831,9 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `page_type` and `page_reason` to `capture_reports` and redefines `api_report_capture` and `api_review_captures` to write and return them. Safe to re-run.
 28. **`supabase/migrations/20250101002700_capture_page_signals.sql`**
    * **Purpose:** Adds `page_signals` (jsonb array) to `capture_reports`, lets `page_reason` hold 1000 characters, and redefines `api_report_capture` and `api_review_captures` for both. Safe to re-run.
-29. **`supabase/seed.sql`**
+29. **`supabase/migrations/20250101002800_competition_capture_pages.sql`**
+   * **Purpose:** Adds `api_competition_captures`, which lists the capture pages (from `capture_reports`) that produced a listing, and a GIN index on `capture_reports.competitions` for it. Admin-only through read-api. Safe to re-run.
+30. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
 Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are eighteen `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 25 (`api_list_competitions`). The services call seventeen of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.

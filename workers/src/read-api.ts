@@ -155,6 +155,17 @@ export function createReadApiServer(options: ReadApiServerOptions): Server {
     },
     {
       method: 'POST',
+      path: '/api/review/competition-captures',
+      async handle({ req }) {
+        await requireAdmin(req);
+        const body = await readJson(req, maxBodyBytes);
+        const competitionId = requireString(body, 'competitionId');
+        requireUuid(competitionId, 'competitionId');
+        return call('api_competition_captures', { competitionId });
+      },
+    },
+    {
+      method: 'POST',
       path: '/api/review/capture-page',
       async handle({ req }) {
         await requireAdmin(req);

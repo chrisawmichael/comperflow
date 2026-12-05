@@ -3,8 +3,8 @@
  * Starts the LM Studio server and loads the models ComperFlow needs.
  *
  *   npm run llm:up              capture model + embedding model
- *   npm run llm:up -- --agent   also load the agent model (large): the capture answer lookup
- *                               (--entry is the older name for the same flag)
+ *   npm run llm:up -- --analysis   also load the analysis model (large): the capture answer lookup
+ *                                  (--agent and --entry are older names for the same flag)
  *   npm run llm:up -- --down    unload every model
  *
  * Why this exists: LM Studio can load a model on the first request, but that
@@ -13,9 +13,10 @@
  * every time the embedding model is called. Loading explicitly avoids all three.
  *
  * Model names and the context size come from the same environment variables the
- * API reads (LM_STUDIO_CHAT_MODEL, LM_STUDIO_AGENT_MODEL, CAPTURE_MODEL,
+ * API reads (LM_STUDIO_CHAT_MODEL, LM_STUDIO_ANALYSIS_MODEL, CAPTURE_MODEL,
  * LM_STUDIO_EMBEDDING_MODEL), read from .env as the services do, so the two never
- * disagree. A CAPTURE_MODEL equal to the agent model loads the agent model even without --agent. Models that are already
+ * disagree. A CAPTURE_MODEL equal to the analysis model loads it even without --analysis.
+ * The LM_STUDIO_AGENT_* names from before the Enter agent was removed are still read as fallbacks. Models that are already
  * loaded are left alone. Requires the `lms` CLI that ships with LM Studio.
  */
 import { spawnSync } from 'node:child_process';
@@ -29,15 +30,16 @@ if (existsSync(ENV_FILE)) {
 }
 
 const CHAT = process.env.LM_STUDIO_CHAT_MODEL || 'gemma-3-27b-it-qat';
-const AGENT = process.env.LM_STUDIO_AGENT_MODEL || 'qwen3.5-122b-a10b';
+const ANALYSIS =
+  process.env.LM_STUDIO_ANALYSIS_MODEL || process.env.LM_STUDIO_AGENT_MODEL || 'qwen3.5-122b-a10b';
 const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic-embed-text-v1.5';
 // Page analysis can use its own model (CAPTURE_MODEL); unset means the chat model does it.
 const CAPTURE = process.env.CAPTURE_MODEL?.trim() || CHAT;
 // A captured page is up to 24,000 characters (about 6,000 tokens) plus the schema and the reply.
 const CHAT_CONTEXT = process.env.LM_STUDIO_CHAT_CONTEXT || '32768';
-// The entry-agent model also runs the capture answer lookup, which sends the page, and page analysis
+// The analysis model runs the capture answer lookup, which sends the page, and page analysis
 // when CAPTURE_MODEL names it: 65536 fits a 60,000-character page plus a 16,000-token reply.
-const AGENT_CONTEXT = process.env.LM_STUDIO_AGENT_CONTEXT || '32768';
+const ANALYSIS_CONTEXT = process.env.LM_STUDIO_ANALYSIS_CONTEXT || process.env.LM_STUDIO_AGENT_CONTEXT || '32768';
 
 const args = new Set(process.argv.slice(2));
 
@@ -91,12 +93,12 @@ function ensureLoaded(model, extra = []) {
 
 ensureLoaded(CHAT, ['--context-length', CHAT_CONTEXT]);
 ensureLoaded(EMBEDDING);
-// A capture model that is the agent model is loaded as the agent, with the agent context.
-const captureIsAgent = CAPTURE === AGENT;
-if (args.has('--agent') || args.has('--entry') || captureIsAgent) {
-  ensureLoaded(AGENT, ['--context-length', AGENT_CONTEXT]);
+// A capture model that is the analysis model is loaded once, with the analysis context.
+const captureIsAnalysis = CAPTURE === ANALYSIS;
+if (args.has('--analysis') || args.has('--agent') || args.has('--entry') || captureIsAnalysis) {
+  ensureLoaded(ANALYSIS, ['--context-length', ANALYSIS_CONTEXT]);
 }
-if (CAPTURE !== CHAT && !captureIsAgent) {
+if (CAPTURE !== CHAT && !captureIsAnalysis) {
   ensureLoaded(CAPTURE, ['--context-length', CHAT_CONTEXT]);
 }
 console.log('[llm:up] ready');

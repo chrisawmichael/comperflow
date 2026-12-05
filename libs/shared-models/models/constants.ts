@@ -50,8 +50,8 @@ export const DEFAULT_LM_STUDIO_HOST = 'http://127.0.0.1:1234/v1';
 /** Non-reasoning instruct model: ~15s per schema-constrained extraction, no hidden reasoning. */
 export const DEFAULT_LM_STUDIO_CHAT_MODEL = 'gemma-3-27b-it-qat';
 
-/** Stronger model for the agent role (capture answer lookup), where judgement matters more than JSON speed. */
-export const DEFAULT_LM_STUDIO_AGENT_MODEL = 'qwen3.5-122b-a10b';
+/** Stronger model for the analysis role (capture answer lookup, and page analysis via CAPTURE_MODEL). */
+export const DEFAULT_LM_STUDIO_ANALYSIS_MODEL = 'qwen3.5-122b-a10b';
 
 /** Disciplined JSON for forum threads, where one response carries many listings. */
 export const DEFAULT_LM_STUDIO_THREAD_MODEL = 'qwen2.5-coder-32b-instruct';

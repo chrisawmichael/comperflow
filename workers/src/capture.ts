@@ -629,7 +629,7 @@ export async function keepWorkingEntryUrls(
 export interface CaptureDependencies {
   readonly llm: LlmProvider;
   /**
-   * Model for the second-pass answer lookup (the entry-agent model). When absent, the lookup is
+   * Model for the second-pass answer lookup (the analysis-role model). When absent, the lookup is
    * skipped: the capture model is not used for it, because it invents answers the page lacks.
    */
   readonly answerLlm?: LlmProvider;

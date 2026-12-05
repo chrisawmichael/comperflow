@@ -6,7 +6,7 @@
  * "not-on-page" questions are not, and the right result is null (a related fact is a failure).
  *
  * Run: npm run eval:answers --workspace comperflow-workers [-- agent|chat] [runs] [question filter]
- * Needs LM Studio running with the model loaded (llm:up -- --entry for the agent model).
+ * Needs LM Studio running with the model loaded (llm:up -- --analysis for the analysis model).
  */
 import { readFileSync } from 'node:fs';
 import type { CapturedPage } from '@comperflow/shared-models';
@@ -51,7 +51,7 @@ const CASES: readonly Case[] = [
   { page: 'skye', question: 'What is the name of the restaurant owner?', expect: null },
 ];
 
-const role = process.argv[2] === 'chat' ? 'chat' : 'agent';
+const role = process.argv[2] === 'chat' ? 'chat' : 'analysis';
 const runs = Number.parseInt(process.argv[3] ?? '1', 10) || 1;
 const filter = (process.argv[4] ?? '').toLowerCase();
 const selected = CASES.filter((item) => filter === '' || item.question.toLowerCase().includes(filter));

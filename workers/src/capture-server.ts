@@ -29,7 +29,7 @@ const serviceKey = process.env['INGEST_SERVICE_KEY'];
 const outboxDir = process.env['OUTBOX_DIR'] || fileURLToPath(new URL('../../.data/outbox', import.meta.url));
 const spoolDir = process.env['SPOOL_DIR'] || fileURLToPath(new URL('../../.data/spool', import.meta.url));
 const llm = createLlmProvider();
-const agentLlm = createLlmProvider(process.env, { role: 'agent' });
+const analysisLlm = createLlmProvider(process.env, { role: 'analysis' });
 // Page analysis can use its own model (CAPTURE_MODEL). Terms reading keeps the chat model: its
 // small reply budget suits a fast non-reasoning model.
 const captureModel = process.env['CAPTURE_MODEL']?.trim();
@@ -62,7 +62,7 @@ const spoolWorker = createSpoolWorker({
   process: (page) =>
     capturePage(page, {
       llm: captureLlm,
-      answerLlm: agentLlm,
+      answerLlm: analysisLlm,
       maxTokens: resolveCaptureMaxTokens(),
       timeoutMs: resolveCaptureTimeoutMs(),
       ingest: (payload) => submitter.submit(payload),
@@ -88,7 +88,7 @@ runService(server, {
   onListening: () => {
     console.log(
       `Models — capture: ${captureLlm.chatModel} (${resolveCaptureMaxTokens()} tokens, ${resolveCaptureTimeoutMs() / 1000} s) | ` +
-        `terms: ${llm.chatModel} | answers: ${agentLlm.chatModel} (${llm.name})`,
+        `terms: ${llm.chatModel} | answers: ${analysisLlm.chatModel} (${llm.name})`,
     );
     console.log(`Outbox: ${outboxDir} -> ${ingestUrl}`);
     console.log(

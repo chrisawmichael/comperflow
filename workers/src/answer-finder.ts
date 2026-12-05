@@ -8,7 +8,7 @@
  * This pass asks only one thing: which sentence on this page answers each
  * question, and what is the answer.
  *
- * It runs on the entry-agent model (qwen3.5-122b-a10b by default), whichever model does page
+ * It runs on the analysis-role model (qwen3.5-122b-a10b by default), whichever model does page
  * analysis. With thinking off it scores 17 of 17 on eval:answers at 3 to 27 s a question
  * (16 of 17 at about two minutes with thinking on); gemma-3-27b invents related answers.
  *

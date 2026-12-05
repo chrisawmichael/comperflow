@@ -1,6 +1,6 @@
 import {
   DEFAULT_LLM_PROVIDER,
-  DEFAULT_LM_STUDIO_AGENT_MODEL,
+  DEFAULT_LM_STUDIO_ANALYSIS_MODEL,
   DEFAULT_LM_STUDIO_CHAT_MODEL,
   DEFAULT_LM_STUDIO_EMBEDDING_MODEL,
   DEFAULT_LM_STUDIO_HOST,
@@ -16,11 +16,12 @@ import type { LlmProvider } from './llm-types';
 export * from './llm-types';
 
 /**
- * `chat` classifies and extracts a single page; `agent` looks up quiz answers;
+ * `chat` classifies and extracts a single page and reads terms; `analysis` is the stronger model
+ * that looks up quiz answers (and does page analysis when CAPTURE_MODEL names it);
  * `thread` parses many listings from one forum page; `reasoning` is an opt-in
  * escalation for genuinely hard pages.
  */
-export type LlmRole = 'chat' | 'agent' | 'thread' | 'reasoning';
+export type LlmRole = 'chat' | 'analysis' | 'thread' | 'reasoning';
 
 export interface LlmFactoryOptions {
   /** Overrides the provider selected by `LLM_PROVIDER`. */
@@ -42,8 +43,9 @@ function resolveProvider(env: Env, override?: LlmProviderName): LlmProviderName 
 function lmStudioModelFor(role: LlmRole, env: Env): string {
   const chat = env['LM_STUDIO_CHAT_MODEL'] ?? DEFAULT_LM_STUDIO_CHAT_MODEL;
   switch (role) {
-    case 'agent':
-      return env['LM_STUDIO_AGENT_MODEL'] ?? DEFAULT_LM_STUDIO_AGENT_MODEL;
+    case 'analysis':
+      // LM_STUDIO_AGENT_MODEL is the name from before the Enter agent was removed; still read.
+      return env['LM_STUDIO_ANALYSIS_MODEL'] ?? env['LM_STUDIO_AGENT_MODEL'] ?? DEFAULT_LM_STUDIO_ANALYSIS_MODEL;
     case 'thread':
       return env['LM_STUDIO_THREAD_MODEL'] ?? DEFAULT_LM_STUDIO_THREAD_MODEL;
     case 'reasoning':
@@ -70,7 +72,7 @@ export function createLlmProvider(env: Env = process.env, options: LlmFactoryOpt
       host: options.host ?? env['OLLAMA_HOST'] ?? DEFAULT_OLLAMA_HOST,
       chatModel:
         options.chatModel ??
-        env[role === 'agent' ? 'OLLAMA_AGENT_MODEL' : 'OLLAMA_CHAT_MODEL'] ??
+        (role === 'analysis' ? (env['OLLAMA_ANALYSIS_MODEL'] ?? env['OLLAMA_AGENT_MODEL']) : env['OLLAMA_CHAT_MODEL']) ??
         env['OLLAMA_CHAT_MODEL'],
       embeddingModel: options.embeddingModel ?? env['OLLAMA_EMBEDDING_MODEL'],
     });

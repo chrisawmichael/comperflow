@@ -1,1 +1,1 @@
-export { withTrackingState } from './tracking-update';
+export { withReplacedCompetition } from './tracking-update';

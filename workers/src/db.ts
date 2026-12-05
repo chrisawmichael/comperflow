@@ -25,6 +25,7 @@ export const DEFAULT_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54
 /** Functions read-api may call: queries only. */
 export const READ_FUNCTIONS = [
   'api_list_competitions',
+  'api_competitions_summary',
   'api_get_competition',
   'api_auth_identity',
   'api_export_my_data',

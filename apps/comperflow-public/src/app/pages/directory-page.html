@@ -87,6 +87,7 @@
         @case ('table') {
           <cf-competition-table
             [competitions]="store.competitions()"
+            [pendingIds]="store.trackingPending()"
             [sort]="store.sort()"
             [sortDirection]="store.sortDirection()"
             (sortRequested)="store.sortBy($event)"
@@ -95,7 +96,11 @@
           />
         }
         @case ('tiles') {
-          <cf-competition-tiles [competitions]="store.competitions()" (trackingRequested)="track($event)" />
+          <cf-competition-tiles
+            [competitions]="store.competitions()"
+            [pendingIds]="store.trackingPending()"
+            (trackingRequested)="track($event)"
+          />
         }
       }
     }

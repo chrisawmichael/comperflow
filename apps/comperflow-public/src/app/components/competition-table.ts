@@ -21,6 +21,8 @@ import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } fr
 })
 export class CompetitionTable {
   readonly competitions = input.required<readonly Competition[]>();
+  /** Listings with a tracking change in flight: their control is disabled. */
+  readonly pendingIds = input<readonly string[]>([]);
   readonly sort = input<CompetitionSort>('ending-soon');
   readonly sortDirection = input<SortDirection>('asc');
   readonly trackingRequested = output<string>();

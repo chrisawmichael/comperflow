@@ -12,6 +12,8 @@ import type {
 import type {
   Competition,
   CompetitionLabel,
+  CompetitionsSummaryRequest,
+  CompetitionsSummaryResponse,
   LabelFacet,
   ListCompetitionsRequest,
   ListCompetitionsResponse,
@@ -89,7 +91,9 @@ function matchesSearch(competition: Competition, search: string): boolean {
 /** In-memory implementation of the API service used by store and component specs. */
 export class FakeCompetitionApi {
   failTracking = false;
+  failSummary = false;
   readonly listCalls: ListCompetitionsRequest[] = [];
+  readonly summaryCalls: CompetitionsSummaryRequest[] = [];
   readonly trackingCalls: SetTrackingRequest[] = [];
 
   response: ListCompetitionsResponse = {
@@ -120,6 +124,18 @@ export class FakeCompetitionApi {
   /** Filters, counts and facets the way api_list_competitions does, so specs see a filtered page. */
   listCompetitions(request: ListCompetitionsRequest) {
     this.listCalls.push(request);
+    return of(this.evaluate(request));
+  }
+  /** The list's totals and facets without its rows, as POST /api/competitions/summary returns them. */
+  competitionsSummary(request: CompetitionsSummaryRequest) {
+    this.summaryCalls.push(request);
+    if (this.failSummary) {
+      return throwError(() => new Error('API unavailable'));
+    }
+    const { items: _items, ...summary } = this.evaluate(request);
+    return of<CompetitionsSummaryResponse>(summary);
+  }
+  private evaluate(request: ListCompetitionsRequest): ListCompetitionsResponse {
     const searched = this.response.items.filter((item) => matchesSearch(item, request.search ?? ''));
     const chipped = searched.filter(
       (item) =>
@@ -152,13 +168,13 @@ export class FakeCompetitionApi {
       label: label as LabelFacet['label'],
       count,
     }));
-    return of<ListCompetitionsResponse>({
+    return {
       items,
       total: items.length,
       counts,
       labelFacets: facets,
       routeFacets: [...routeFacets].map(([competitionType, count]) => ({ competitionType, count })),
-    });
+    };
   }
 
   setTracking(request: SetTrackingRequest) {
@@ -166,14 +182,17 @@ export class FakeCompetitionApi {
     if (this.failTracking) {
       return throwError(() => new Error('API unavailable'));
     }
-    // The real API stores the state, so a reload after the save returns it.
+    // The real API stores the state and returns the listing as stored.
+    const stored = this.response.items.find((item) => item.id === request.competitionId);
+    if (!stored) {
+      return throwError(() => new Error('Unknown competition'));
+    }
+    const saved: SetTrackingResponse = { ...stored, trackingState: request.state };
     this.response = {
       ...this.response,
-      items: this.response.items.map((item) =>
-        item.id === request.competitionId ? { ...item, trackingState: request.state } : item,
-      ),
+      items: this.response.items.map((item) => (item.id === saved.id ? saved : item)),
     };
-    return of<SetTrackingResponse>({ competitionId: request.competitionId, state: request.state });
+    return of(saved);
   }
 }
 

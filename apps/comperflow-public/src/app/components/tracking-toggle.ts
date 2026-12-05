@@ -17,6 +17,8 @@ import {
       [attr.data-testid]="'tracking-toggle-' + competitionId()"
       [attr.aria-label]="actionLabel()"
       [attr.title]="actionLabel()"
+      [disabled]="pending()"
+      [attr.aria-busy]="pending() ? 'true' : null"
       (click)="advance()"
     >
       <span class="toggle__icon" aria-hidden="true">{{ icon() }}</span>
@@ -28,6 +30,8 @@ import {
 export class TrackingToggle {
   readonly competitionId = input.required<string>();
   readonly state = input.required<TrackingState>();
+  /** A change for this listing is in flight: the control is off until the server answers. */
+  readonly pending = input(false);
   readonly toggled = output<TrackingState>();
 
   protected readonly label = computed(() => trackingLabel(this.state()));

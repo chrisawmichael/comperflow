@@ -355,11 +355,12 @@ describe('api_ingest_competition — dedup funnel', () => {
 
 describe('api_set_tracking — tri-state lifecycle', () => {
   it('entered → ignored → neutral removes the row completely', async () => {
-    await call<SetTrackingResponse>('api_set_tracking', {
+    const saved = await call<SetTrackingResponse>('api_set_tracking', {
       userId: DEMO_USER_ID,
       competitionId: SEEDED_GAMING_ID,
       state: 'entered',
     });
+    assert.equal(saved.trackingState, 'entered');
     const entered = await db.query<{ state: string }>(
       'SELECT state::text FROM competition_tracking WHERE user_id = $1 AND competition_id = $2',
       [DEMO_USER_ID, SEEDED_GAMING_ID],
@@ -371,14 +372,14 @@ describe('api_set_tracking — tri-state lifecycle', () => {
       competitionId: SEEDED_GAMING_ID,
       state: 'ignored',
     });
-    assert.equal(ignored.state, 'ignored');
+    assert.equal(ignored.trackingState, 'ignored');
 
     const neutral = await call<SetTrackingResponse>('api_set_tracking', {
       userId: DEMO_USER_ID,
       competitionId: SEEDED_GAMING_ID,
       state: 'neutral',
     });
-    assert.equal(neutral.state, 'neutral');
+    assert.equal(neutral.trackingState, 'neutral');
 
     const rows = await db.query(
       'SELECT 1 FROM competition_tracking WHERE user_id = $1 AND competition_id = $2',
@@ -387,6 +388,28 @@ describe('api_set_tracking — tri-state lifecycle', () => {
     assert.equal(rows.rowCount, 0);
   });
 
+  it('returns the listing as stored, in the shape of a list item', async () => {
+    const userId = await createAuthUser('dbtest-readback@example.com');
+    const saved = await call<SetTrackingResponse>('api_set_tracking', {
+      userId,
+      competitionId: SEEDED_GAMING_ID,
+      state: 'ignored',
+    });
+    const listed = await call<ListCompetitionsResponse>('api_list_competitions', { userId, limit: 500 });
+    const item = listed.items.find((candidate) => candidate.id === SEEDED_GAMING_ID);
+    assert.ok(item);
+    assert.equal(saved.id, SEEDED_GAMING_ID);
+    assert.equal(saved.trackingState, 'ignored');
+    assert.ok(Array.isArray(saved.siblings));
+    assert.deepEqual(saved, item);
+    const reverted = await call<SetTrackingResponse>('api_set_tracking', {
+      userId,
+      competitionId: SEEDED_GAMING_ID,
+      state: 'neutral',
+    });
+    assert.equal(reverted.trackingState, 'neutral');
+    assert.deepEqual({ ...reverted, trackingState: 'ignored' }, saved);
+  });
   it('scopes tracking per user', async () => {
     const userId = await createAuthUser('dbtest-user@example.com');
 
@@ -1034,6 +1057,39 @@ describe('public directory API', () => {
     assert.ok(page.total > 2);
   });
 
+  it('summarises exactly the aggregates the list returns for the same filters', async () => {
+    const all = await call<ListCompetitionsResponse>('api_list_competitions', { userId: DEMO_USER_ID });
+    const [label] = all.labelFacets.map((facet) => facet.label);
+    const [route] = all.routeFacets.map((facet) => facet.competitionType);
+    const filters: Array<Record<string, unknown>> = [
+      {},
+      { search: 'OLED' },
+      { trackingState: 'entered' },
+      { trackingState: 'ignored', includeEnded: true },
+      { labels: [label], excludeCompetitionTypes: [route] },
+      { competitionTypes: [route], excludeLabels: [label], trackingState: 'neutral' },
+      { label, competitionType: route },
+    ];
+    for (const filter of filters) {
+      const payload = { userId: DEMO_USER_ID, ...filter };
+      const list = await call<ListCompetitionsResponse>('api_list_competitions', { ...payload, limit: 1, sort: 'title' });
+      const summary = await call<Record<string, unknown>>('api_competitions_summary', payload);
+      assert.deepEqual(summary, {
+        total: list.total,
+        counts: list.counts,
+        labelFacets: list.labelFacets,
+        routeFacets: list.routeFacets,
+      });
+      assert.equal('items' in summary, false);
+    }
+  });
+  it('summarises for an anonymous caller with every listing neutral', async () => {
+    const summary = await call<Pick<ListCompetitionsResponse, 'total' | 'counts'>>('api_competitions_summary', {});
+    assert.equal(summary.counts.neutral, summary.counts.all);
+    assert.equal(summary.counts.entered, 0);
+    assert.equal(summary.counts.ignored, 0);
+    assert.equal(summary.total, summary.counts.all);
+  });
   it('exposes competition detail with its channels', async () => {
     const detail = await call<{ competition: Competition; channels: Array<{ source: string }> }>(
       'api_get_competition',

@@ -4,6 +4,8 @@ import type {
   AddCommentRequest,
   CompetitionComment,
   CompetitionDetailResponse,
+  CompetitionsSummaryRequest,
+  CompetitionsSummaryResponse,
   ListCompetitionsRequest,
   ListCompetitionsResponse,
   ReportCompetitionRequest,
@@ -21,6 +23,9 @@ export class CompetitionApiService {
     return this.http.post<ListCompetitionsResponse>('/api/competitions/list', request);
   }
 
+  competitionsSummary(request: CompetitionsSummaryRequest): Observable<CompetitionsSummaryResponse> {
+    return this.http.post<CompetitionsSummaryResponse>('/api/competitions/summary', request);
+  }
   setTracking(request: SetTrackingRequest): Observable<SetTrackingResponse> {
     return this.http.post<SetTrackingResponse>('/api/tracking', request);
   }

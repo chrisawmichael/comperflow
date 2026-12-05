@@ -134,9 +134,9 @@ flowchart LR
   PUB -->|"tracking · comments<br/>account delete"| IAPI
   BO["Backoffice :4300"] -->|"pending queue"| RAPI
   BO -->|"approve · reject · archive<br/>reopen · save · delete"| IAPI
-  RAPI["read-api<br/>POST /competitions/list<br/>GET /competitions/:id"] --> BRIDGE
+  RAPI["read-api<br/>POST /competitions/list<br/>POST /competitions/summary<br/>GET /competitions/:id"] --> BRIDGE
   IAPI["ingest-api<br/>POST /review/action<br/>POST /review/delete"] --> BRIDGE
-  BRIDGE["db.ts bridge<br/>per-service allowlists<br/>(19 of the 20 api_* functions)<br/>JSON in / JSON out"] --> DB
+  BRIDGE["db.ts bridge<br/>per-service allowlists<br/>(26 of the 27 api_* functions)<br/>JSON in / JSON out"] --> DB
   DB[("Postgres + pgvector<br/>v_live_competitions")]
 
   classDef client fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -147,7 +147,9 @@ flowchart LR
   class BRIDGE,DB store
 ```
 
-Tracking is stored per user per competition; `neutral` deletes the row so a listing returns to a genuinely unselected state. Approving does not require an end date.
+Tracking is stored per user per competition; `neutral` deletes the row so a listing returns to a genuinely unselected state.
+
+The server is the source of truth for tracking. The public app does not change a row until `POST /api/tracking` replies with the listing as stored (`api_set_tracking` re-reads it after the write). That reply replaces the one row. The app then asks `POST /api/competitions/summary`, which takes the list's filters and returns only `total`, tab `counts` and the two facet lists, and applies them; the full list is not fetched again. While a listing's change is in flight its control is disabled. On a filtered tracking tab a row that no longer matches is removed, which shifts paging by one until the next refresh (accepted, not corrected). If the save fails nothing changes and the error banner shows. If the summary call fails after a confirmed save, the new row stays, the old totals stay, and the banner says the change was saved but the totals could not be refreshed; Refresh fixes it. Approving does not require an end date.
 
 ---
 
@@ -183,7 +185,7 @@ flowchart TB
 Route ownership (all keep the `/api/` prefix):
 | Service | Routes |
 | --- | --- |
-| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/review/queue`, `/api/review/reports`, `/api/review/captures`, `/api/review/capture-page`, `/api/review/competition-captures` |
+| read-api :3300 | `GET /api/health`, `/api/config`, `/api/me`, `/api/me/export`, `/api/stats`, `/api/label-suggestions`, `/api/labels`, `/api/competition-types`, `/api/forums`, `/api/competitions/:id`; `POST /api/competitions/list`, `/api/competitions/summary`, `/api/review/queue`, `/api/review/reports`, `/api/review/captures`, `/api/review/capture-page`, `/api/review/competition-captures` |
 | ingest-api :3200 | service key: `POST /api/ingest/drafts`, `/api/ingest/gaps`, `/api/ingest/captures`, `/api/ingest/captures/clear`. JWT: `POST /api/review/action`, `/api/review/delete`, `/api/review/report` (admin), `/api/tracking`, `/api/comments`, `/api/reports`, `/api/me/delete`; `GET /api/health` |
 | capture-api :3100 | `POST /api/extension/capture`, `/api/extension/enter`, `/api/review/read-terms`, `/api/review/capture-retry`, `/api/review/capture-clear` (admin); `GET /api/extension/jobs/:id`, `/api/extension/outbox`, `/api/health` |
 ### Auth flow
@@ -290,6 +292,8 @@ stateDiagram-v2
 | capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload` + `embedding: number[768]` + `source`, header `x-service-key`; `forum` rides in the payload | `libs/shared-models/models/ingestion.ts` |
 | ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
 | Public → read-api | inbound | list query (`search`, `labels[]`, `competitionTypes[]`, `excludeLabels[]`, `excludeCompetitionTypes[]`, `trackingState`, `sort`, `sortDirection`, `limit`, `offset`) | `api_list_competitions` |
+| Public → read-api | inbound | the same filters without `sort`, `sortDirection`, `limit` or `offset`; returns `total`, `counts`, `labelFacets`, `routeFacets` and no rows | `api_competitions_summary` (shares `directory_rows` and `directory_aggregates` with the list) |
+| Public → ingest-api | inbound, token | tracking change `{ competitionId, state }`; the reply is the listing as stored | `api_set_tracking` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
 | Browser → ingest-api / read-api (account data) | inbound, token | `GET /api/me/export`, `POST /api/me/delete {confirmEmail}`; `userId` from the token; rate limited; admins cannot delete | `api_export_my_data`, `api_delete_account` |
 | Browser → read-api / ingest-api | inbound, token | `Authorization: Bearer <Supabase JWT>`; `userId` comes from the token, never the body; admin routes also need an `ADMIN_EMAILS` match | `workers/src/auth.ts`, `GET /api/me` |

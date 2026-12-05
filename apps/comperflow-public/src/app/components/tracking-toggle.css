@@ -54,3 +54,11 @@
 .toggle__label {
   white-space: nowrap;
 }
+
+.toggle:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.toggle:disabled:active {
+  transform: none;
+}

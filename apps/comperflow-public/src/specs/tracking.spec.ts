@@ -6,7 +6,7 @@ import {
   trackingActionLabel,
   trackingLabel,
 } from '@comperflow/shared-models';
-import { withTrackingState } from '../app/signals/tracking-update';
+import { withReplacedCompetition } from '../app/signals/tracking-update';
 import { makeCompetition } from './fixtures';
 
 describe('tri-state tracking cycle', () => {
@@ -51,23 +51,26 @@ describe('summarizeTracking', () => {
   });
 });
 
-describe('withTrackingState', () => {
+describe('withReplacedCompetition', () => {
   it('replaces exactly one competition without mutating the original', () => {
     const first = makeCompetition({ trackingState: 'neutral' });
     const second = makeCompetition({ trackingState: 'neutral' });
     const items = [first, second];
-
-    const updated = withTrackingState(items, first.id, 'entered');
-
+    const stored = { ...first, trackingState: 'entered' as const };
+    const updated = withReplacedCompetition(items, stored);
     expect(updated).not.toBe(items);
-    expect(updated[0].trackingState).toBe('entered');
+    expect(updated[0]).toBe(stored);
     expect(updated[1]).toBe(second);
     expect(items[0].trackingState).toBe('neutral');
   });
-
-  it('returns the same array when nothing changes', () => {
-    const items = [makeCompetition({ trackingState: 'entered' })];
-    expect(withTrackingState(items, items[0].id, 'entered')).toBe(items);
-    expect(withTrackingState(items, 'missing-id', 'ignored')).toBe(items);
+  it('drops the row when it no longer matches', () => {
+    const first = makeCompetition();
+    const second = makeCompetition();
+    expect(withReplacedCompetition([first, second], first, false)).toEqual([second]);
+  });
+  it('returns the same array for a row that is not in the list', () => {
+    const items = [makeCompetition()];
+    expect(withReplacedCompetition(items, makeCompetition())).toBe(items);
+    expect(withReplacedCompetition(items, makeCompetition(), false)).toBe(items);
   });
 });

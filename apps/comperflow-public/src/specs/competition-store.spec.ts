@@ -1,5 +1,5 @@
 import { Subject, of } from 'rxjs';
-import type { ListCompetitionsResponse } from '@comperflow/shared-models';
+import type { Competition, ListCompetitionsResponse } from '@comperflow/shared-models';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthStore } from '@comperflow/auth';
@@ -263,34 +263,149 @@ describe('CompetitionStore', () => {
     expect(api.listCalls.at(-1)).toEqual(expect.objectContaining({ sort: 'ending-soon', sortDirection: 'asc' }));
   });
 
-  it('advances tri-state tracking optimistically', () => {
+  it('advances tri-state tracking from the server reply', () => {
     load();
-
     store.toggleTracking('car');
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('entered');
     expect(api.trackingCalls[0]).toEqual({
       competitionId: 'car',
       state: 'entered',
     });
-
     store.toggleTracking('car');
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('ignored');
-
     store.toggleTracking('car');
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('neutral');
     expect(api.trackingCalls.map((call) => call.state)).toEqual(['entered', 'ignored', 'neutral']);
   });
-
-  it('rolls back the optimistic state when saving fails', () => {
+  it('does not change the row before the server replies, then replaces it with the stored listing', () => {
+    load();
+    const reply = new Subject<Competition>();
+    api.setTracking = (request) => {
+      api.trackingCalls.push(request);
+      return reply.asObservable();
+    };
+    const before = store.competitions().find((item) => item.id === 'car');
+    store.setTracking('car', 'entered');
+    expect(api.trackingCalls).toHaveLength(1);
+    expect(store.competitions().find((item) => item.id === 'car')).toBe(before);
+    expect(store.counts().entered).toBe(1);
+    const stored = { ...before as Competition, trackingState: 'entered' as const, title: 'Win a Car (server copy)' };
+    reply.next(stored);
+    expect(store.competitions().find((item) => item.id === 'car')).toBe(stored);
+    expect(store.competitions().find((item) => item.id === 'coffee')?.trackingState).toBe('entered');
+    expect(store.competitions()).toHaveLength(2);
+  });
+  it('applies the summary the server returns after a change, without re-fetching the list', () => {
+    load();
+    store.setSearch('car');
+    settle();
+    const listsBefore = api.listCalls.length;
+    store.setTracking('car', 'entered');
+    expect(api.summaryCalls).toHaveLength(1);
+    expect(api.summaryCalls[0]).toEqual({
+      search: 'car',
+      labels: [],
+      excludeLabels: [],
+      competitionTypes: [],
+      excludeCompetitionTypes: [],
+      trackingState: 'all',
+    });
+    expect(store.counts()).toEqual({ all: 1, neutral: 0, entered: 1, ignored: 0 });
+    expect(store.total()).toBe(1);
+    settle();
+    expect(api.listCalls).toHaveLength(listsBefore);
+  });
+  it('updates the totals, tab counts and facets from the summary', () => {
+    load();
+    api.competitionsSummary = (request) => {
+      api.summaryCalls.push(request);
+      return of({
+        total: 7,
+        counts: { all: 9, neutral: 3, entered: 4, ignored: 2 },
+        labelFacets: [{ label: 'cars', count: 5 }],
+        routeFacets: [{ competitionType: 'online-form', count: 6 }],
+      });
+    };
+    store.setTracking('car', 'entered');
+    expect(store.total()).toBe(7);
+    expect(store.counts()).toEqual({ all: 9, neutral: 3, entered: 4, ignored: 2 });
+    expect(store.labelFacets()).toEqual([{ label: 'cars', count: 5 }]);
+    expect(store.routeFacets()).toEqual([{ competitionType: 'online-form', count: 6 }]);
+  });
+  it('removes the row on a filtered tracking tab when it no longer matches', () => {
+    load();
+    store.setTrackingFilter('entered');
+    settle();
+    expect(store.competitions().map((item) => item.id)).toEqual(['coffee']);
+    const lists = api.listCalls.length;
+    store.setTracking('coffee', 'ignored');
+    expect(store.competitions()).toEqual([]);
+    expect(api.summaryCalls.at(-1)).toEqual(expect.objectContaining({ trackingState: 'entered' }));
+    expect(store.counts()).toEqual({ all: 2, neutral: 1, entered: 0, ignored: 1 });
+    expect(store.total()).toBe(0);
+    settle();
+    expect(api.listCalls).toHaveLength(lists);
+  });
+  it('changes nothing and shows the error when saving fails', () => {
     load();
     api.failTracking = true;
-
+    const rows = store.competitions();
+    const counts = store.counts();
     store.toggleTracking('car');
-
+    expect(store.competitions()).toBe(rows);
     expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('neutral');
-    expect(store.error()).toMatch(/previous state has been restored/i);
+    expect(store.counts()).toBe(counts);
+    expect(api.summaryCalls).toHaveLength(0);
+    expect(store.trackingPending()).toEqual([]);
+    expect(store.error()).toMatch(/could not be saved/i);
   });
-
+  it('disables the control for a listing while its change is in flight', () => {
+    load();
+    const replies = new Map<string, Subject<Competition>>([
+      ['car', new Subject<Competition>()],
+      ['coffee', new Subject<Competition>()],
+    ]);
+    api.setTracking = (request) => {
+      api.trackingCalls.push(request);
+      return (replies.get(request.competitionId) as Subject<Competition>).asObservable();
+    };
+    store.setTracking('car', 'entered');
+    expect(store.trackingPending()).toEqual(['car']);
+    // A double click or a keypress while in flight sends nothing and still counts as handled.
+    expect(store.toggleTracking('car')).toBe(true);
+    expect(store.setTracking('car', 'ignored')).toBe(true);
+    expect(api.trackingCalls).toHaveLength(1);
+    // Another listing is not blocked.
+    store.setTracking('coffee', 'ignored');
+    expect(api.trackingCalls).toHaveLength(2);
+    expect(store.trackingPending()).toEqual(['car', 'coffee']);
+    const car = store.competitions().find((item) => item.id === 'car') as Competition;
+    replies.get('car')?.next({ ...car, trackingState: 'entered' });
+    expect(store.trackingPending()).toEqual(['coffee']);
+  });
+  it('releases the control when saving fails', () => {
+    load();
+    const reply = new Subject<Competition>();
+    api.setTracking = (request) => {
+      api.trackingCalls.push(request);
+      return reply.asObservable();
+    };
+    store.setTracking('car', 'entered');
+    reply.error(new Error('API unavailable'));
+    expect(store.trackingPending()).toEqual([]);
+    expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('neutral');
+    expect(store.error()).toMatch(/could not be saved/i);
+  });
+  it('keeps the confirmed row and the old totals when the summary fails, and says so', () => {
+    load();
+    api.failSummary = true;
+    const counts = store.counts();
+    store.setTracking('car', 'entered');
+    expect(store.competitions().find((item) => item.id === 'car')?.trackingState).toBe('entered');
+    expect(store.counts()).toBe(counts);
+    expect(store.error()).toMatch(/saved, but the totals could not be refreshed/i);
+    expect(store.trackingPending()).toEqual([]);
+  });
   it('stores the preferred layout', () => {
     store.setViewMode('tiles');
     expect(store.viewMode()).toBe('tiles');

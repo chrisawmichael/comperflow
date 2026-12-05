@@ -10,6 +10,8 @@ import {
   MAX_LIST_LIMIT,
   nextTrackingState,
   type Competition,
+  type CompetitionsSummaryRequest,
+  type CompetitionsSummaryResponse,
   type CompetitionSort,
   type LabelFacet,
   type RouteFacet,
@@ -18,7 +20,7 @@ import {
   type TrackingState,
 } from '@comperflow/shared-models';
 import { CompetitionApiService } from '../services/competition-api.service';
-import { withTrackingState } from '../signals/tracking-update';
+import { withReplacedCompetition } from '../signals/tracking-update';
 import {
   formatRelativeTime,
   nextChipState,
@@ -76,6 +78,8 @@ interface CompetitionState {
   loadTick: number;
   /** Bumped by `flushFilters()` so Enter or blur sends the pending filter without waiting. */
   flushTick: number;
+  /** Listings with a tracking change in flight. Their control is off until the server answers. */
+  trackingPending: readonly string[];
   loading: boolean;
   error: string | null;
   lastSyncedAt: Date | null;
@@ -93,8 +97,10 @@ interface CompetitionState {
 interface TrackingChange {
   readonly competitionId: string;
   readonly next: TrackingState;
-  readonly previous: TrackingState;
 }
+/** Shown when a change was saved but the totals behind it could not be refreshed. */
+const SUMMARY_FAILED_MESSAGE =
+  'Your tracking change was saved, but the totals could not be refreshed. Use Refresh to update them.';
 
 export const CompetitionStore = signalStore(
   { providedIn: 'root' },
@@ -106,6 +112,7 @@ export const CompetitionStore = signalStore(
     routeFacets: [],
     loadTick: 0,
     flushTick: 0,
+    trackingPending: [],
     loading: false,
     error: null,
     lastSyncedAt: null,
@@ -255,46 +262,89 @@ export const CompetitionStore = signalStore(
       ),
     );
     fetch(request);
-    const sendTracking = rxMethod<TrackingChange>(
-      mergeMap(({ competitionId, next, previous }) =>
-        api.setTracking({ competitionId, state: next }).pipe(
-          tap((response) => {
-            patchState(store, (state) => ({
-              _catalogue: withTrackingState(state._catalogue, response.competitionId, response.state),
-            }));
-            // The list, `total`, `counts` and the facets are the server's answer, so ask
-            // again once the listing has moved between tracking tabs.
-            load();
+    /** The filters the list was last asked for, without sort or paging: what a summary needs. */
+    const summaryFilters = (): CompetitionsSummaryRequest => ({
+      search: store.search(),
+      labels: chipValues(store.labelChips(), 'include'),
+      excludeLabels: chipValues(store.labelChips(), 'exclude'),
+      competitionTypes: chipValues(store.routeChips(), 'include'),
+      excludeCompetitionTypes: chipValues(store.routeChips(), 'exclude'),
+      trackingState: store.trackingFilter(),
+    });
+    const applySummary = (summary: CompetitionsSummaryResponse): void => {
+      patchState(store, {
+        total: summary.total,
+        counts: summary.counts,
+        labelFacets: summary.labelFacets,
+        routeFacets: summary.routeFacets,
+      });
+    };
+    // switchMap: the newest summary wins. A summary for filters that have since changed is
+    // dropped, because the list request for the new filters carries its own totals.
+    const refreshSummary = rxMethod<CompetitionsSummaryRequest>(
+      switchMap((filters) =>
+        api.competitionsSummary(filters).pipe(
+          tap((summary) => {
+            if (JSON.stringify(filters) === JSON.stringify(summaryFilters())) {
+              applySummary(summary);
+            }
           }),
+          // The change itself is already confirmed and shown. Keep the old totals and say so.
           catchError(() => {
-            patchState(store, (state) => ({
-              _catalogue: withTrackingState(state._catalogue, competitionId, previous),
-              error: 'That tracking change could not be saved. Your previous state has been restored.',
-            }));
+            patchState(store, { error: SUMMARY_FAILED_MESSAGE });
             return of(undefined);
           }),
         ),
       ),
     );
-
-    /** Sets one state directly (keyboard E / I / U). Optimistic, reverted if the API rejects it. */
+    const settleTracking = (competitionId: string): void => {
+      patchState(store, (state) => ({
+        trackingPending: state.trackingPending.filter((id) => id !== competitionId),
+      }));
+    };
+    // The server is the source of truth: nothing in the store changes until it answers.
+    // mergeMap: changes to different listings may be in flight together; one listing
+    // cannot have two, because its control is off and setTracking refuses a second.
+    const sendTracking = rxMethod<TrackingChange>(
+      mergeMap(({ competitionId, next }) =>
+        api.setTracking({ competitionId, state: next }).pipe(
+          tap((competition) => {
+            const tab = store.trackingFilter();
+            patchState(store, (state) => ({
+              _catalogue: withReplacedCompetition(
+                state._catalogue,
+                competition,
+                tab === 'all' || competition.trackingState === tab,
+              ),
+            }));
+            settleTracking(competitionId);
+            // Totals, tab counts and facets are the server's answer. Ask for those only; the list stays.
+            refreshSummary(summaryFilters());
+          }),
+          catchError(() => {
+            settleTracking(competitionId);
+            patchState(store, {
+              error: 'That tracking change could not be saved. Your previous state has been restored.',
+            });
+            return of(undefined);
+          }),
+        ),
+      ),
+    );
+    /** Sets one state directly (keyboard E / I / U). Nothing changes until the server confirms it. */
     const setTracking = (competitionId: string, next: TrackingState): boolean => {
       if (!auth.isAuthenticated()) {
         // Tracking needs an account. Nothing changes and no request is made.
         return false;
       }
       const current = store._catalogue().find((competition) => competition.id === competitionId);
-      if (!current || current.trackingState === next) {
+      if (!current || current.trackingState === next || store.trackingPending().includes(competitionId)) {
         return true;
       }
-      const previous: TrackingState = current.trackingState;
-      patchState(store, (state) => ({
-        _catalogue: withTrackingState(state._catalogue, competitionId, next),
-      }));
-      sendTracking({ competitionId, next, previous });
+      patchState(store, (state) => ({ trackingPending: [...state.trackingPending, competitionId] }));
+      sendTracking({ competitionId, next });
       return true;
     };
-
     const load = (): void => {
       patchState(store, (state) => ({ loadTick: state.loadTick + 1 }));
     };
@@ -363,8 +413,8 @@ export const CompetitionStore = signalStore(
         patchState(store, { error: null });
       },
       /**
-       * Cycles Neutral → Entered → Ignored → Neutral, updating the signal
-       * optimistically and reverting if the API rejects the change.
+       * Asks the server for the next state in Neutral → Entered → Ignored → Neutral.
+       * The row changes only when the server's reply arrives.
        */
       toggleTracking(competitionId: string): boolean {
         const current = store._catalogue().find((competition) => competition.id === competitionId);

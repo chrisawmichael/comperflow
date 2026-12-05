@@ -98,7 +98,8 @@ comperflow/
 │   │   ├── 20250101002500_capture_reports.sql # capture_reports: the spool's report for the backoffice
 │   │   ├── 20250101002600_capture_page_type.sql # capture_reports keeps the model's page type and reason
 │   │   ├── 20250101002700_capture_page_signals.sql # capture_reports keeps the forum signs the model saw
-│   │   └── 20250101002800_competition_capture_pages.sql # api_competition_captures: the pages a listing was captured from
+│   │   ├── 20250101002800_competition_capture_pages.sql # api_competition_captures: the pages a listing was captured from
+│   │   └── 20250101002900_tracking_server_truth.sql # api_set_tracking returns the stored listing; api_competitions_summary; shared directory filtering
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -461,6 +462,10 @@ Right-click a chip to exclude it in one step. The two rows combine, so including
 
 Filtering happens in the database. The app posts every chip, the search term and the tracking tab to `/api/competitions/list` and prints the page the API returns; `total`, `counts`, `labelFacets` and `routeFacets` come back with it, so a chip count does not move while the other row is cycled.
 
+Tracking changes follow the server, not the screen. Clicking the control (or pressing E, I or U) sends `POST /api/tracking` and changes nothing yet; the listing's control is disabled until the reply arrives, so a double click sends once. The reply is the listing as stored, and it replaces that one row. The app then posts the current filters to `POST /api/competitions/summary` and updates the total, the tab counts and the chip counts from the answer. The list is not fetched again. On a filtered tracking tab (Entered, say) a row that no longer matches is removed. If the save fails nothing changes and the error banner says so. If the save worked but the summary call fails, the confirmed row stays, the old totals stay, and the banner says the change was saved but the totals could not be refreshed; Refresh brings them up to date.
+
+Known limitation: removing a row from a filtered tab moves every later row up by one, so the page the app holds is one row short of the server's until the next refresh. Paging is not corrected for this.
+
 ## Keyboard Shortcuts
 
 Shortcuts never fire while focus is in a text field, and never with Alt held.
@@ -504,14 +509,14 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 | --- | --- |
 | Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture` (202 receipt), `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
 | Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps`, `POST /api/ingest/captures`, `POST /api/ingest/captures/clear` |
-| Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `GET /api/competitions/:id` |
+| Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `POST /api/competitions/summary`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `POST /api/reports`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
 | Admin | `POST /api/review/queue`, `POST /api/review/reports`, `POST /api/review/report`, `POST /api/review/action`, `POST /api/review/delete`, `POST /api/review/read-terms`, `POST /api/review/captures`, `POST /api/review/capture-page`, `POST /api/review/competition-captures`, `POST /api/review/capture-retry`, `POST /api/review/capture-clear`, `GET /api/stats`, `GET /api/label-suggestions` |
 
 The extension routes stay open on purpose. capture-api binds to `127.0.0.1` and the extension is loaded locally, not published to a store, so there is no browser identity to attach. If capture-api is ever exposed beyond your machine, put these routes behind a token first.
 
 ### Endpoint summary
-Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/:id, review/queue, review/reports, review/captures, review/capture-page and review/competition-captures. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms, review/capture-retry, review/capture-clear and health. Capture items report `decision: queued` when ingest-api was unreachable.
+Routes by service: read-api serves health, config, me, me/export, stats, label-suggestions, labels, competition-types, forums, competitions/list, competitions/summary, competitions/:id, review/queue, review/reports, review/captures, review/capture-page and review/competition-captures. ingest-api serves ingest/*, review/action, review/delete, review/report, tracking, comments, reports and me/delete. capture-api serves extension/*, review/read-terms, review/capture-retry, review/capture-clear and health. Capture items report `decision: queued` when ingest-api was unreachable.
 
 | Method | Path | Database function | Purpose |
 | --- | --- | --- | --- |
@@ -526,8 +531,9 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | GET | `/api/competition-types` | `api_list_competition_types` | Competition type catalogue |
 | GET | `/api/forums` | `api_list_forums` | Forum catalogue |
 | POST | `/api/competitions/list` | `api_list_competitions` | Public directory query |
+| POST | `/api/competitions/summary` | `api_competitions_summary` | The list's `total`, `counts`, `labelFacets` and `routeFacets` for the same filters, no rows |
 | GET | `/api/competitions/:id` | `api_get_competition` | One competition with channels, forums and comments |
-| POST | `/api/tracking` | `api_set_tracking` | Set the tri-state tracking value |
+| POST | `/api/tracking` | `api_set_tracking` | Set the tri-state tracking value; returns the listing as stored |
 | POST | `/api/comments` | `api_add_comment` | Add a comment or reply |
 | POST | `/api/reports` | `api_report_competition` | Report a problem with a listing (signed in, rate limited) |
 | POST | `/api/review/queue` | `api_review_queue` | Backoffice queue |
@@ -671,6 +677,11 @@ Response: `{ items, total, counts, labelFacets, routeFacets }`. `total` counts t
 
 Each item carries `entryQuestions`, the ordered list `[{ "question", "answer", "kind" }]` (empty when the listing has none); the public app shows every entry in order, labelling tie-breakers. Each item also carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
 
+### POST /api/competitions/summary
+The same filters as the list (`search`, `labels`, `excludeLabels`, `competitionTypes`, `excludeCompetitionTypes`, `label`, `competitionType`, `trackingState`, `includeEnded`), with no `sort`, `limit` or `offset`; any of those sent are ignored. Anonymous callers are allowed and a token adds the user's tracking, exactly as for the list; a client-supplied `userId` is dropped.
+
+Response: `{ total, counts, labelFacets, routeFacets }`, the four values the list returns, with no rows. The list and the summary share one SQL filter (`directory_rows` and `directory_aggregates`, migration 29), so for the same filters they cannot disagree.
+
 ### GET /api/competitions/:id
 
 With a valid token the response includes that user's `trackingState`. Returns `{ competition, channels, forums, comments }`, `404` when unknown, `400` when the id is not a UUID.
@@ -682,6 +693,8 @@ With a valid token the response includes that user's `trackingState`. Returns `{
 ```
 
 `state` is `neutral`, `entered` or `ignored`. `neutral` deletes the row, so the listing returns to a genuinely unselected state.
+
+Response: the listing as stored, read back after the write for the signed-in user, in the shape of a list item (including `siblings`) with `trackingState` set to the stored state. It replaces that row in the directory; the response is the confirmation, so no second call is needed.
 
 ### POST /api/comments
 
@@ -861,10 +874,12 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `page_signals` (jsonb array) to `capture_reports`, lets `page_reason` hold 1000 characters, and redefines `api_report_capture` and `api_review_captures` for both. Safe to re-run.
 29. **`supabase/migrations/20250101002800_competition_capture_pages.sql`**
    * **Purpose:** Adds `api_competition_captures`, which lists the capture pages (from `capture_reports`) that produced a listing, and a GIN index on `capture_reports.competitions` for it. Admin-only through read-api. Safe to re-run.
-30. **`supabase/seed.sql`**
+30. **`supabase/migrations/20250101002900_tracking_server_truth.sql`**
+   * **Purpose:** Moves the directory's filtering and counting into `directory_rows` and `directory_aggregates`, which `api_list_competitions` (output unchanged) and the new `api_competitions_summary` both call. Redefines `api_set_tracking` to return the listing as stored (`competition_json` for the user plus `siblings`) instead of echoing its input. Revokes execute on the new functions from `anon` and `authenticated`. Safe to re-run.
+31. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are eighteen `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_set_tracking`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 25 (`api_list_competitions`). The services call seventeen of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are twenty-seven `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 30 (`api_list_competitions`, `api_competitions_summary`, `api_set_tracking`, plus the helpers `directory_rows` and `directory_aggregates`). The services call twenty-six of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
 
 `api_attach_forum_source` (called inside `api_ingest_competition` when the draft payload has a `forum`) upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
@@ -928,7 +943,7 @@ These checks were not run by the automated work and need your machine:
 10. **Hosted Supabase.** Confirm the `DATABASE_URL` role may delete from `auth.users`. It can on local Supabase.
 11. **Signed-in browser journey.** The e2e journey only covers an anonymous visit to `/account`. The signed-in flow is manual.
 
-Known behaviour: on `/api/competitions/list` and `/api/competitions/:id`, authentication is optional. If the auth service is unavailable read-api returns the anonymous view without `trackingState` and does not report an error, so a signed-in user may briefly see no tracking states during an outage.
+Known behaviour: on `/api/competitions/list`, `/api/competitions/summary` and `/api/competitions/:id`, authentication is optional. If the auth service is unavailable read-api returns the anonymous view without `trackingState` and does not report an error, so a signed-in user may briefly see no tracking states during an outage.
 ## Privacy and data
 What the app stores about a signed-in user:
 - email address, and for email sign-ups a hashed password (Supabase `auth.users`);

@@ -1,4 +1,6 @@
 import { vi } from 'vitest';
+import { Subject } from 'rxjs';
+import type { Competition } from '@comperflow/shared-models';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -113,6 +115,24 @@ describe('Public app shell', () => {
     expect(api.trackingCalls.map((call) => call.state)).toEqual(['entered', 'ignored', 'neutral']);
   });
 
+  it('disables a listing\'s control until the server replies, so a double click sends once', () => {
+    const reply = new Subject<Competition>();
+    api.setTracking = (request) => {
+      api.trackingCalls.push(request);
+      return reply.asObservable();
+    };
+    const toggle = () => element<HTMLButtonElement>('[data-testid="tracking-toggle-car"]');
+    toggle().click();
+    fixture.detectChanges();
+    expect(toggle().disabled).toBe(true);
+    expect(toggle().getAttribute('data-state')).toBe('neutral');
+    toggle().click();
+    expect(api.trackingCalls).toHaveLength(1);
+    reply.next({ ...api.response.items[1], trackingState: 'entered' });
+    fixture.detectChanges();
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().getAttribute('data-state')).toBe('entered');
+  });
   it('sends an anonymous visitor to the login page instead of tracking', () => {
     auth.signedOut();
     fixture.detectChanges();

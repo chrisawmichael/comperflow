@@ -27,5 +27,6 @@ module.exports = {
   '/api/reports': to(ingest),
   '/api/me/delete': to(ingest),
   '/api/extension': to(capture),
+  '/api/competitions/summary': to(read),
   '/api': to(read),
 };

@@ -80,6 +80,7 @@
             <cf-tracking-toggle
               [competitionId]="row.competition.id"
               [state]="row.competition.trackingState"
+              [pending]="pendingIds().includes(row.competition.id)"
               (toggled)="requestTracking(row.competition.id)"
             />
           </td>

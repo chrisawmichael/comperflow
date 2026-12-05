@@ -17,6 +17,8 @@ import { daysRemaining, drawDateText, endDateLabel, formatDate, formatPrize } fr
 })
 export class CompetitionTiles {
   readonly competitions = input.required<readonly Competition[]>();
+  /** Listings with a tracking change in flight: their control is disabled. */
+  readonly pendingIds = input<readonly string[]>([]);
   readonly trackingRequested = output<string>();
 
   protected readonly linkTarget = entryLinkTarget;

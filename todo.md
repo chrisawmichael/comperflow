@@ -22,6 +22,9 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 - [x] Extend `api_list_competitions` for the chips as they work today: several included labels/routes plus exclusions in one request (`labels[]`, `competitionTypes[]`, `excludeLabels[]`, `excludeCompetitionTypes[]`), and a route facet so the entry-route counts come from the server like `labelFacets` does.
 - [x] Debounce the query once it hits the API: 200–300 ms on the search box, flushed on Enter and blur, and a short ~150 ms coalescing window for rapid chip clicks. The pill's pressed state must change instantly — only the request waits — and in-flight responses are cancelled when a newer filter arrives.
 
+- [x] Tracking follows the server: no optimistic update. `api_set_tracking` returns the stored listing, the store replaces that one row, then reads totals, counts and facets from the new `POST /api/competitions/summary` (shared SQL with the list). The full list is no longer re-fetched after a tracking change, and a listing's control is disabled while its change is in flight.
+- [ ] Verify tracking in the running public app (signed in): click and E / I / U change the row only after the reply, the control disables while the request is in flight, the stat strip and chip counts update, a row leaves the Entered or Ignored tab when changed, and a failed save (stop ingest-api) leaves the row as it was with the error banner. Also stop read-api after a save to see the "saved, but the totals could not be refreshed" message.
+- [ ] Known limitation: removing a row on a filtered tab shifts paging by one until the next refresh. Fix only if the directory ever pages for real (it loads up to 500 rows today).
 ## Capture
 
 - [x] Prompt asks for every entry action, one per line, including a bonus/extra entry.

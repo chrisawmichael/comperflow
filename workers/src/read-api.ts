@@ -139,6 +139,17 @@ export function createReadApiServer(options: ReadApiServerOptions): Server {
     },
     {
       method: 'POST',
+      path: '/api/competitions/summary',
+      async handle({ req }) {
+        const user = await optionalUser(req);
+        // The list's filters, no rows. A client-supplied userId never survives; sort and paging mean nothing here.
+        const { userId: _clientUserId, sort: _sort, sortDirection: _direction, limit: _limit, offset: _offset, ...filters } =
+          await readJson(req, maxBodyBytes);
+        return call('api_competitions_summary', { ...filters, ...(user ? { userId: user.userId } : {}) });
+      },
+    },
+    {
+      method: 'POST',
       path: '/api/review/reports',
       async handle({ req }) {
         await requireAdmin(req);

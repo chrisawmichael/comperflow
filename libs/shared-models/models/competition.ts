@@ -204,7 +204,7 @@ export interface Competition {
   readonly status: CompetitionStatus;
   readonly trackingState: TrackingState;
   readonly channelCount: number;
-  /** Only on public directory items (`api_list_competitions`). */
+  /** Only on public directory items (`api_list_competitions`, `api_set_tracking`). */
   readonly siblings?: readonly CompetitionSibling[];
   readonly channels?: readonly CompetitionChannel[];
   readonly forumCount?: number;

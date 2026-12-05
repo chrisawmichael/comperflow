@@ -59,12 +59,20 @@ export interface RouteFacet {
   readonly count: number;
 }
 
-export interface ListCompetitionsResponse {
-  readonly items: Competition[];
+/** The list's totals and facets without its rows (`POST /api/competitions/summary`). */
+export interface CompetitionsSummaryResponse {
   readonly total: number;
   readonly counts: TrackingCounts;
   readonly labelFacets: LabelFacet[];
   readonly routeFacets: RouteFacet[];
+}
+/** The list's filters, with no sort and no paging: they do not change a total or a facet. */
+export type CompetitionsSummaryRequest = Omit<
+  ListCompetitionsRequest,
+  'sort' | 'sortDirection' | 'limit' | 'offset'
+>;
+export interface ListCompetitionsResponse extends CompetitionsSummaryResponse {
+  readonly items: Competition[];
 }
 
 export interface SetTrackingRequest {
@@ -72,10 +80,8 @@ export interface SetTrackingRequest {
   readonly state: TrackingState;
 }
 
-export interface SetTrackingResponse {
-  readonly competitionId: string;
-  readonly state: TrackingState;
-}
+/** The listing as the server stored it, in the shape of a directory list item. */
+export type SetTrackingResponse = Competition;
 
 export interface ReviewQueueRequest {
   readonly search?: string;

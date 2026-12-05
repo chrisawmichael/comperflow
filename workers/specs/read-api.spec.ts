@@ -126,6 +126,33 @@ describe('read-api', () => {
     assert.equal(captured[0].payload['limit'], 5);
   });
 
+  it('summarises the list filters anonymously, with only the verified userId and no sort or paging', async () => {
+    captured = [];
+    const anon = await fetch(`${baseUrl}/api/competitions/summary`, {
+      method: 'POST',
+      headers: json(),
+      body: JSON.stringify({ userId: 'spoof', search: 'car', labels: ['cars'], sort: 'title', limit: 5, offset: 5 }),
+    });
+    assert.equal(anon.status, 200);
+    assert.equal(captured[0].fn, 'api_competitions_summary');
+    assert.deepEqual(captured[0].payload, { search: 'car', labels: ['cars'] });
+
+    captured = [];
+    await fetch(`${baseUrl}/api/competitions/summary`, {
+      method: 'POST',
+      headers: json('user-token'),
+      body: JSON.stringify({ userId: 'spoof', trackingState: 'entered' }),
+    });
+    assert.deepEqual(captured[0].payload, { trackingState: 'entered', userId: USER_ID });
+  });
+
+  it('rejects a summary request whose body is not a JSON object', async () => {
+    for (const body of ['{nope', '[]']) {
+      const response = await fetch(`${baseUrl}/api/competitions/summary`, { method: 'POST', headers: json(), body });
+      assert.equal(response.status, 400, body);
+    }
+  });
+
   it('serves competition detail, 404 for unknown and 400 for a bad id', async () => {
     assert.equal((await fetch(`${baseUrl}/api/competitions/${COMP_ID}`)).status, 200);
     assert.equal(

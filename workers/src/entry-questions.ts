@@ -69,6 +69,11 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     Posters write such a line in many ways: "Answer: X", "Answer- X", "Answer - X", "Ans: X", "A: X", "Answers: X, Y", in bold, in a quote or spoiler block, or with the answer on the next line.
     Each of these is an answer the entrant must give, even though the question is not on the page: always return it as an item with question null and only the answer text: no label, no ** or other markup, and never copy the answer into question.
     A line listing several answers for several questions ("Answers: X, Y") becomes one item per answer, in order. Do not return [] when the post states an answer.
+    A post may also list each puzzle or question by name with the poster's answer after a dash or colon, with no "answer" label, one per line:
+    "£100 CROSSWORD- WORD", "Sudoku: 1", "Wordsearch – **WORD**". Each line is one item: question is the puzzle's name as written (with its prize),
+    answer is the text after the dash or colon, without ** or other markup. The text after the dash is always the answer, never the question:
+    "£300 Prize Crossword - **WORD**" gives {"question": "£300 Prize Crossword", "answer": "WORD", "kind": "question"}.
+    The answer is never part of the competition's title, prize or description.
     Example: a post containing the line "**Answer- ${EXAMPLE_ANSWER}**" (or "Answer-" with "${EXAMPLE_ANSWER}" on the next line) gives {"question": null, "answer": "${EXAMPLE_ANSWER}", "kind": "question"}. It never gives {"question": "${EXAMPLE_ANSWER}", "answer": "${EXAMPLE_ANSWER}"}: the question field holds only a question the page actually asks.
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
   - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". A quiz question, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.

@@ -2,6 +2,7 @@ import {
   COMPETITION_LABELS,
   MAX_CAPTURED_LISTINGS,
   MAX_CAPTURE_TEXT_CHARS,
+  MAX_ENTRY_QUESTIONS,
   isCompetitionCategory,
   isMailtoLink,
   type CaptureForum,
@@ -145,7 +146,10 @@ Rules:
 - pageType "other": anything else (news article, product page, directory index, login wall).
 - For "competition", competitions must contain exactly ONE item describing this page.
 - For "forum", return one item per distinct competition mentioned, using that competition's own
-  entry URL when the thread gives one. Never reuse the thread URL for more than one item, and never
+  entry URL when the thread gives one. One entry page is one competition: when a post lists several puzzles or
+  questions that are all entered at the same link (a newspaper's crossword, arroword and wordsearch on one page),
+  return ONE item for that link, with one entryQuestions item per puzzle, and a prizeDescription that names each
+  puzzle's prize. Never reuse the thread URL for more than one item, and never
   use the thread's own address as a competition's url: the thread is where it was discussed, not
   where people enter. When the thread names no separate entry link, null is the honest answer.
 - For "other", competitions must be an empty array.
@@ -200,6 +204,29 @@ ${text}
 /** Room for a prize list of one or two sentences; longer replies are cut. */
 const MAX_PRIZE_DESCRIPTION_CHARS = 600;
 
+/**
+ * Adds a same-link item's entry questions to the kept listing, so one entry page with several puzzles keeps every
+ * answer. A question the item left null is labelled with the item's title, so the answer still says which puzzle it
+ * is for. Questions already on the kept listing are not repeated, and the list stays within MAX_ENTRY_QUESTIONS.
+ */
+function mergeSharedLinkQuestions(
+  kept: ExtractedCompetitionDraft,
+  extra: ExtractedCompetitionDraft,
+): ExtractedCompetitionDraft {
+  const questions = [...kept.entryQuestions];
+  const known = new Set(questions.map((item) => `${item.question ?? ''}\u0000${item.answer ?? ''}`.toLowerCase()));
+  for (const item of extra.entryQuestions) {
+    const labelled = item.question === null ? { ...item, question: extra.title } : item;
+    const key = `${labelled.question ?? ''}\u0000${labelled.answer ?? ''}`.toLowerCase();
+    if (questions.length >= MAX_ENTRY_QUESTIONS || known.has(key)) {
+      continue;
+    }
+    known.add(key);
+    questions.push(labelled);
+  }
+  return questions.length === kept.entryQuestions.length ? kept : { ...kept, entryQuestions: questions };
+}
+
 /** Room for the two or three sentences the prompt asks for. */
 export const MAX_REASON_CHARS = 1000;
 const MAX_FORUM_SIGNALS = 12;
@@ -231,7 +258,7 @@ export interface ParsedPageAnalysis {
   readonly skipped: number;
   /** Valid listings left out because the page had more than maxCompetitions. */
   readonly overLimit: number;
-  /** Listings left out because an earlier listing on the page has the same entry link. */
+  /** Items merged into an earlier listing on the page because they have the same entry link. */
   readonly sharedLink: number;
   /** Crossword answer lists cut short to fit the description limit. */
   readonly answersTruncated: number;
@@ -254,7 +281,8 @@ export function parsePageAnalysis(
   const rawItems = Array.isArray(record['competitions']) ? record['competitions'] : [];
   const drafts: ExtractedCompetitionDraft[] = [];
   const originalUrls: string[] = [];
-  const seen = new Set<string>();
+  /** Canonical link to the index of the draft kept for it. */
+  const seen = new Map<string, number>();
   let skipped = 0;
   let overLimit = 0;
   let sharedLink = 0;
@@ -274,12 +302,15 @@ export function parsePageAnalysis(
       skipped += 1;
       continue;
     }
-    if (seen.has(key)) {
-      // Listings are matched by their link, so a second competition with the same link cannot be kept.
+    const keptIndex = seen.get(key);
+    if (keptIndex !== undefined) {
+      // Listings are matched by their link, so a second item with the same link is the same entry page:
+      // its questions and answers join the kept listing instead of being lost.
       sharedLink += 1;
+      drafts[keptIndex] = mergeSharedLinkQuestions(drafts[keptIndex], parsed.draft);
       continue;
     }
-    seen.add(key);
+    seen.set(key, drafts.length);
     drafts.push(parsed.draft);
     originalUrls.push(parsed.originalUrl);
   }
@@ -874,8 +905,8 @@ export function captureWarnings(
   if (analysis.sharedLink > 0) {
     const n = analysis.sharedLink;
     warnings.push(
-      `${n} more competition${n === 1 ? '' : 's'} on this page had the same entry link as one already kept, so ${n === 1 ? 'it was' : 'they were'} ` +
-        'left out: listings are matched by their link.',
+      `${n} more item${n === 1 ? '' : 's'} on this page had the same entry link as one already kept, so ${n === 1 ? 'it was' : 'they were'} ` +
+        'merged into that listing: its questions and answers were added, and its other details were not kept.',
     );
   }
   if (analysis.answersTruncated > 0) {

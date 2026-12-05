@@ -23,6 +23,10 @@ interface Case {
   readonly entryUrl: string;
   /** Lower-case words the first listing's prize description must all contain. */
   readonly prizeWords: readonly string[];
+  /** Lower-case answers that must each be the answer of one of the first listing's entry questions. */
+  readonly answers?: readonly string[];
+  /** How many listings the page must produce (one entry page with several puzzles is one). */
+  readonly listings?: number;
 }
 
 const fixture = (file: string): CapturedPage =>
@@ -57,6 +61,18 @@ const CASES: readonly Case[] = [
     pageType: 'forum',
     entryUrl: 'https://www.tvchoicemagazine.co.uk/competitions/latest-competitions/tv-choice-issue-49-2026',
     prizeWords: [],
+    answers: ['the rapture', '1', 'seventies'],
+    listings: 1,
+  },
+  {
+    // Three puzzles answered on one Sun page, each answer written after a dash: one listing, three answers.
+    name: 'sun-puzzles',
+    page: fixture('mse-sun-puzzles.json'),
+    pageType: 'forum',
+    entryUrl: 'https://www.thesun.co.uk/fabulous/31220926/sun-puzzles-200-cash-prize-win',
+    prizeWords: ['100', '50'],
+    answers: ['rochelle humes', 'big zuu', 'purcell'],
+    listings: 1,
   },
   {
     // The promoter's own page: the entry URL is the page itself, and its links stay on its own site.
@@ -100,6 +116,14 @@ for (const item of selected) {
         if (!first.url.startsWith(item.entryUrl)) {
           problems.push(`entry URL ${first.url}`);
         }
+        if (item.listings !== undefined && analysis.competitions.length !== item.listings) {
+          problems.push(`${analysis.competitions.length} listings, expected ${item.listings}`);
+        }
+        const given = first.entryQuestions.map((entry) => (entry.answer ?? '').toLowerCase());
+        const missingAnswers = (item.answers ?? []).filter((answer) => !given.some((value) => value.includes(answer)));
+        if (missingAnswers.length > 0) {
+          problems.push(`answers lack ${missingAnswers.join(', ')}: ${JSON.stringify(first.entryQuestions)}`);
+        }
         const prize = (first.prizeDescription ?? '').toLowerCase();
         const missing = item.prizeWords.filter((word) => !prize.includes(word));
         if (missing.length > 0) {
@@ -109,7 +133,10 @@ for (const item of selected) {
       summary =
         `${analysis.pageType}, ${analysis.competitions.length} listing(s), signals: ${analysis.forumSignals.length}` +
         `\n      reason: ${analysis.reason}` +
-        (first ? `\n      prize: ${first.prizeDescription ?? 'null'}\n      description: ${first.description || '(empty)'}` : '');
+        (first
+          ? `\n      prize: ${first.prizeDescription ?? 'null'}\n      description: ${first.description || '(empty)'}` +
+            `\n      answers: ${first.entryQuestions.map((entry) => `${entry.question ?? '?'} = ${entry.answer ?? '?'}`).join('; ') || '(none)'}`
+          : '');
     } catch (error) {
       problems.push(error instanceof Error ? error.message : String(error));
     }

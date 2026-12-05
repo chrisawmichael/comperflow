@@ -1076,7 +1076,7 @@ describe('a post listing several competitions (TV Choice issue 49)', () => {
     assert.doesNotMatch(prompt, /Dunvegan|Three Chimneys/);
     assert.doesNotMatch(prompt, /PRO 3 work with sparkling water/);
   });
-  it('keeps the first of several competitions sharing one link and says why the rest were left out', async () => {
+  it('merges several items sharing one link into one listing that keeps every answer', async () => {
     const reply = JSON.stringify({
       pageType: 'forum', reason: 'thread', forum: null,
       competitions: [item('Win £300 Prize Crossword', 'THE RAPTURE'), item('Win £25 Sudoku', '1'), item('Win £100 Iceland gift card', 'c) SEVENTIES')],
@@ -1085,12 +1085,20 @@ describe('a post listing several competitions (TV Choice issue 49)', () => {
     assert.equal(parsed.competitions.length, 1);
     assert.equal(parsed.skipped, 0);
     assert.equal(parsed.sharedLink, 2);
+    assert.deepEqual(
+      parsed.competitions[0].entryQuestions.map((entry) => [entry.question, entry.answer]),
+      [
+        [null, 'THE RAPTURE'],
+        ['Win £25 Sudoku', '1'],
+        ['Win £100 Iceland gift card', 'c) SEVENTIES'],
+      ],
+    );
     const result = await capturePage(tvChoice, {
       llm: { complete: async () => reply, embed: async () => [] },
       ingest: async () => ({ decision: 'inserted', competitionId: 'c', tier: null, similarity: null, channelAppended: false, status: 'pending' }),
     } as never);
     assert.deepEqual(result.warnings, [
-      '2 more competitions on this page had the same entry link as one already kept, so they were left out: listings are matched by their link.',
+      '2 more items on this page had the same entry link as one already kept, so they were merged into that listing: its questions and answers were added, and its other details were not kept.',
     ]);
   });
 });
@@ -1231,5 +1239,49 @@ describe('capture model limits', () => {
     });
     assert.equal(analysis.pageType, 'other');
     assert.deepEqual(seen, [{ maxTokens: 16000, timeoutMs: 600000 }]);
+  });
+});
+
+describe('one entry page with several puzzles (Sun puzzles thread)', () => {
+  const sun = JSON.parse(readFileSync(new URL('./fixtures/mse-sun-puzzles.json', import.meta.url), 'utf8')) as {
+    url: string;
+    title: string;
+    text: string;
+  };
+  const LINK = 'https://www.thesun.co.uk/fabulous/31220926/sun-puzzles-200-cash-prize-win/';
+  it('has the three puzzle answers written after a dash in the fixture', () => {
+    assert.match(sun.text, /£100 CROSSWORD- Rochelle Humes/);
+    assert.match(sun.text, /£50 ARROWORD- Big Zuu/);
+    assert.match(sun.text, /£50 WORDSEARCH- purcell/);
+  });
+  it('tells the model one entry page is one competition, and that a word after a puzzle name is its answer', () => {
+    const prompt = buildPageAnalysisPrompt(sun);
+    assert.match(prompt, /One entry page is one competition/);
+    assert.match(prompt, /return ONE item for that link, with one entryQuestions item per puzzle/);
+    assert.match(prompt, /question is the puzzle's name as written \(with its prize\),\s+answer is the text after the dash or colon/);
+  });
+  it('keeps every answer when the model still returns one item per puzzle', () => {
+    const item = (title: string, question: string, answer: string) => ({
+      title, promoter: 'The Sun', description: '', url: LINK, endDate: '2026-12-11', labels: ['cash'], entryFrequency: 'one-off',
+      prizeValue: null, prizeDescription: title, entryQuestions: [{ question, answer, kind: 'question' }],
+    });
+    const reply = JSON.stringify({
+      forumSignals: [], reason: 'thread', pageType: 'forum', forum: null,
+      competitions: [
+        item('Win £100 crossword prize', '£100 CROSSWORD', 'Rochelle Humes'),
+        item('Win £50 arroword prize', '£50 ARROWORD', 'Big Zuu'),
+        item('Win £50 wordsearch prize', '£50 WORDSEARCH', 'purcell'),
+      ],
+    });
+    const parsed = parsePageAnalysis(reply, sun);
+    assert.equal(parsed.competitions.length, 1);
+    assert.deepEqual(
+      parsed.competitions[0].entryQuestions.map((entry) => [entry.question, entry.answer]),
+      [
+        ['£100 CROSSWORD', 'Rochelle Humes'],
+        ['£50 ARROWORD', 'Big Zuu'],
+        ['£50 WORDSEARCH', 'purcell'],
+      ],
+    );
   });
 });

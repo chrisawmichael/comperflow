@@ -214,9 +214,6 @@ describe('capture-api surface', () => {
         const outbox = await fetch(`${url}/api/extension/outbox`);
         assert.deepEqual(await outbox.json(), { pending: 3, dead: 1 });
         assert.equal((await fetch(`${url}/api/extension/capture`)).status, 405);
-        assert.equal((await fetch(`${url}/api/extension/jobs/missing`)).status, 404);
-        const jobWrongMethod = await fetch(`${url}/api/extension/jobs/missing`, { method: 'POST', body: '{}' });
-        assert.equal(jobWrongMethod.status, 405);
         const unknown = await fetch(`${url}/api/nope`);
         assert.equal(unknown.status, 404);
         assert.equal(((await unknown.json()) as { error: { message: string } }).error.message, 'No route for GET /api/nope');
@@ -245,17 +242,11 @@ describe('capture-api surface', () => {
     );
   });
 
-  it('accepts a capture without a model but answers 503 llm_unavailable for the enter route', async () => {
+  it('accepts a capture without a model', async () => {
     await withServer(
       async (url) => {
         const capture = await postCapture(url, { url: 'https://example.com', title: 't', text: 'x' });
         assert.equal(capture.status, 202);
-        const enter = await fetch(`${url}/api/extension/enter`, {
-          method: 'POST',
-          headers: json(),
-          body: JSON.stringify({ url: 'https://example.com' }),
-        });
-        assert.equal(enter.status, 503);
       },
       { llm: undefined },
     );

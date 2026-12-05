@@ -2,8 +2,8 @@
  * Entry questions: the quiz questions, answers and tie-breakers a competition asks.
  *
  * What it is for: one definition shared by the capture schema (what the model
- * may return), the prompt rules (how it should fill the list), the parser (how
- * the reply is validated) and the enter route (which list the agent uses).
+ * may return), the prompt rules (how it should fill the list) and the parser (how
+ * the reply is validated).
  * The database applies the same rules in competition_questions_normalise.
  *
  * Nothing here is trusted: every item is checked and clamped, and anything that
@@ -127,18 +127,6 @@ export function parseEntryQuestions(value: unknown): EntryQuestion[] {
     }
   }
   return out;
-}
-
-/**
- * The list the entry agent uses: the request's own list when it has items,
- * otherwise the one stored with the competition.
- */
-export function resolveEntryQuestions(
-  body: Readonly<Record<string, unknown>>,
-  stored: readonly EntryQuestion[],
-): readonly EntryQuestion[] {
-  const requested = parseEntryQuestions(body['entryQuestions']);
-  return requested.length > 0 ? requested : stored;
 }
 
 function toText(value: unknown): string | null {

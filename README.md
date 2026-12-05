@@ -41,7 +41,7 @@ comperflow/
 │   │   ├── src/specs/
 │   │   └── e2e/                    # glassbox journeys + page objects (anonymous redirect to /login)
 │   ├── proxy.conf.cjs              # Dev proxy for both apps: routes each /api path to its service
-│   └── comperflow-extension/       # Chrome MV3 capture & entry panel
+│   └── comperflow-extension/       # Chrome MV3 capture panel
 │       ├── manifest.json
 │       ├── specs/                  # page-text spec (run by test:core)
 │       ├── scripts/
@@ -57,7 +57,7 @@ comperflow/
 │   ├── shared-models/              # Shared domain types, incl. extension contracts
 │   │   └── models/
 │   │       ├── competition.ts
-│   │       ├── extension.ts        # capture / entry / job types
+│   │       ├── extension.ts        # capture request / result types
 │   │       ├── ingestion.ts
 │   │       ├── api.ts
 │   │       ├── constants.ts
@@ -108,7 +108,7 @@ comperflow/
 │       └── auth-stub.sql           # Minimal auth schema and roles for the test database
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
-│   │   ├── capture-api.ts          # capture-api routes (:3100): capture receipt, entry jobs, read-terms, capture retry/clear, outbox depth
+│   │   ├── capture-api.ts          # capture-api routes (:3100): capture receipt, read-terms, capture retry/clear, outbox depth
 │   │   ├── capture-server.ts       # capture-api wiring: providers, entry settings, outbox flusher, spool worker (no database)
 │   │   ├── ingest-api.ts           # ingest-api routes (:3200): the only writer
 │   │   ├── ingest-server.ts        # ingest-api wiring: pool, INGEST_FUNCTIONS allowlist
@@ -127,16 +127,14 @@ comperflow/
 │   │   ├── extract.ts              # CLI extraction prompt & parsers
 │   │   ├── prompt-examples.ts      # Capture prompt examples & the copied-example guard
 │   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
-│   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing, enter-route resolution
+│   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing
 │   │   ├── capture.ts              # Page classification & capture service
 │   │   ├── crossword.ts            # ACROSS / DOWN answer detection, appended to descriptions
-│   │   ├── answer-finder.ts        # Second-pass answer lookup with the entry-agent model
+│   │   ├── answer-finder.ts        # Second-pass answer lookup with the agent-role model
 │   │   ├── terms-enrich.ts         # Terms reading + gap fill after ingest (direct and queued drafts)
 │   │   ├── terms.ts                # T&Cs reading: schema, prompt, validation
 │   │   ├── safe-fetch.ts           # SSRF-safe public page fetcher for T&Cs links
 │   │   ├── terms-text.ts           # HTML to visible text
-│   │   ├── entry.ts                # glassbox-driven entry agent
-│   │   ├── jobs.ts                 # In-memory job registry
 │   │   ├── pipeline.ts             # Batch ingest orchestration
 │   │   └── agent.ts                # CLI ingest runner
 │   ├── specs/                      # node --test specs (services, capture, outbox, clients, …) and fixtures/
@@ -198,7 +196,7 @@ Day to day, three things need to be running. Only the last is started by `npm ru
 | Piece | Start | Check |
 | --- | --- | --- |
 | Supabase (Postgres :54322, Auth :54321). Needs Docker running first | `npm run db:up` | `supabase status` |
-| LM Studio server and models | `npm run llm:up` (add `-- --entry` for the entry-agent model) | `lms ps` |
+| LM Studio server and models | `npm run llm:up` (add `-- --agent` for the agent-role model) | `lms ps` |
 | read-api, ingest-api, capture-api, public app, backoffice | `npm run dev` | Output lines are prefixed `[read]`, `[ingest]`, `[capture]`, `[web]`, `[admin]` |
 
 `npm run dev` warns, and keeps going, when Supabase is not reachable on :54322, the LM Studio server is not reachable on :1234, or the capture or embedding model is not loaded. Without the models, capture and entry fail. If any one process exits (for example because its port is already in use), `npm run dev` stops all the others, so check that nothing else holds :3100, :3200, :3300, :4200 or :4300. Stop everything with Ctrl+C.
@@ -211,12 +209,12 @@ The workers talk to LM Studio's OpenAI-compatible API by default. No SDK sits in
 
 ### Model roles
 
-Four chat roles plus an embedding model are configured independently, so each local model can do the job it is best at. Only the capture, entry and embedding models are used on the normal request path; the forum-thread and reasoning roles are configurable but are not called by capture or entry today.
+Four chat roles plus an embedding model are configured independently, so each local model can do the job it is best at. Only the chat, agent and embedding models are used on the normal request path; the forum-thread and reasoning roles are configurable but are not called by capture today.
 
 | Role | Env var | Default | Used for |
 | --- | --- | --- | --- |
 | Page capture | `CAPTURE_MODEL`, else `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings. Recommended: `CAPTURE_MODEL=qwen3.5-122b-a10b` with thinking off (see [Choosing the capture model](#choosing-the-capture-model)). Terms reading keeps the chat model either way |
-| Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form, and the capture answer lookup. Run it with thinking off |
+| Agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | The capture answer lookup, and the recommended page analysis model (`CAPTURE_MODEL`). Run it with thinking off |
 | Forum threads | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Parsing many listings out of one thread page |
 | Reasoning | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Optional escalation for hard pages |
 | Embeddings | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Tier-3 semantic dedup (embeds the normalised title only) |
@@ -228,7 +226,7 @@ LM_STUDIO_AGENT_MODEL=qwen3.5-122b-a10b
 LM_STUDIO_THREAD_MODEL=qwen2.5-coder-32b-instruct
 LM_STUDIO_REASONING_MODEL=deepseek-r1-distill-llama-70b
 LM_STUDIO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
-# Recommended: page analysis on the entry-agent model (thinking off in LM Studio)
+# Recommended: page analysis on the agent-role model (thinking off in LM Studio)
 CAPTURE_MODEL=qwen3.5-122b-a10b
 CAPTURE_MAX_TOKENS=16000
 CAPTURE_TIMEOUT_MS=600000
@@ -245,7 +243,7 @@ Measured with `npm run eval:capture` (five saved pages: four MSE threads, one pr
 
 Both models classify the five pages correctly and pick the right entry URL. qwen with thinking off keeps more of the prize (the Kindle page's 2nd and 3rd prizes, the TV Choice cash prize), writes descriptions that follow the rule (context, not the prize), and gives more specific reasons. Qwen 3.5 is a mixture-of-experts model with about 10B parameters active per token, so it is about as fast as the dense 27B gemma once it stops thinking first.
 
-**Thinking must be off.** Qwen 3.5 thinks before it answers by default, and the setting lives in LM Studio, not in this repo: in My Models, open the model's settings and turn off Enable Thinking (or put `{%- set enable_thinking = false %}` as the first line of its Jinja prompt template), then unload and reload it. The setting applies to every role that uses the model, so the entry agent and the answer lookup run without thinking too. Check it with:
+**Thinking must be off.** Qwen 3.5 thinks before it answers by default, and the setting lives in LM Studio, not in this repo: in My Models, open the model's settings and turn off Enable Thinking (or put `{%- set enable_thinking = false %}` as the first line of its Jinja prompt template), then unload and reload it. The setting applies to every role that uses the model, so the answer lookup and page analysis run without thinking too. Check it with:
 ```sh
 curl -s http://127.0.0.1:1234/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"qwen3.5-122b-a10b","messages":[{"role":"user","content":"Reply with: ready"}],"max_tokens":50}'
@@ -257,14 +255,14 @@ Add a page to `workers/evals/capture.eval.ts` (and its text to `workers/specs/fi
 The LM Studio app needs to be running, or the background service started by `lms server start`. Then:
 ```sh
 npm run llm:up              # chat + embedding models, plus CAPTURE_MODEL when it is set
-npm run llm:up -- --entry   # also the entry-agent model (large; for Enter competition and the capture answer lookup)
+npm run llm:up -- --agent   # also the agent-role model (large; for the capture answer lookup). --entry is the older name for the same flag
 npm run llm:down            # unload every model
 ```
-The script reads the same `LM_STUDIO_*` and `CAPTURE_MODEL` variables as the API, from the shell or `.env`, and leaves already-loaded models alone (unload a model with `llm:down` to reload it with a new context length). `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the chat model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the entry-agent model's. When `CAPTURE_MODEL` is the entry-agent model it is loaded once, with `LM_STUDIO_AGENT_CONTEXT`, even without `--entry`; use `65536` so a 60,000-character page (about 15,000 tokens) and a 16,000-token reply fit. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for any of these jobs, and so does reloading a model from the LM Studio app: reload with `lms unload <model>` and `npm run llm:up -- --entry` instead.
+The script reads the same `LM_STUDIO_*` and `CAPTURE_MODEL` variables as the API, from the shell or `.env`, and leaves already-loaded models alone (unload a model with `llm:down` to reload it with a new context length). `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the chat model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the agent-role model's. When `CAPTURE_MODEL` is the agent-role model it is loaded once, with `LM_STUDIO_AGENT_CONTEXT`, even without `--agent`; use `65536` so a 60,000-character page (about 15,000 tokens) and a 16,000-token reply fit. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for any of these jobs, and so does reloading a model from the LM Studio app: reload with `lms unload <model>` and `npm run llm:up -- --agent` instead.
 
 ### Constraints worth knowing
 
-- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). `npm run llm:up` loads it with `LM_STUDIO_CHAT_CONTEXT`, or `LM_STUDIO_AGENT_CONTEXT` when the capture model is the entry-agent model. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
+- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). `npm run llm:up` loads it with `LM_STUDIO_CHAT_CONTEXT`, or `LM_STUDIO_AGENT_CONTEXT` when the capture model is the agent-role model. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
 - **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles. A model that can switch thinking off (Qwen 3.5) is fine there once it is off.
 - **No model call can take longer than 300 seconds.** The workers use Node's built-in `fetch`, which gives up when no response headers arrive within 300 seconds, and LM Studio sends nothing until the whole reply is ready. The call then fails with "Could not reach LM Studio … fetch failed", whatever `CAPTURE_TIMEOUT_MS` or the lookup's own limit says. A model that thinks first can hit this on a long page.
@@ -299,7 +297,7 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `OUTBOX_DIR` | `<repo>/.data/outbox` | Where capture-api keeps drafts it could not deliver to ingest-api yet |
 | `SPOOL_DIR` | `<repo>/.data/spool` | Where capture-api saves each captured page until the worker has processed it (`pending/`, `processing/`, `done/`, `failed/`) |
 | `CAPTURE_MAX_ATTEMPTS` | `3` | Tries per capture before it moves to `failed/` |
-| `CAPTURE_MODEL` | `LM_STUDIO_CHAT_MODEL` | Model for page analysis only (recommended `qwen3.5-122b-a10b`, thinking off). `npm run llm:up` loads it; when it is the entry-agent model it is loaded with `LM_STUDIO_AGENT_CONTEXT` |
+| `CAPTURE_MODEL` | `LM_STUDIO_CHAT_MODEL` | Model for page analysis only (recommended `qwen3.5-122b-a10b`, thinking off). `npm run llm:up` loads it; when it is the agent-role model it is loaded with `LM_STUDIO_AGENT_CONTEXT` |
 | `CAPTURE_MAX_TOKENS` | `4000` | Reply budget for one page analysis. A long forum thread with many listings needs more; `16000` is a safe ceiling |
 | `CAPTURE_TIMEOUT_MS` | `240000` | Time limit for one page analysis call. Captures are spooled, so a long limit only slows the queue. Values above `300000` have no effect: Node's fetch gives up at 300 seconds |
 | `CAPTURE_RETRY_DELAY_MS` | `60000` | Wait before a retry, multiplied by the attempts already made |
@@ -309,26 +307,19 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `LM_STUDIO_HOST` | `http://127.0.0.1:1234/v1` | LM Studio base URL |
 | `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Capture / classification |
 | `LLM_CONCURRENCY` | `1` | How many spooled captures the worker processes at once; the rest wait as files in `pending/` (clamped to 32) |
-| `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Entry agent |
+| `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Agent role: capture answer lookup |
 | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Forum threads |
 | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Escalation only |
 | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Embeddings (must be 768-dim) |
-| `LM_STUDIO_CHAT_CONTEXT` / `LM_STUDIO_AGENT_CONTEXT` | `32768` | Context length `npm run llm:up` loads the capture and entry-agent models with |
+| `LM_STUDIO_CHAT_CONTEXT` / `LM_STUDIO_AGENT_CONTEXT` | `32768` | Context length `npm run llm:up` loads the capture and agent-role models with |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama base URL |
 | `OLLAMA_CHAT_MODEL` | `qwen2.5:72b-64k` | Ollama capture model |
-| `OLLAMA_AGENT_MODEL` | falls back to `OLLAMA_CHAT_MODEL` | Ollama entry-agent model |
+| `OLLAMA_AGENT_MODEL` | falls back to `OLLAMA_CHAT_MODEL` | Ollama agent-role model |
 | `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Ollama embeddings |
-| `CHROME_PATH` / `GLASSBOX_BROWSER_PATH` | OS default Chrome location | Binary the entry agent launches |
-| `ENTRY_CHROME_PROFILE` | none | Persistent Chrome user-data directory |
-| `ENTRY_CHROME_PROFILE_DIRECTORY` | none | Profile subdirectory, e.g. `Default` |
-| `ENTRY_HEADLESS` | `false` | Hide the agent's browser window |
-| `ENTRY_FULL_NAME`, `ENTRY_EMAIL`, `ENTRY_POSTCODE`, `ENTRY_PHONE`, `ENTRY_DATE_OF_BIRTH` | none | Values the agent may type into a form |
-
-Only the `ENTRY_*` values are ever typed into a competition form; when a required field needs data that is not configured, the agent refuses rather than inventing it.
 
 ## Chrome Extension
 
-`apps/comperflow-extension` is an MV3 companion that adds a floating panel to every web page with two buttons.
+`apps/comperflow-extension` is an MV3 companion that adds a floating panel to every web page with a Capture page button.
 
 ### Build and install
 
@@ -352,10 +343,9 @@ The panel sits bottom-right with a collapse toggle.
 | Control | What it does |
 | --- | --- |
 | **Capture page** | Saves the page to capture-api's spool and answers "Captured". The page is classified and its listings extracted later, in the background |
-| **Enter competition** | Hands the page URL to the local entry agent |
 | Copy payload | Copies the exact request body Capture page would send (`url`, `title`, `text`, as JSON) to the clipboard, without calling the API. Useful for reproducing a capture in a test or bug report |
-| Status line | Capturing, then "Captured. ComperFlow will process it in the background." or the error. Enter competition shows Queued / Working and its outcome |
-| Log | A pointer to the backoffice Captures view for a capture, or the agent's step transcript for an entry |
+| Status line | Capturing, then "Captured. ComperFlow will process it in the background." or the error. |
+| Log | A pointer to the backoffice Captures view, and the frame counts for the page |
 
 ### Capture page
 
@@ -373,9 +363,9 @@ The classifier returns one of three page types:
 
 **Description length.** The model writes one factual sentence of at most 240 characters. Crossword answers (below) are added by code, so a description can be up to 1,200 characters. If an answer list does not fit, it is cut after a whole answer and the panel warns that the last answers were left out.
 
-**Competitions entered by email.** A competition entered by sending an email has no web entry page, so its entry URL is a `mailto:` link: the address plus the subject line the page requires, for example `mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049`. The subject makes each week's competition a separate listing. The model is asked to build the link; capture accepts `mailto:` on forum and competition pages and still skips a forum item whose link is neither `http(s)` nor a valid `mailto:` address. What to put in the email (answers, name, address) stays in the description, never in the link. Dedup canonicalization (TypeScript and `canonicalize_url`) lower-cases the address, keeps the subject (decoded, whitespace collapsed, re-encoded) and drops every other `mailto:` field such as `body` or `cc`. A `mailto:` link is never fetched as terms (terms links stay `http(s)`), **Enter competition** returns `blocked` with the address and subject instead of opening Chrome, and the public app and backoffice open it in the mail app.
+**Competitions entered by email.** A competition entered by sending an email has no web entry page, so its entry URL is a `mailto:` link: the address plus the subject line the page requires, for example `mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049`. The subject makes each week's competition a separate listing. The model is asked to build the link; capture accepts `mailto:` on forum and competition pages and still skips a forum item whose link is neither `http(s)` nor a valid `mailto:` address. What to put in the email (answers, name, address) stays in the description, never in the link. Dedup canonicalization (TypeScript and `canonicalize_url`) lower-cases the address, keeps the subject (decoded, whitespace collapsed, re-encoded) and drops every other `mailto:` field such as `body` or `cc`. A `mailto:` link is never fetched as terms (terms links stay `http(s)`), and the public app and backoffice open it in the mail app.
 
-**Entry links.** The stored entry URL is the address the page gives with analytics and referral parameters removed (`utm_*`, `fbclid`, `gclid`, `igshid`, `mc_cid` and the rest of the list in `libs/ingest-core/canonicalize.ts`), so the public app and the entry agent never hand people a campaign link. `stripTrackingParams` keeps the rest of the address — host case, `www.`, path, trailing slash, other query parameters and the fragment — because this is the link people click, not the dedup key. A link with nothing to strip is stored exactly as written and costs no check. When parameters were removed, capture-api probes the cleaned address first (the same SSRF-safe fetcher as the terms reader: redirects re-checked, 10 s, body thrown away); if it answers with an error, or sends an inner page to the site's home page, that listing keeps the address the page gave and the capture warns why. A `mailto:` link is never probed. Existing listings keep their stored links until they are captured again or edited in the backoffice; nothing rewrites them in bulk.
+**Entry links.** The stored entry URL is the address the page gives with analytics and referral parameters removed (`utm_*`, `fbclid`, `gclid`, `igshid`, `mc_cid` and the rest of the list in `libs/ingest-core/canonicalize.ts`), so the public app never hands people a campaign link. `stripTrackingParams` keeps the rest of the address — host case, `www.`, path, trailing slash, other query parameters and the fragment — because this is the link people click, not the dedup key. A link with nothing to strip is stored exactly as written and costs no check. When parameters were removed, capture-api probes the cleaned address first (the same SSRF-safe fetcher as the terms reader: redirects re-checked, 10 s, body thrown away); if it answers with an error, or sends an inner page to the site's home page, that listing keeps the address the page gave and the capture warns why. A `mailto:` link is never probed. Existing listings keep their stored links until they are captured again or edited in the backoffice; nothing rewrites them in bulk.
 
 **Crossword answers.** Numbered `ACROSS` and `DOWN` solution lists in the page text are detected by code (`workers/src/crossword.ts`), not by the model, and appended to the listing description after a blank line, one answer per line under an `Across` and a `Down` heading (`Across\n6 POMPADOUR\n8 CHORE\n\nDown\n1 JOULE`). The public app keeps those line breaks when it shows the description, and puts a copy icon after the `Across` heading that copies the whole Across and Down block with its line breaks. For a `mailto:` listing it also puts copy icons after the email address and the subject wherever the description mentions them, The backoffice edits them in the Description box. They are never `entryQuestions`. On a page with one listing and one crossword the answers go to that listing. On a forum thread with several listings, a crossword belongs to the listing whose `mailto:` address appears in the text after the crossword and before the next one (a post gives its entry instructions after its solutions); when several listings share the address, the one whose subject also appears wins. A crossword no listing claims is left out rather than attached to the wrong competition.
 
@@ -393,7 +383,7 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 
 A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. A type of `other` counts as unknown, because it means the capture could not tell the route. Tier 1 is unchanged.
 
-**Answer lookup.** When the capture model returns a quiz question without an answer, a second, narrow call asks the entry-agent model (qwen3.5-122b-a10b) which sentence on the page answers it. Competition questions are usually answered by the page's own article or prize text without being labelled as the answer. The model must quote the sentence, say in its own words what the sentence states, and judge whether that is the fact asked about; an answer is kept only when it judges yes and the answer appears on the page inside the quoted sentence. It never answers from general knowledge, and a question the page does not answer stays empty. The lookup runs for at most 3 listings per capture and takes 3 to 27 seconds a question with thinking off (about two minutes with it on). It is skipped when the entry-agent model is not configured, and a failure (for example the model not loaded, or a call over the 300-second limit) leaves the question unanswered and only logs a warning, so the capture still succeeds. It always uses the entry-agent model, whichever model does page analysis. Measured with `eval:answers` (questions not used as prompt examples): qwen3.5-122b-a10b with thinking off 17 of 17, with thinking on 16 of 17 (one timeout, no wrong answers); gemma-3-27b-it-qat 28 of 34, failing every trap question by giving a related fact (a launch year for "when did it open", the head chef for "who owns it").
+**Answer lookup.** When the capture model returns a quiz question without an answer, a second, narrow call asks the agent-role model (qwen3.5-122b-a10b) which sentence on the page answers it. Competition questions are usually answered by the page's own article or prize text without being labelled as the answer. The model must quote the sentence, say in its own words what the sentence states, and judge whether that is the fact asked about; an answer is kept only when it judges yes and the answer appears on the page inside the quoted sentence. It never answers from general knowledge, and a question the page does not answer stays empty. The lookup runs for at most 3 listings per capture and takes 3 to 27 seconds a question with thinking off (about two minutes with it on). It is skipped when the agent-role model is not configured, and a failure (for example the model not loaded, or a call over the 300-second limit) leaves the question unanswered and only logs a warning, so the capture still succeeds. It always uses the agent-role model, whichever model does page analysis. Measured with `eval:answers` (questions not used as prompt examples): qwen3.5-122b-a10b with thinking off 17 of 17, with thinking on 16 of 17 (one timeout, no wrong answers); gemma-3-27b-it-qat 28 of 34, failing every trap question by giving a related fact (a launch year for "when did it open", the head chef for "who owns it").
 
 When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as quiz questions and answers. Questions are matched by normalised text (case, punctuation and a trailing `Options: …` ignored), never by position: a matching question gets its answer only when that answer is empty, an unmatched question is appended while the listing has fewer than 10, and existing questions are never overwritten, reordered or deleted. Anything else already set, including backoffice edits, is kept. A question deleted in the backoffice returns on the next capture of the page. Entry requirements are the one list that is topped up rather than only filled: when a capture has steps the listing lacks, they are appended after the ones it has and in the page's order, compared ignoring case and surrounding spaces. A step already stored is never reworded, moved or removed, which is how re-capturing a page fixes a list written before the prompt asked for bonus entries. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.
@@ -406,41 +396,16 @@ A forum item with no entry link is skipped rather than given a synthetic URL, as
 
 **When a page is too big.** Capture never fails silently. If the page text was longer than one capture reads, or the page lists more competitions than one capture keeps, the capture's `warnings` in the Captures view say what was left out and why. If the model's reply is cut off (a page with many listings, such as an email digest of a hundred competitions), the capture fails with that explanation and nothing is saved. Capture such pages in parts, or the page of each competition.
 
-### Enter competition
-
-The agent opens the URL in a real Chrome window driven over the DevTools Protocol through glassbox, then loops:
-
-1. Take a compact snapshot of the page (title, visible text, and up to 60 interactive elements, each tagged with a stable id).
-2. Ask the model for a single action: `fill`, `select`, `click`, `done` or `refuse`.
-3. Execute it against the tagged element and repeat, up to 20 steps.
-
-The model picks a tagged id rather than writing a selector, and any id outside the `cf-agent-N` pattern is rejected before it reaches the browser.
-
-**It does not submit.** `allowSubmit` is hard-off in `capture-server.ts`, and the agent additionally refuses to click anything that looks like a submit control. When everything is filled in it stops and reports `ready-to-submit` with the full transcript, so you can review and press the button yourself.
-
-It also stops and reports `blocked` when it meets a login wall, account creation, CAPTCHA or age/ID check, and `no-form` when the page shows no entry form (some competitions only reveal one after navigating).
-
-To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data directory and log in once. `ENTRY_HEADLESS=true` hides the window at the cost of not being able to watch or intervene.
-
-| Result status | Meaning |
-| --- | --- |
-| `ready-to-submit` | Form filled, stopped at the submit button |
-| `submitted` | Only possible with `allowSubmit` enabled (off by default) |
-| `blocked` | Refused: login, CAPTCHA, age gate, or missing personal data |
-| `no-form` | No entry form found on the page |
-| `failed` | The browser, model or page threw an error; see the message |
-
 ### Troubleshooting
 
 | Symptom | Cause |
 | --- | --- |
 | No panel on a page | Chrome blocks content scripts on `chrome://`, the Web Store and PDF viewers; reload the page after installing |
 | "Could not reach ComperFlow" | capture-api not running (`npm run api:capture` or `npm run dev`), not on the port in `config.ts`, or the extension was not reloaded in `chrome://extensions` after a rebuild |
-| `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER`. Only entry and read-terms need a model on the request; a capture is saved either way and fails later in the Captures view |
+| `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER`. Only read-terms needs a model on the request; a capture is saved either way and fails later in the Captures view |
 | "produced a N-dimension embedding" | The embedding model is not 768-dim; load nomic-embed-text or migrate the column |
 | "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens`, switch thinking off (Qwen 3.5) or switch model |
 | "Could not reach LM Studio … fetch failed" after about 300 s | The call ran past Node's 300-second fetch limit, usually because the model is thinking first. Switch thinking off for that model (see [Choosing the capture model](#choosing-the-capture-model)) |
-| Entry stops at `blocked` | Login/CAPTCHA/age gate, or a required field with no `ENTRY_*` value |
 
 ### Implementation notes
 
@@ -489,7 +454,7 @@ Shortcuts never fire while focus is in a text field, and never with Alt held.
 Permanent delete has no shortcut. Use the Delete button in the editor, available for a listing in any status; it asks for confirmation first.
 
 ## HTTP API
-Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-terms, no database), **ingest-api** `http://127.0.0.1:3200` (the only writer) and **read-api** `http://127.0.0.1:3300` (queries). In dev the Angular proxy (`apps/proxy.conf.cjs`) sends each `/api/...` path to its owner, so the apps use relative URLs. Every route is JSON in, JSON out, and each data route maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge, with a per-service allowlist. The API layer holds no SQL.
+Three services: **capture-api** `http://127.0.0.1:3100` (capture receipts, read-terms, no database), **ingest-api** `http://127.0.0.1:3200` (the only writer) and **read-api** `http://127.0.0.1:3300` (queries). In dev the Angular proxy (`apps/proxy.conf.cjs`) sends each `/api/...` path to its owner, so the apps use relative URLs. Every route is JSON in, JSON out, and each data route maps to a single `api_*` PostgreSQL function called through the `workers/src/db.ts` bridge, with a per-service allowlist. The API layer holds no SQL.
 
 ### Conventions
 
@@ -507,7 +472,7 @@ Three services: **capture-api** `http://127.0.0.1:3100` (extension jobs, read-te
 
 | Access | Routes |
 | --- | --- |
-| Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture` (202 receipt), `POST /api/extension/enter`, `GET /api/extension/jobs/:id`, `GET /api/extension/outbox` |
+| Open | `GET /api/health` (all three), read-api: `GET /api/config`, `GET /api/labels`, `GET /api/competition-types`, `GET /api/forums`; capture-api: `POST /api/extension/capture` (202 receipt), `GET /api/extension/outbox` |
 | Service key (`x-service-key`) | ingest-api: `POST /api/ingest/drafts`, `POST /api/ingest/gaps`, `POST /api/ingest/captures`, `POST /api/ingest/captures/clear` |
 | Optional token (anonymous allowed; a token adds your `trackingState`) | `POST /api/competitions/list`, `POST /api/competitions/summary`, `GET /api/competitions/:id` |
 | Signed in | `POST /api/tracking`, `POST /api/comments`, `POST /api/reports`, `GET /api/me`, `GET /api/me/export`, `POST /api/me/delete` |
@@ -553,34 +518,8 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | GET | `/api/extension/outbox` | none | Outbox counts: `{ pending, dead }` |
 | POST | `/api/ingest/drafts` | `api_ingest_competition` | ingest-api: store one draft as `PENDING`; on a matched listing it also fills empty fields, and with a `forum` it links the thread, all in one call (service key) |
 | POST | `/api/ingest/gaps` | `api_fill_competition_gaps` | ingest-api: fill empty fields on an existing listing (service key) |
-| POST | `/api/extension/enter` | `api_get_competition` (through read-api) | Start the entry agent |
-| GET | `/api/extension/jobs/:id` | — | Poll an extension job |
 
-### Jobs
-
-`/api/extension/enter` answers `202` immediately with a job id and does the work in the background:
-
-```json
-{ "jobId": "6d0f0b5e-4d0e-4b7d-9f1a-2c1f0f5f8f3a" }
-```
-
-Poll `GET /api/extension/jobs/:id` until `status` is `succeeded` or `failed`:
-
-```json
-{
-  "id": "6d0f0b5e-4d0e-4b7d-9f1a-2c1f0f5f8f3a",
-  "kind": "capture",
-  "status": "succeeded",
-  "createdAt": "2026-11-15T10:12:31.004Z",
-  "updatedAt": "2026-11-15T10:12:48.512Z",
-  "result": { },
-  "error": null
-}
-```
-
-Statuses: `queued`, `running`, `succeeded`, `failed`. Jobs are held in memory and are lost on restart; the created listings are not.
-
-`/api/extension/capture` creates no job. It saves the page to the spool and answers `202` at once (below); the model work happens later in a background worker.
+`/api/extension/capture` saves the page to the spool and answers `202` at once (below); the model work happens later in a background worker.
 
 ### POST /api/extension/capture
 
@@ -628,30 +567,6 @@ The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, r
 `decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its token limit (`CAPTURE_MAX_TOKENS`, 4,000 by default) the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter and end date match (`merged`) and 3 an embedding match (`merged`).
 
 **Captures view.** `/captures` in the backoffice (admin) lists reports with Failed, Pending, Processing, Done and All tabs and counts. Each row shows the page title, the page URL and the competition link(s) as separate links (a failed capture with no entry URL shows the page URL only), the status, attempts, time, how the model read the page, why, and the forum signs it saw, error, warnings and listing decisions. "Show page text" loads the saved text of a failed capture on request. Retry and Clear (with a confirmation) act on failed captures only. Retry resets attempts to 0 and sends the file back to `pending/`.
-
-### POST /api/extension/enter
-
-```json
-{
-  "url": "https://example.com/win-a-car",
-  "competitionId": "9f2c…"
-}
-```
-
-`url` is required. `competitionId` is optional; when supplied, the stored `entryQuestions` are read through read-api and handed to the agent. A `mailto:` URL never opens Chrome: the job returns `blocked` with the address and subject. `title` and `entryQuestions` (an array of `{ question, answer, kind }`) may also be passed directly; a non-empty `entryQuestions` in the body wins over the stored list. Returns `503 llm_unavailable` without a provider.
-
-Entry result:
-
-```json
-{
-  "status": "ready-to-submit",
-  "message": "The form is filled in and the agent stopped at the submit button. Nothing was submitted.",
-  "steps": [
-    { "step": 1, "action": "fill", "target": "cf-agent-3", "value": "ada@example.com", "reason": "Email field." }
-  ],
-  "finalUrl": "https://example.com/win-a-car"
-}
-```
 
 ### POST /api/competitions/list
 
@@ -976,10 +891,10 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
 | `npm run e2e` | glassbox journeys for both apps |
-| `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture-api restart drops in-flight entry jobs (stored listings, the outbox and the capture spool are kept; a capture that was processing goes back to pending) |
+| `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture that was processing goes back to pending after a capture-api restart; stored listings, the outbox and the capture spool are kept |
 | `npm run read-api:once` / `ingest-api:once` / `capture-api:once --workspace comperflow-workers` | Start one service without watching |
 | `npm run ingest` | Run the CLI ingestion pipeline |
-| `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --entry` adds the entry model) |
+| `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --agent` adds the agent-role model) |
 | `npm run llm:down` | Unload all LM Studio models |
 | `npm run db:up` / `db:down` | Start / stop the local Supabase stack |
 | `npm run db:reset` | Rebuild the dev database from migrations and reference seed (no sample competitions) |

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ComperFlow",
   "version": "0.1.0",
-  "description": "Capture competition pages into ComperFlow, or hand one to the entry agent.",
+  "description": "Capture competition pages into ComperFlow.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "activeTab"],
   "host_permissions": ["http://127.0.0.1:3100/*", "http://localhost:3100/*"],

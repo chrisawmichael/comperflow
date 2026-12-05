@@ -70,36 +70,6 @@ export interface CaptureResult {
   readonly warnings: readonly string[];
 }
 
-export type EntryStatus = 'ready-to-submit' | 'submitted' | 'blocked' | 'no-form' | 'failed';
-
-export interface EntryStep {
-  readonly step: number;
-  readonly action: string;
-  readonly target: string | null;
-  readonly value: string | null;
-  readonly reason: string;
-}
-
-export interface EntryResult {
-  readonly status: EntryStatus;
-  readonly message: string;
-  readonly steps: readonly EntryStep[];
-  readonly finalUrl: string | null;
-}
-
-export type ExtensionJobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
-
-/** Polled by the extension panel until `status` is terminal. */
-export interface ExtensionJobSnapshot {
-  readonly id: string;
-  readonly kind: 'capture' | 'enter';
-  readonly status: ExtensionJobStatus;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly result: CaptureResult | EntryResult | null;
-  readonly error: string | null;
-}
-
 export interface CaptureRequest {
   readonly url: string;
   readonly title: string;

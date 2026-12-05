@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ENTRY_QUESTIONS_SCHEMA, parseEntryQuestions, resolveEntryQuestions } from '../src/entry-questions';
+import { ENTRY_QUESTIONS_SCHEMA, parseEntryQuestions } from '../src/entry-questions';
 
 describe('parseEntryQuestions', () => {
   it('keeps order, trims text and reads an unknown kind as question', () => {
@@ -48,20 +48,6 @@ describe('parseEntryQuestions', () => {
     for (const value of [undefined, null, 'x', 4, {}]) {
       assert.deepEqual(parseEntryQuestions(value), []);
     }
-  });
-});
-
-describe('resolveEntryQuestions', () => {
-  const stored = [{ question: 'Stored?', answer: 'yes', kind: 'question' as const }];
-
-  it('uses the request list when it has items', () => {
-    const result = resolveEntryQuestions({ entryQuestions: [{ question: 'Sent?', answer: 'no' }] }, stored);
-    assert.deepEqual(result, [{ question: 'Sent?', answer: 'no', kind: 'question' }]);
-  });
-
-  it('falls back to the stored list when the request has none', () => {
-    assert.deepEqual(resolveEntryQuestions({}, stored), stored);
-    assert.deepEqual(resolveEntryQuestions({ entryQuestions: [] }, stored), stored);
   });
 });
 

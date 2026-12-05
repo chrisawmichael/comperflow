@@ -16,7 +16,7 @@ import type { LlmProvider } from './llm-types';
 export * from './llm-types';
 
 /**
- * `chat` classifies and extracts a single page; `agent` drives the entry form;
+ * `chat` classifies and extracts a single page; `agent` looks up quiz answers;
  * `thread` parses many listings from one forum page; `reasoning` is an opt-in
  * escalation for genuinely hard pages.
  */
@@ -57,7 +57,7 @@ function lmStudioModelFor(role: LlmRole, env: Env): string {
  * Builds the provider the pipeline should use.
  *
  * Extraction/classification defaults to a fast non-reasoning instruct model, the
- * entry agent gets the larger model where judgement beats latency, and forum
+ * answer lookup gets the larger model where judgement beats latency, and forum
  * threads get the model with the tightest JSON discipline. Every role reads its
  * model id from the environment, so no code change is needed to swap them.
  */

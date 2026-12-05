@@ -6,15 +6,12 @@
  */
 import type { IncomingMessage, Server } from 'node:http';
 import {
-    MAX_CAPTURE_TEXT_CHARS,
+  MAX_CAPTURE_TEXT_CHARS,
   MAX_TERMS_TEXT_CHARS,
   type CaptureReceipt,
-  type EntryQuestion,
   type TermsFindings,
   type TermsReadResponse,
 } from '@comperflow/shared-models';
-import { parseEntryQuestions, resolveEntryQuestions } from './entry-questions';
-import { resolveEntryBrowserPath, type EntryAgentOptions } from './entry';
 import { enforceRateLimit } from './auth-guards';
 import {
   ApiHttpError,
@@ -25,7 +22,6 @@ import {
   type Route,
 } from './http-kit';
 import type { IngestClient } from './ingest-client';
-import { JobRegistry } from './jobs';
 import type { LlmProvider } from './llm-types';
 import type { DraftSubmitter } from './outbox-flusher';
 import { createRateLimiter } from './rate-limit';
@@ -44,11 +40,8 @@ export interface CaptureApiServerOptions {
   readonly reader: ReadClient;
   /** Delivers drafts via the durable outbox. */
   readonly submitter: DraftSubmitter;
-  /** Reads terms on demand. The enter and read-terms routes answer 503 without it. */
+  /** Reads terms on demand. The read-terms route answers 503 without it. */
   readonly llm?: LlmProvider;
-  /** Stronger provider for the entry agent; falls back to `llm`. */
-  readonly agentLlm?: LlmProvider;
-  readonly entry?: Partial<EntryAgentOptions>;
   /** Per-user limit for reading terms on demand. Default 10 per 10 minutes. */
   readonly termsRateLimit?: { readonly limit: number; readonly windowMs: number; readonly now?: () => number };
   /** Fetches terms pages. Defaults to the SSRF-safe fetcher; replaceable in tests. */
@@ -81,7 +74,6 @@ const TERMS_ERRORS = {
 export function createCaptureApiServer(options: CaptureApiServerOptions): Server {
   const log = options.log ?? (() => undefined);
   const maxBodyBytes = options.maxBodyBytes ?? 1_000_000;
-  const jobs = new JobRegistry();
   const termsLimiter = createRateLimiter({
     limit: options.termsRateLimit?.limit ?? 10,
     windowMs: options.termsRateLimit?.windowMs ?? 10 * 60_000,
@@ -221,34 +213,6 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
     return { captureId };
   }
 
-  async function enterRoute(req: IncomingMessage): Promise<{ jobId: string }> {
-    const agentLlm = requireLlm(options.agentLlm ?? options.llm);
-    const body = await readJson(req, maxBodyBytes);
-    const url = requireString(body, 'url');
-    let title = typeof body['title'] === 'string' ? body['title'] : undefined;
-    let stored: readonly EntryQuestion[] = [];
-    const competitionId = typeof body['competitionId'] === 'string' ? body['competitionId'] : undefined;
-    if (competitionId) {
-      requireUuid(competitionId, 'competitionId');
-      const competition = (await options.reader.getCompetition(competitionId))?.competition;
-      if (competition) {
-        title = title ?? competition.title;
-        stored = parseEntryQuestions(competition.entryQuestions);
-      }
-    }
-    const entryOptions: EntryAgentOptions = {
-      ...options.entry,
-      browserPath: options.entry?.browserPath ?? resolveEntryBrowserPath(),
-      // Submitting is opt-in: filling the form and stopping is the default.
-      allowSubmit: options.entry?.allowSubmit === true,
-    };
-    const job = jobs.start('enter', async () => {
-      const { enterCompetition } = await import('./entry');
-      return enterCompetition({ url, title, questions: resolveEntryQuestions(body, stored) }, agentLlm, entryOptions);
-    });
-    return { jobId: job.id };
-  }
-
   const routes: Route[] = [
     {
       method: 'GET',
@@ -260,23 +224,11 @@ export function createCaptureApiServer(options: CaptureApiServerOptions): Server
       }),
     },
     { method: 'GET', path: '/api/extension/outbox', handle: () => options.submitter.counts() },
-    {
-      method: 'GET',
-      path: /^\/api\/extension\/jobs\/([^/]+)$/,
-      handle({ params: [jobId] }) {
-        const job = jobs.get(jobId);
-        if (!job) {
-          throw new ApiHttpError(404, 'not_found', 'Capture job not found');
-        }
-        return job;
-      },
-    },
     { method: 'POST', path: '/api/review/read-terms', handle: ({ req }) => readTermsRoute(req) },
     // The page is only written to the spool here; the spool worker analyses it later.
     { method: 'POST', path: '/api/extension/capture', handle: async (ctx) => ctx.json(202, await captureRoute(ctx.req)) },
     { method: 'POST', path: '/api/review/capture-retry', handle: ({ req }) => captureRetryRoute(req) },
     { method: 'POST', path: '/api/review/capture-clear', handle: ({ req }) => captureClearRoute(req) },
-    { method: 'POST', path: '/api/extension/enter', handle: async (ctx) => ctx.json(202, await enterRoute(ctx.req)) },
   ];
 
   return createJsonService({ routes, allowedOrigins: options.allowedOrigins, allowExtension: true, log });

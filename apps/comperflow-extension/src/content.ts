@@ -3,32 +3,11 @@
  * no imports and lives entirely inside one IIFE with a shadow root, which keeps
  * page styles from leaking in either direction.
  */
-interface JobSnapshot {
-  readonly id: string;
-  readonly kind: string;
-  readonly status: 'queued' | 'running' | 'succeeded' | 'failed';
-  readonly result: unknown;
-  readonly error: string | null;
-}
-
 interface Reply {
   readonly ok: boolean;
-  readonly jobId?: string;
-  readonly job?: JobSnapshot;
   /** The capture route's receipt: the page was saved and will be processed later. */
   readonly result?: unknown;
   readonly error?: string;
-}
-
-interface EntryResultView {
-  readonly status: string;
-  readonly message: string;
-  readonly steps: readonly {
-    readonly step: number;
-    readonly action: string;
-    readonly target: string | null;
-    readonly value: string | null;
-  }[];
 }
 
 type Tone = 'idle' | 'busy' | 'ok' | 'error';
@@ -80,8 +59,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
 
-  const POLL_MS = 1_500;
-  const TIMEOUT_MS = 10 * 60 * 1_000;
 
   const host = document.createElement('div');
   host.id = ROOT_ID;
@@ -144,7 +121,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       </div>
       <div class="body" data-body>
         <button class="action primary" data-capture>Capture page</button>
-        <button class="action" data-enter>Enter competition</button>
         <button class="quiet" data-copy title="Copy the exact request body that Capture page sends">Copy payload</button>
         <p class="status" data-status>Ready.</p>
         <ul class="log" data-log></ul>
@@ -164,7 +140,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const status = pick<HTMLParagraphElement>('[data-status]');
   const log = pick<HTMLUListElement>('[data-log]');
   const captureButton = pick<HTMLButtonElement>('[data-capture]');
-  const enterButton = pick<HTMLButtonElement>('[data-enter]');
   const copyButton = pick<HTMLButtonElement>('[data-copy]');
   const toggle = pick<HTMLButtonElement>('[data-toggle]');
 
@@ -192,7 +167,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   function setBusy(next: boolean): void {
     busy = next;
     captureButton.disabled = next;
-    enterButton.disabled = next;
   }
 
   /**
@@ -303,111 +277,40 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     };
   }
 
-  function delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
   function renderReceived(): void {
     setStatus('Captured. ComperFlow will process it in the background.', 'ok');
     addLog('Check the backoffice Captures view if it does not appear');
   }
-  function renderEntry(result: EntryResultView): void {
-    const tone: Tone =
-      result.status === 'ready-to-submit'
-        ? 'ok'
-        : result.status === 'failed'
-          ? 'error'
-          : result.status === 'blocked'
-            ? 'busy'
-            : 'idle';
-    setStatus(result.message, tone);
-    for (const step of result.steps) {
-      const value = step.value ? ` = ${step.value}` : '';
-      addLog(`${step.step}. ${step.action} ${step.target ?? ''}${value}`.trim());
-    }
-  }
-
-  /** Follows an entry job to its end. Captures do not need this: their request carries the result. */
-  async function follow(jobId: string): Promise<void> {
-    const started = Date.now();
-    while (Date.now() - started < TIMEOUT_MS) {
-      await delay(POLL_MS);
-      const reply = await send({ type: 'cp.job', jobId });
-      if (!reply.ok || !reply.job) {
-        setStatus('Lost contact with ComperFlow while the job was running.', 'error');
-        addLog(`! ${reply.error ?? 'The job is no longer available. The API may have restarted.'}`);
-        return;
-      }
-
-      const job = reply.job;
-      if (job.status === 'queued' || job.status === 'running') {
-        setStatus(job.status === 'queued' ? 'Queued…' : 'Working…', 'busy');
-        continue;
-      }
-      if (job.status === 'failed') {
-        setStatus('Entry failed.', 'error');
-        addLog(`! ${job.error ?? 'The job failed with no message.'}`);
-        return;
-      }
-
-      if (job.result) {
-        renderEntry(job.result as EntryResultView);
-      } else {
-        setStatus('Finished without a result.', 'error');
-      }
-      return;
-    }
-    setStatus('Still running. The result will appear in the backoffice.', 'busy');
-  }
-
-  async function start(kind: 'capture' | 'enter'): Promise<void> {
+  async function start(): Promise<void> {
     if (busy) {
       return;
     }
     setBusy(true);
     clearLog();
-    setStatus(kind === 'capture' ? 'Capturing page…' : 'Opening the competition…', 'busy');
-
+    setStatus('Capturing page…', 'busy');
     try {
-      const payload = kind === 'capture' ? await pagePayload() : null;
-      if (payload) {
-        const onPage = Number(payload['framesOnPage'] ?? 0);
-        if (onPage > 0) {
-          addLog(`Frames: ${onPage} on the page, ${Number(payload['framesUnread'] ?? 0)} unread`);
-        }
+      const payload = await pagePayload();
+      const onPage = Number(payload['framesOnPage'] ?? 0);
+      if (onPage > 0) {
+        addLog(`Frames: ${onPage} on the page, ${Number(payload['framesUnread'] ?? 0)} unread`);
       }
-      const message = payload
-        ? { type: 'cp.capture', payload }
-        : { type: 'cp.enter', payload: { url: location.href, title: document.title } };
-
-      const reply = await send(message);
+      const reply = await send({ type: 'cp.capture', payload });
       if (!reply.ok) {
         setStatus('Request failed.', 'error');
         addLog(`! ${reply.error ?? 'ComperFlow returned no answer.'}`);
         return;
       }
-      if (kind === 'capture') {
-        // The capture route only confirms receipt; there is no result or job to follow.
-        if (reply.result) {
-          renderReceived();
-        } else {
-          setStatus('Request failed.', 'error');
-          addLog('! ComperFlow returned no receipt, so the page may not have been saved.');
-        }
-        return;
-      }
-      if (!reply.jobId) {
+      // The capture route only confirms receipt; the analysis happens later.
+      if (reply.result) {
+        renderReceived();
+      } else {
         setStatus('Request failed.', 'error');
-        addLog('! ComperFlow returned no job id.');
-        return;
+        addLog('! ComperFlow returned no receipt, so the page may not have been saved.');
       }
-      setStatus('Started. Opening the competition…', 'busy');
-      await follow(reply.jobId);
     } finally {
       setBusy(false);
     }
   }
-
   /** The async clipboard API needs a secure context; plain-http pages fall back to a hidden textarea. */
   async function writeClipboard(text: string): Promise<boolean> {
     try {
@@ -447,15 +350,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
   }
   captureButton.addEventListener('click', () => {
-    void start('capture');
+    void start();
   });
   copyButton.addEventListener('click', () => {
     void copyPayload();
   });
 
-  enterButton.addEventListener('click', () => {
-    void start('enter');
-  });
 
   toggle.addEventListener('click', () => {
     body.hidden = !body.hidden;

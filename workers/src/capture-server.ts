@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url';
 import { createCaptureApiServer } from './capture-api';
 import { capturePage, enrichDraftFromTerms, resolveCaptureMaxTokens, resolveCaptureTimeoutMs } from './capture';
 import { entryUrlLoads } from './entry-url';
-import { entryProfileFromEnv, resolveEntryBrowserPath } from './entry';
 import { resolvePort, runService } from './http-kit';
 import { createIngestClient } from './ingest-client';
 import { createLlmProvider } from './llm';
@@ -80,16 +79,6 @@ const server = createCaptureApiServer({
   submitter,
   log,
   llm,
-  agentLlm,
-  entry: {
-    browserPath: resolveEntryBrowserPath(),
-    headless: process.env['ENTRY_HEADLESS'] === 'true',
-    userDataDir: process.env['ENTRY_CHROME_PROFILE'],
-    profileDirectory: process.env['ENTRY_CHROME_PROFILE_DIRECTORY'],
-    // Submitting stays opt-in; the agent fills the form and stops.
-    allowSubmit: false,
-    profile: entryProfileFromEnv(),
-  },
 });
 
 runService(server, {
@@ -99,7 +88,7 @@ runService(server, {
   onListening: () => {
     console.log(
       `Models — capture: ${captureLlm.chatModel} (${resolveCaptureMaxTokens()} tokens, ${resolveCaptureTimeoutMs() / 1000} s) | ` +
-        `terms: ${llm.chatModel} | entry: ${agentLlm.chatModel} (${llm.name})`,
+        `terms: ${llm.chatModel} | answers: ${agentLlm.chatModel} (${llm.name})`,
     );
     console.log(`Outbox: ${outboxDir} -> ${ingestUrl}`);
     console.log(

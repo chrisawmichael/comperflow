@@ -3,7 +3,6 @@ import { API_BASE } from './config.js';
 interface ExtensionMessage {
   readonly type?: unknown;
   readonly payload?: unknown;
-  readonly jobId?: unknown;
   readonly requestId?: unknown;
 }
 
@@ -34,15 +33,6 @@ async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageS
     }
     if (message.type === 'cp.capture') {
       return await capture(message.payload);
-    }
-    if (message.type === 'cp.enter') {
-      return await start('/api/extension/enter', message.payload);
-    }
-    if (message.type === 'cp.job') {
-      if (typeof message.jobId !== 'string' || message.jobId === '') {
-        return { ok: false, error: 'A job id is required' };
-      }
-      return await poll(`/api/extension/jobs/${encodeURIComponent(message.jobId)}`);
     }
     return { ok: false, error: `Unknown message type: ${String(message.type)}` };
   } catch (error) {
@@ -78,44 +68,6 @@ async function capture(payload: unknown): Promise<unknown> {
   const receipt = body as { captureId?: unknown; status?: unknown } | null;
   return { ok: true, result: { captureId: receipt?.captureId, status: receipt?.status } };
 }
-/** Starts a job. The entry route answers 202 with `{ jobId }`. */
-async function start(path: string, payload: unknown): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload ?? {}),
-    });
-  } catch {
-    return unreachable();
-  }
-  const body = await readBody(response);
-  if (!response.ok) {
-    return failure(response, body);
-  }
-  const jobId = (body as { jobId?: unknown } | null)?.jobId;
-  if (typeof jobId !== 'string' || jobId === '') {
-    return { ok: false, error: 'ComperFlow accepted the request but returned no job id.' };
-  }
-  return { ok: true, jobId };
-}
-
-/** Reads a job snapshot. */
-async function poll(path: string): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`);
-  } catch {
-    return unreachable();
-  }
-  const body = await readBody(response);
-  if (!response.ok) {
-    return failure(response, body);
-  }
-  return { ok: true, job: body };
-}
-
 interface FrameReport {
   readonly url: string;
   readonly text: string;

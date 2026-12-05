@@ -3,7 +3,8 @@
  * Starts the LM Studio server and loads the models ComperFlow needs.
  *
  *   npm run llm:up              capture model + embedding model
- *   npm run llm:up -- --entry   also load the entry-agent model (large)
+ *   npm run llm:up -- --agent   also load the agent model (large): the capture answer lookup
+ *                               (--entry is the older name for the same flag)
  *   npm run llm:up -- --down    unload every model
  *
  * Why this exists: LM Studio can load a model on the first request, but that
@@ -14,7 +15,7 @@
  * Model names and the context size come from the same environment variables the
  * API reads (LM_STUDIO_CHAT_MODEL, LM_STUDIO_AGENT_MODEL, CAPTURE_MODEL,
  * LM_STUDIO_EMBEDDING_MODEL), read from .env as the services do, so the two never
- * disagree. A CAPTURE_MODEL equal to the agent model loads the agent model even without --entry. Models that are already
+ * disagree. A CAPTURE_MODEL equal to the agent model loads the agent model even without --agent. Models that are already
  * loaded are left alone. Requires the `lms` CLI that ships with LM Studio.
  */
 import { spawnSync } from 'node:child_process';
@@ -90,9 +91,9 @@ function ensureLoaded(model, extra = []) {
 
 ensureLoaded(CHAT, ['--context-length', CHAT_CONTEXT]);
 ensureLoaded(EMBEDDING);
-// A capture model that is the entry-agent model is loaded as the agent, with the agent context.
+// A capture model that is the agent model is loaded as the agent, with the agent context.
 const captureIsAgent = CAPTURE === AGENT;
-if (args.has('--entry') || captureIsAgent) {
+if (args.has('--agent') || args.has('--entry') || captureIsAgent) {
   ensureLoaded(AGENT, ['--context-length', AGENT_CONTEXT]);
 }
 if (CAPTURE !== CHAT && !captureIsAgent) {

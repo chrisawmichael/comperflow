@@ -19,17 +19,22 @@ import { createCopyState } from './copy-state';
           <div class="qa__row qa__row--answer">
             <dt>Answer</dt>
             <dd>
+              <span class="answer" data-testid="entry-answer-text">{{ value }}</span>
+              <!-- Only the icon copies, so the answer text can be selected by hand. -->
               <button
                 type="button"
                 class="copy"
                 [class.is-copied]="copied()"
                 data-testid="entry-answer-copy"
                 [attr.aria-label]="'Copy answer: ' + value"
-                [title]="copied() ? 'Copied!' : 'Click to copy'"
+                [title]="copied() ? 'Copied!' : 'Copy answer'"
                 (click)="copy(value, $event)"
               >
-                <span data-testid="entry-answer-text">{{ value }}</span>
-                <span class="copy__hint" aria-hidden="true">{{ copied() ? 'Copied!' : '⧉' }}</span>
+                @if (copied()) {
+                  <span class="copy__done">Copied!</span>
+                } @else {
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" /></svg>
+                }
               </button>
               <span class="visually-hidden" aria-live="polite">{{ copied() ? 'Answer copied' : '' }}</span>
             </dd>

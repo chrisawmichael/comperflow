@@ -2,6 +2,8 @@
   display: block;
 }
 .qa {
+  /* The copy icon is placed against this box: centred vertically, on the right. */
+  position: relative;
   display: grid;
   gap: 0.2rem;
   margin: 0.4rem 0 0;
@@ -30,37 +32,63 @@ dd {
   margin: 0;
   color: var(--color-text-secondary);
 }
+.qa__row--answer {
+  align-items: center;
+}
+.qa__row--answer dt {
+  padding-top: 0;
+}
+.qa:has(.copy) {
+  padding-right: 2.6rem;
+}
 .qa__row--answer dd {
+  min-width: 0;
   color: var(--color-accent);
   font-weight: 650;
 }
-.copy {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: copy;
+.answer {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.copy__hint {
+.copy {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.2rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--color-text-tertiary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.copy:hover,
+.copy:focus-visible {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+.copy.is-copied {
+  color: var(--color-accent);
+}
+.copy svg {
+  /* Drawn icon, not a text glyph, so it centres exactly. */
+  display: block;
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.copy__done {
   font-size: 0.7rem;
   font-weight: 500;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.copy:hover .copy__hint,
-.copy:focus-visible .copy__hint {
-  opacity: 1;
-}
-.copy:hover span:first-child {
-  text-decoration: underline;
-}
-.copy.is-copied .copy__hint {
-  opacity: 1;
-  color: var(--color-accent);
 }

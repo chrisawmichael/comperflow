@@ -825,13 +825,16 @@ function positiveInt(raw: string | undefined, fallback: number): number {
 }
 
 /**
- * The page analysis reply budget. A reasoning model (qwen3.5-122b-a10b, say) spends tokens thinking
- * before it answers, so it needs far more than the 4000 default; set CAPTURE_MAX_TOKENS for it.
+ * The page analysis reply budget (CAPTURE_MAX_TOKENS). A long forum thread with many listings needs
+ * more than the 4000 default, and a model that thinks first needs far more.
  */
 export const resolveCaptureMaxTokens = (raw: string | undefined = process.env['CAPTURE_MAX_TOKENS']): number =>
   positiveInt(raw, CAPTURE_MAX_TOKENS);
 
-/** The page analysis time limit in ms (CAPTURE_TIMEOUT_MS); captures are spooled, so nothing waits on it. */
+/**
+ * The page analysis time limit in ms (CAPTURE_TIMEOUT_MS); captures are spooled, so nothing waits on it.
+ * Above 300000 it has no effect: Node's fetch gives up when no headers arrive within 300 s.
+ */
 export const resolveCaptureTimeoutMs = (raw: string | undefined = process.env['CAPTURE_TIMEOUT_MS']): number =>
   positiveInt(raw, CAPTURE_TIMEOUT_MS);
 

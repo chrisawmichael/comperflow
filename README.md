@@ -214,8 +214,8 @@ Four chat roles plus an embedding model are configured independently, so each lo
 
 | Role | Env var | Default | Used for |
 | --- | --- | --- | --- |
-| Page capture | `CAPTURE_MODEL`, else `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings. `CAPTURE_MODEL` gives page analysis its own model (for example `qwen3.5-122b-a10b`) while terms reading keeps the chat model |
-| Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form, and the capture answer lookup |
+| Page capture | `CAPTURE_MODEL`, else `LM_STUDIO_CHAT_MODEL` | `gemma-3-27b-it-qat` | Classifying a captured page and extracting its listings. Recommended: `CAPTURE_MODEL=qwen3.5-122b-a10b` with thinking off (see [Choosing the capture model](#choosing-the-capture-model)). Terms reading keeps the chat model either way |
+| Entry agent | `LM_STUDIO_AGENT_MODEL` | `qwen3.5-122b-a10b` | Deciding the next action on a competition form, and the capture answer lookup. Run it with thinking off |
 | Forum threads | `LM_STUDIO_THREAD_MODEL` | `qwen2.5-coder-32b-instruct` | Parsing many listings out of one thread page |
 | Reasoning | `LM_STUDIO_REASONING_MODEL` | `deepseek-r1-distill-llama-70b` | Optional escalation for hard pages |
 | Embeddings | `LM_STUDIO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Tier-3 semantic dedup (embeds the normalised title only) |
@@ -227,22 +227,46 @@ LM_STUDIO_AGENT_MODEL=qwen3.5-122b-a10b
 LM_STUDIO_THREAD_MODEL=qwen2.5-coder-32b-instruct
 LM_STUDIO_REASONING_MODEL=deepseek-r1-distill-llama-70b
 LM_STUDIO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
+# Recommended: page analysis on the entry-agent model (thinking off in LM Studio)
+CAPTURE_MODEL=qwen3.5-122b-a10b
+CAPTURE_MAX_TOKENS=16000
+CAPTURE_TIMEOUT_MS=600000
+LM_STUDIO_AGENT_CONTEXT=65536
 ```
+### Choosing the capture model
+Measured with `npm run eval:capture` (five saved pages: four MSE threads, one promoter page) and `npm run eval:answers` (17 lookup questions, including traps):
 
+| Model | Thinking | Capture eval | Seconds a page | Answer eval | Seconds a question |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3.5-122b-a10b` | off | 5/5 | 40 | 17/17 | 3 to 27 |
+| `qwen3.5-122b-a10b` | on | 0/5 (every call over 300 s) | over 300 | 16/17 (one timeout) | about 120 |
+| `gemma-3-27b-it-qat` | none | 5/5 | 44 | 28 of 34 (fails every trap) | |
+
+Both models classify the five pages correctly and pick the right entry URL. qwen with thinking off keeps more of the prize (the Kindle page's 2nd and 3rd prizes, the TV Choice cash prize), writes descriptions that follow the rule (context, not the prize), and gives more specific reasons. Qwen 3.5 is a mixture-of-experts model with about 10B parameters active per token, so it is about as fast as the dense 27B gemma once it stops thinking first.
+
+**Thinking must be off.** Qwen 3.5 thinks before it answers by default, and the setting lives in LM Studio, not in this repo: in My Models, open the model's settings and turn off Enable Thinking (or put `{%- set enable_thinking = false %}` as the first line of its Jinja prompt template), then unload and reload it. The setting applies to every role that uses the model, so the entry agent and the answer lookup run without thinking too. Check it with:
+```sh
+curl -s http://127.0.0.1:1234/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3.5-122b-a10b","messages":[{"role":"user","content":"Reply with: ready"}],"max_tokens":50}'
+```
+The reply's `usage.completion_tokens_details.reasoning_tokens` must be `0`. With thinking on, page analysis takes over 300 seconds and fails (see the 300-second limit below), so every capture ends in `failed/` after its retries.
+
+Add a page to `workers/evals/capture.eval.ts` (and its text to `workers/specs/fixtures/`) whenever a capture goes wrong, so the next model is judged on the problems that have actually happened.
 ### Starting LM Studio and loading models
 The LM Studio app needs to be running, or the background service started by `lms server start`. Then:
 ```sh
-npm run llm:up              # capture + embedding models
+npm run llm:up              # chat + embedding models, plus CAPTURE_MODEL when it is set
 npm run llm:up -- --entry   # also the entry-agent model (large; for Enter competition and the capture answer lookup)
 npm run llm:down            # unload every model
 ```
-The script reads the same `LM_STUDIO_*` and `CAPTURE_MODEL` variables as the API, from the shell or `.env`, and leaves already-loaded models alone (unload a model with `llm:down` to reload it with a new context length). `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the capture model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the entry-agent model's. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for either job.
+The script reads the same `LM_STUDIO_*` and `CAPTURE_MODEL` variables as the API, from the shell or `.env`, and leaves already-loaded models alone (unload a model with `llm:down` to reload it with a new context length). `LM_STUDIO_CHAT_CONTEXT` (default `32768`) sets the chat model's context length, and `LM_STUDIO_AGENT_CONTEXT` (default `32768`) the entry-agent model's. When `CAPTURE_MODEL` is the entry-agent model it is loaded once, with `LM_STUDIO_AGENT_CONTEXT`, even without `--entry`; use `65536` so a 60,000-character page (about 15,000 tokens) and a 16,000-token reply fit. LM Studio loads a model it was not asked to load with 8,192 tokens, which is too small for any of these jobs, and so does reloading a model from the LM Studio app: reload with `lms unload <model>` and `npm run llm:up -- --entry` instead.
 
 ### Constraints worth knowing
 
-- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). Load it with `lms load gemma-3-27b-it-qat --context-length 32768`. `npm run llm:up` does this for you. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
+- **Load the capture model with a large context.** LM Studio defaults to 8,192 tokens, which a long page can overflow (capture sends up to 60,000 characters plus the schema; most pages are far shorter). `npm run llm:up` loads it with `LM_STUDIO_CHAT_CONTEXT`, or `LM_STUDIO_AGENT_CONTEXT` when the capture model is the entry-agent model. LM Studio can also load a model on first use, but that path uses the default 8,192-token context, makes the first capture wait for the load, and can unload the chat model whenever the embedding model is called. `lms ps` shows what is loaded.
 - **The embedding model must produce 768 dimensions** to match the `vector(768)` column. Any other size fails with a message naming the model, rather than writing a mismatched vector.
-- **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles.
+- **Reasoning models belong off the request path.** `deepseek-r1-distill-llama-70b` spends its token budget on `reasoning_content` before it writes an answer; a 400-token request returns empty `content` after about 70 seconds. Give reasoning models a large `maxTokens` budget and keep them out of the capture and entry roles. A model that can switch thinking off (Qwen 3.5) is fine there once it is off.
+- **No model call can take longer than 300 seconds.** The workers use Node's built-in `fetch`, which gives up when no response headers arrive within 300 seconds, and LM Studio sends nothing until the whole reply is ready. The call then fails with "Could not reach LM Studio … fetch failed", whatever `CAPTURE_TIMEOUT_MS` or the lookup's own limit says. A model that thinks first can hit this on a long page.
 - **Structured output is enforced with `json_schema`.** Labels are constrained to the nineteen category slugs, so the model cannot invent categories. When no label fits the prize it must pick `other`, and may then put a short category name in `suggestedLabel` for the reviewer to consider.
 - `LLM_PROVIDER=ollama` switches every role back to Ollama (`OLLAMA_HOST`, `OLLAMA_CHAT_MODEL`, `OLLAMA_AGENT_MODEL`, `OLLAMA_EMBEDDING_MODEL`). Ollama has no schema grammar, so it uses `format: "json"` and the same tolerant parser.
 
@@ -274,9 +298,9 @@ curl -s -X POST http://127.0.0.1:1234/v1/embeddings \
 | `OUTBOX_DIR` | `<repo>/.data/outbox` | Where capture-api keeps drafts it could not deliver to ingest-api yet |
 | `SPOOL_DIR` | `<repo>/.data/spool` | Where capture-api saves each captured page until the worker has processed it (`pending/`, `processing/`, `done/`, `failed/`) |
 | `CAPTURE_MAX_ATTEMPTS` | `3` | Tries per capture before it moves to `failed/` |
-| `CAPTURE_MODEL` | `LM_STUDIO_CHAT_MODEL` | Model for page analysis only. `npm run llm:up` loads it; when it is the entry-agent model it is loaded with `LM_STUDIO_AGENT_CONTEXT` |
-| `CAPTURE_MAX_TOKENS` | `4000` | Reply budget for one page analysis. A reasoning model spends tokens thinking first, so give it far more (16000) |
-| `CAPTURE_TIMEOUT_MS` | `240000` | Time limit for one page analysis call. Captures are spooled, so a long limit only slows the queue |
+| `CAPTURE_MODEL` | `LM_STUDIO_CHAT_MODEL` | Model for page analysis only (recommended `qwen3.5-122b-a10b`, thinking off). `npm run llm:up` loads it; when it is the entry-agent model it is loaded with `LM_STUDIO_AGENT_CONTEXT` |
+| `CAPTURE_MAX_TOKENS` | `4000` | Reply budget for one page analysis. A long forum thread with many listings needs more; `16000` is a safe ceiling |
+| `CAPTURE_TIMEOUT_MS` | `240000` | Time limit for one page analysis call. Captures are spooled, so a long limit only slows the queue. Values above `300000` have no effect: Node's fetch gives up at 300 seconds |
 | `CAPTURE_RETRY_DELAY_MS` | `60000` | Wait before a retry, multiplied by the attempts already made |
 | `SPOOL_DONE_RETENTION_DAYS` | `7` | Days a processed page stays in `done/` before it is deleted. `failed/` is never swept |
 | `SPOOL_POLL_MS` | `2000` | How often the worker lists `pending/` |
@@ -368,7 +392,7 @@ Every listing goes through the normal dedup funnel, so the panel reports one of:
 
 A competition with several entry routes (for example Instagram and Facebook) is stored as one listing per route. Tier 2 and tier 3 do not merge two listings whose competition types are both known and different; same type, or either type unknown, still merges. A type of `other` counts as unknown, because it means the capture could not tell the route. Tier 1 is unchanged.
 
-**Answer lookup.** When the capture model returns a quiz question without an answer, a second, narrow call asks the entry-agent model (qwen3.5-122b-a10b) which sentence on the page answers it. Competition questions are usually answered by the page's own article or prize text without being labelled as the answer. The model must quote the sentence, say in its own words what the sentence states, and judge whether that is the fact asked about; an answer is kept only when it judges yes and the answer appears on the page inside the quoted sentence. It never answers from general knowledge, and a question the page does not answer stays empty. The lookup runs for at most 3 listings per capture and takes about two minutes each, because the model reasons first. It is skipped when the entry-agent model is not configured, and a failure (for example the model not loaded) leaves the question unanswered and logs a warning. The capture model is not used for it. Measured with `eval:answers` (questions not used as prompt examples): qwen3.5-122b-a10b 16 of 17 (one timeout, no wrong answers), gemma-3-27b-it-qat 28 of 34, failing every trap question by giving a related fact (a launch year for "when did it open", the head chef for "who owns it").
+**Answer lookup.** When the capture model returns a quiz question without an answer, a second, narrow call asks the entry-agent model (qwen3.5-122b-a10b) which sentence on the page answers it. Competition questions are usually answered by the page's own article or prize text without being labelled as the answer. The model must quote the sentence, say in its own words what the sentence states, and judge whether that is the fact asked about; an answer is kept only when it judges yes and the answer appears on the page inside the quoted sentence. It never answers from general knowledge, and a question the page does not answer stays empty. The lookup runs for at most 3 listings per capture and takes 3 to 27 seconds a question with thinking off (about two minutes with it on). It is skipped when the entry-agent model is not configured, and a failure (for example the model not loaded, or a call over the 300-second limit) leaves the question unanswered and only logs a warning, so the capture still succeeds. It always uses the entry-agent model, whichever model does page analysis. Measured with `eval:answers` (questions not used as prompt examples): qwen3.5-122b-a10b with thinking off 17 of 17, with thinking on 16 of 17 (one timeout, no wrong answers); gemma-3-27b-it-qat 28 of 34, failing every trap question by giving a related fact (a launch year for "when did it open", the head chef for "who owns it").
 
 When a capture matches an existing listing (any decision except created), `api_fill_competition_gaps` copies in details the listing is missing, such as quiz questions and answers. Questions are matched by normalised text (case, punctuation and a trailing `Options: …` ignored), never by position: a matching question gets its answer only when that answer is empty, an unmatched question is appended while the listing has fewer than 10, and existing questions are never overwritten, reordered or deleted. Anything else already set, including backoffice edits, is kept. A question deleted in the backoffice returns on the next capture of the page. Entry requirements are the one list that is topped up rather than only filled: when a capture has steps the listing lacks, they are appended after the ones it has and in the page's order, compared ignoring case and surrounding spaces. A step already stored is never reworded, moved or removed, which is how re-capturing a page fixes a list written before the prompt asked for bonus entries. Each listing in the job result carries a `filled` array naming the fields set.
 Captured listings land in the backoffice review queue; nothing is published automatically.
@@ -413,7 +437,8 @@ To reuse a signed-in session, set `ENTRY_CHROME_PROFILE` to a Chrome user-data d
 | "Could not reach ComperFlow" | capture-api not running (`npm run api:capture` or `npm run dev`), not on the port in `config.ts`, or the extension was not reloaded in `chrome://extensions` after a rebuild |
 | `503 llm_unavailable` | capture-api started without a provider; check `LLM_PROVIDER`. Only entry and read-terms need a model on the request; a capture is saved either way and fails later in the Captures view |
 | "produced a N-dimension embedding" | The embedding model is not 768-dim; load nomic-embed-text or migrate the column |
-| "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens` or switch model |
+| "returned only reasoning" | A reasoning model is configured for a role that needs a fast answer; increase `maxTokens`, switch thinking off (Qwen 3.5) or switch model |
+| "Could not reach LM Studio … fetch failed" after about 300 s | The call ran past Node's 300-second fetch limit, usually because the model is thinking first. Switch thinking off for that model (see [Choosing the capture model](#choosing-the-capture-model)) |
 | Entry stops at `blocked` | Login/CAPTCHA/age gate, or a required field with no `ENTRY_*` value |
 
 ### Implementation notes
@@ -932,7 +957,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` because libs have no test target and lib spec globs were not picked up |
 | `npm run test:core` | `node --test` specs for `libs/ingest-core`, `workers` and the extension page text (`apps/comperflow-extension/specs`) |
 | `npm run eval:capture --workspace comperflow-workers -- [model] [runs] [filter]` | Compare capture models on five saved pages (four MSE threads, one promoter page): checks the page type, the entry URL and that the prize description keeps every item. Stores nothing. The model defaults to `CAPTURE_MODEL`, then `LM_STUDIO_CHAT_MODEL`; `CAPTURE_MAX_TOKENS` and `CAPTURE_TIMEOUT_MS` apply. Prints each page's reason, prize and description |
-| `npm run eval:answers --workspace comperflow-workers -- [agent\|chat] [runs] [filter]` | Measure the capture answer lookup against the real model: 17 questions over the saved fixture pages, including traps where the page has a related fact but not the answer. Needs LM Studio and the model loaded. Takes about 30 minutes on the agent model |
+| `npm run eval:answers --workspace comperflow-workers -- [agent\|chat] [runs] [filter]` | Measure the capture answer lookup against the real model: 17 questions over the saved fixture pages, including traps where the page has a related fact but not the answer. Needs LM Studio and the model loaded. Takes about 3 minutes on the agent model with thinking off (about 30 with it on) |
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
 | `npm run e2e` | glassbox journeys for both apps |

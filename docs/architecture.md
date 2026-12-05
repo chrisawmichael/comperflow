@@ -63,8 +63,8 @@ flowchart TB
   EXT["Extension worker · background.ts<br/>sends url · title<br/>text ≤60k, no html"]
   CAPI["capture-api :3100 · capture-api.ts<br/>CORS · body caps · error codes<br/>writes the page to .data/spool/pending<br/>answers 202 + captureId"]
   SPOOL["spool-worker.ts · polls pending/<br/>claim by rename · LLM_CONCURRENCY slots<br/>retry with delay · done/ or failed/<br/>reports each state change<br/>(capture_reports via ingest-api)"]
-  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>chat role, gemma-3-27b<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels (or other<br/>plus a suggested label), type,<br/>promoter, draw date, age, entry requirements,<br/>entryQuestions list (max 10)<br/>then terms enrichment (safe-fetch.ts, terms.ts)<br/>fills only empty fields"]
-  PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>competition page: url = page address<br/>(mailto: kept for email entry)<br/>dedupes by canonical URL<br/>appends crossword answers<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
+  CLASS["capture.ts · ONE model call<br/>text ≤60k, fenced as data<br/>CAPTURE_MODEL, else chat role<br/>(qwen3.5-122b-a10b, thinking off;<br/>default gemma-3-27b)<br/>model lists forumSignals and a reason<br/>before it picks pageType<br/>PAGE_ANALYSIS_SCHEMA constrains it<br/>returns pageType + listings<br/>each with prize, dates, labels (or other<br/>plus a suggested label), type,<br/>promoter, draw date, age, entry requirements,<br/>entryQuestions list (max 10)<br/>then terms enrichment (safe-fetch.ts, terms.ts)<br/>fills only empty fields"]
+  PARSE["parsePageAnalysis()<br/>drops invalid items, never coerces<br/>competition page: url = page address<br/>unless mailto: (email entry) or an<br/>off-site link the page text contains<br/>forum page: url never the thread<br/>dedupes by canonical URL<br/>appends crossword answers<br/>per draft: embeds title → 768-dim<br/>via nomic-embed-text"]
   IAPI["ingest-api · POST /api/ingest/drafts<br/>x-service-key · allow-listed draft keys<br/>768-dim check · forces status PENDING<br/>no route can publish<br/>(outbox retries when unreachable)"]
   DB[("Postgres · api_ingest_competition<br/>Tier 1 canonical URL hash<br/>Tier 2 promoter + end_date<br/>Tier 3 cosine similarity ≥ 85%<br/>tier 2 and 3 skip a listing whose<br/>entry type is known and different<br/>(other counts as unknown)<br/>on a match: gap fill + forum link<br/>in the same call<br/>questions stored in competition_questions,<br/>gap-fill matches by question text<br/>→ inserted · merged · duplicate")]
 
@@ -97,7 +97,7 @@ flowchart TB
   CAPI["capture-api<br/>reads stored entryQuestions<br/>through read-api<br/>answers 202 + jobId<br/>mailto: url → blocked, no Chrome"]
   AGENT["entry.ts agent<br/>max 20 steps<br/>allowSubmit = false<br/>refuses submit controls<br/>pool of ENTRY_* values only"]
   CHROME["Chrome · glassbox over CDP<br/>snapshot of ≤60 elements<br/>each tagged cf-agent-N"]
-  MODEL["agent role<br/>qwen3.5-122b-a10b<br/>one action per step:<br/>fill · select · click<br/>done · refuse"]
+  MODEL["agent role<br/>qwen3.5-122b-a10b, thinking off<br/>one action per step:<br/>fill · select · click<br/>done · refuse"]
   RESULT["result + full transcript<br/>ready-to-submit · blocked<br/>no-form · failed<br/>nothing is submitted"]
 
   EXT -->|"1."| CAPI

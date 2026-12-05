@@ -41,6 +41,13 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 - [ ] Verify the Captures view in the running backoffice: failed capture with a forum page URL and a different competition link, a failed capture with no entry URL, Show page text, Retry, Clear, and the header badge on the review page and the Captures page.
 - [ ] Prune old `done` rows in `capture_reports` (the spool sweeps `done/` files, but report rows are kept).
 - [ ] The token item under Security stays open. The capture route calls `authorizeCapture(req)` first and it allows everything today; that function is the single place to add the check.
+## Models
+- [x] `CAPTURE_MODEL`, `CAPTURE_MAX_TOKENS` and `CAPTURE_TIMEOUT_MS` configure page analysis on its own; terms reading keeps the chat model.
+- [x] `npm run eval:capture` compares models on five saved pages. qwen3.5-122b-a10b with thinking off: 5/5 at about 40 s a page; gemma-3-27b-it-qat 5/5 at about 44 s with thinner prizes and descriptions; qwen with thinking on fails at the 300-second fetch limit.
+- [x] `eval:answers` with qwen thinking off: 17/17 at 3 to 27 s a question (16/17 at about two minutes with thinking on).
+- [ ] Add every capture that goes wrong to `workers/evals/capture.eval.ts`, so the eval keeps up with real failures.
+- [ ] Decide whether to lift the 300-second limit on model calls (Node fetch's headers timeout): an `undici` dispatcher with longer timeouts, or streamed replies. Not needed while thinking is off.
+
 ## Comments and reporting
 
 - [x] Comments under competitions. Each listing now has a page at `/competitions/:id`, linked from every table row and tile as "Details & comments" with the comment count. It renders `api_get_competition`'s thread (pinned first, replies grouped under their root), posts through `POST /api/comments`, and shows a sign-in prompt to anonymous visitors. `api_add_comment` now returns the full comment including `userName` and caps content at 2000 characters. Not built: editing or deleting your own comment, and moderation beyond the pinned flag.

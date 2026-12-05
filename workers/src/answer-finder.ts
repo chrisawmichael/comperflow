@@ -8,9 +8,9 @@
  * This pass asks only one thing: which sentence on this page answers each
  * question, and what is the answer.
  *
- * It runs on the entry-agent model (qwen3.5-122b-a10b by default): measured on the
- * Skye fixture it answered 12 of 12 on-page questions and returned null for 4 of 4
- * questions the page does not answer, where gemma-3-27b invented related answers.
+ * It runs on the entry-agent model (qwen3.5-122b-a10b by default), whichever model does page
+ * analysis. With thinking off it scores 17 of 17 on eval:answers at 3 to 27 s a question
+ * (16 of 17 at about two minutes with thinking on); gemma-3-27b invents related answers.
  *
  * It runs only when a listing has a quiz question with no answer, and it never
  * answers from general knowledge. Every answer must come with the sentence it
@@ -23,12 +23,12 @@ import { MAX_CAPTURE_TEXT_CHARS, MAX_ENTRY_TEXT_CHARS, type EntryQuestion } from
 import type { JsonSchema, LlmProvider } from './llm-types';
 
 /**
- * Listings per capture that may get a lookup. The lookup uses the large reasoning model
- * (about two minutes each), so a long forum thread must not fan out.
+ * Listings per capture that may get a lookup. The lookup is a second call to the large model
+ * for each listing, so a long forum thread must not fan out.
  */
 export const MAX_ANSWER_LOOKUPS = 3;
 
-/** The answer finder runs on a reasoning model, which spends most of its budget thinking first. */
+/** Room for the reply, and for thinking first if the model has thinking switched on. */
 export const ANSWER_FINDER_MAX_TOKENS = 12_000;
 
 export const ANSWER_FINDER_SCHEMA: JsonSchema = {
@@ -121,7 +121,8 @@ export async function findMissingAnswers(
     schemaName: 'answer_finder',
     temperature: 0.1,
     maxTokens: options.maxTokens ?? ANSWER_FINDER_MAX_TOKENS,
-    // qwen3.5-122b reasons first: in the eval, trap questions took up to 206 s and one hit a 240 s limit.
+    // With thinking on, trap questions took up to 206 s in the eval and one hit a 240 s limit. Above
+    // 300 s this has no effect: Node's fetch gives up when no headers arrive by then.
     timeoutMs: 360_000,
   });
   const found = parseAnswerFinderReply(content, page.text, unanswered);

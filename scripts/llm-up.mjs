@@ -34,7 +34,8 @@ const EMBEDDING = process.env.LM_STUDIO_EMBEDDING_MODEL || 'text-embedding-nomic
 const CAPTURE = process.env.CAPTURE_MODEL?.trim() || CHAT;
 // A captured page is up to 24,000 characters (about 6,000 tokens) plus the schema and the reply.
 const CHAT_CONTEXT = process.env.LM_STUDIO_CHAT_CONTEXT || '32768';
-// The entry-agent model also runs the capture answer lookup, which sends the page and reasons at length.
+// The entry-agent model also runs the capture answer lookup, which sends the page, and page analysis
+// when CAPTURE_MODEL names it: 65536 fits a 60,000-character page plus a 16,000-token reply.
 const AGENT_CONTEXT = process.env.LM_STUDIO_AGENT_CONTEXT || '32768';
 
 const args = new Set(process.argv.slice(2));

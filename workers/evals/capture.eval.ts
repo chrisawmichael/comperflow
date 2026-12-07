@@ -25,6 +25,8 @@ interface Case {
   readonly prizeWords: readonly string[];
   /** Lower-case answers that must each be the answer of one of the first listing's entry questions. */
   readonly answers?: readonly string[];
+  /** True when the page has no quiz, so the first listing must have no entry questions at all. */
+  readonly noQuestions?: boolean;
   /** How many listings the page must produce (one entry page with several puzzles is one). */
   readonly listings?: number;
 }
@@ -75,6 +77,16 @@ const CASES: readonly Case[] = [
     listings: 1,
   },
   {
+    // No quiz: the poster's remark "the answer boxes were white on white" is a comment, not an answer.
+    name: 'udiscover',
+    page: fixture('mse-udiscover-vinyl.json'),
+    pageType: 'forum',
+    entryUrl: 'https://www.udiscovermusic.com/competitions/best-of-2026-giveaway',
+    prizeWords: ['rubber soul', 'destroyer', 'live through this'],
+    noQuestions: true,
+    listings: 1,
+  },
+  {
     // The promoter's own page: the entry URL is the page itself, and its links stay on its own site.
     name: 'skye',
     page: fixture('food-and-travel-skye.json'),
@@ -118,6 +130,9 @@ for (const item of selected) {
         }
         if (item.listings !== undefined && analysis.competitions.length !== item.listings) {
           problems.push(`${analysis.competitions.length} listings, expected ${item.listings}`);
+        }
+        if (item.noQuestions && first.entryQuestions.length > 0) {
+          problems.push(`expected no entry questions, got ${JSON.stringify(first.entryQuestions)}`);
         }
         const given = first.entryQuestions.map((entry) => (entry.answer ?? '').toLowerCase());
         const missingAnswers = (item.answers ?? []).filter((answer) => !given.some((value) => value.includes(answer)));

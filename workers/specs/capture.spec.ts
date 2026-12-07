@@ -1285,3 +1285,25 @@ describe('one entry page with several puzzles (Sun puzzles thread)', () => {
     );
   });
 });
+
+describe('a poster remark that mentions answers (uDiscover vinyl thread)', () => {
+  const vinyl = JSON.parse(readFileSync(new URL('./fixtures/mse-udiscover-vinyl.json', import.meta.url), 'utf8')) as {
+    url: string;
+    title: string;
+    text: string;
+  };
+  it('has the remark in the fixture and no quiz', () => {
+    assert.match(vinyl.text, /When I entered, the answer boxes were white on white/);
+    assert.doesNotMatch(vinyl.text, /\?\s*$/m);
+  });
+  it('tells the model a remark about entering is a comment, not an answer, while first-person answers still count', () => {
+    const prompt = buildPageAnalysisPrompt(vinyl);
+    assert.match(prompt, /A poster's remark about entering is a comment, not an answer, even when it contains the word\s+"answer"/);
+    assert.match(prompt, /"I put X", "I went with c\) Blue" give X and\s+c\) Blue/);
+    assert.match(prompt, /When a post has no quiz, entryQuestions is \[\] whatever its remarks say/);
+  });
+  it('does not use the test page\'s own remark as a prompt example', () => {
+    const prompt = buildPageAnalysisPrompt({ url: 'https://example.com/', title: 'T', text: 'x' });
+    assert.doesNotMatch(prompt, /white on white/);
+  });
+});

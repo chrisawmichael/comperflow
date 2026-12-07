@@ -74,6 +74,10 @@ export const ENTRY_QUESTIONS_PROMPT_RULES = `- entryQuestions lists every quiz o
     answer is the text after the dash or colon, without ** or other markup. The text after the dash is always the answer, never the question:
     "£300 Prize Crossword - **WORD**" gives {"question": "£300 Prize Crossword", "answer": "WORD", "kind": "question"}.
     The answer is never part of the competition's title, prize or description.
+    Not every line that mentions an answer is one. A poster's remark about entering is a comment, not an answer, even when it contains the word
+    "answer": "the answer fields were hard to see on my phone", "had to scroll down to find the form", "took me two goes to submit".
+    The test is what the line gives the entrant: an answer is the text to type or the option to pick ("I put X", "I went with c) Blue" give X and
+    c) Blue), never a description of the form or of what happened. When a post has no quiz, entryQuestions is [] whatever its remarks say.
     Example: a post containing the line "**Answer- ${EXAMPLE_ANSWER}**" (or "Answer-" with "${EXAMPLE_ANSWER}" on the next line) gives {"question": null, "answer": "${EXAMPLE_ANSWER}", "kind": "question"}. It never gives {"question": "${EXAMPLE_ANSWER}", "answer": "${EXAMPLE_ANSWER}"}: the question field holds only a question the page actually asks.
     Do this for a post's own competition only: an answer in another poster's competition belongs to that competition's item.
   - kind is "tiebreaker" only when the page asks for a deciding sentence such as "Complete the sentence in 15 words or fewer". A quiz question, including an answer stated without its question, is "question". Give a tie-breaker an answer only when the page gives one.

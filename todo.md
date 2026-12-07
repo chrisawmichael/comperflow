@@ -58,6 +58,7 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 - [x] `eval:answers` with qwen thinking off: 17/17 at 3 to 27 s a question (16/17 at about two minutes with thinking on).
 - [ ] Add every capture that goes wrong to `workers/evals/capture.eval.ts`, so the eval keeps up with real failures.
 - [x] One entry page with several puzzles is one listing with every answer (Sun puzzles thread, TV Choice): prompt rule plus a merge of same-link items. `eval:capture` 6/6 on qwen3.5-122b-a10b with thinking off.
+- [x] A poster's remark that mentions answers ("the answer boxes were white on white") is no longer stored as an answer: the prompt says what is not an answer, keeping first-person answers ("I put X"). uDiscover vinyl thread added to `eval:capture` as a no-quiz case; 7/7 on qwen3.5-122b-a10b with thinking off.
 - [ ] Known limitation: a page that really holds several competitions at one URL (several submit buttons) is stored as one listing. Rare; not handled.
 - [ ] Decide whether to lift the 300-second limit on model calls (Node fetch's headers timeout): an `undici` dispatcher with longer timeouts, or streamed replies. Not needed while thinking is off.
 

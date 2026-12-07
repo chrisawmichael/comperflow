@@ -25,6 +25,14 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 - [x] Tracking follows the server: no optimistic update. `api_set_tracking` returns the stored listing, the store replaces that one row, then reads totals, counts and facets from the new `POST /api/competitions/summary` (shared SQL with the list). The full list is no longer re-fetched after a tracking change, and a listing's control is disabled while its change is in flight.
 - [ ] Verify tracking in the running public app (signed in): click and E / I / U change the row only after the reply, the control disables while the request is in flight, the stat strip and chip counts update, a row leaves the Entered or Ignored tab when changed, and a failed save (stop ingest-api) leaves the row as it was with the error banner. Also stop read-api after a save to see the "saved, but the totals could not be refreshed" message.
 - [ ] Known limitation: removing a row on a filtered tab shifts paging by one until the next refresh. Fix only if the directory ever pages for real (it loads up to 500 rows today).
+## Usability (compared with MSE, Loquax and other comping sites)
+- [ ] Tracking that knows about repeat entries. "Entered" is permanent today, but daily and weekly competitions can be entered again. Use the stored `entryFrequency` to show "entered today" (reset next day) or "next entry due", and a tab or filter for "due to enter".
+- [ ] "New since your last visit" marker on listings, so a returning user sees what was added.
+- [ ] Check the directory on a phone-sized screen (table, tiles, chips, answer boxes, tracking button) and fix what does not work there.
+- [ ] Capture volume: the directory is only as good as what is captured. Coverage and freshness are where MSE and Loquax are strongest.
+- [ ] Reminders and alerts: closing-soon notices for entered or saved listings, and alerts for new listings that match a saved filter.
+- [ ] Grow the community side: comments exist, but hints, "closed early" and winner reports are what keep forum users coming back.
+
 ## Capture
 
 - [x] Prompt asks for every entry action, one per line, including a bonus/extra entry.

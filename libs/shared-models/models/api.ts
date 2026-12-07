@@ -63,6 +63,8 @@ export interface RouteFacet {
 export interface CompetitionsSummaryResponse {
   readonly total: number;
   readonly counts: TrackingCounts;
+  /** Sum of the stated prize values of the caller's Entered listings (same scope as counts); 0 signed out. */
+  readonly enteredValue: number;
   readonly labelFacets: LabelFacet[];
   readonly routeFacets: RouteFacet[];
 }

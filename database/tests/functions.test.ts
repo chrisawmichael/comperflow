@@ -1077,6 +1077,7 @@ describe('public directory API', () => {
       assert.deepEqual(summary, {
         total: list.total,
         counts: list.counts,
+        enteredValue: list.enteredValue,
         labelFacets: list.labelFacets,
         routeFacets: list.routeFacets,
       });
@@ -1089,6 +1090,25 @@ describe('public directory API', () => {
     assert.equal(summary.counts.entered, 0);
     assert.equal(summary.counts.ignored, 0);
     assert.equal(summary.total, summary.counts.all);
+    assert.equal((summary as { enteredValue: number }).enteredValue, 0);
+  });
+  it('sums the stated prize values of the caller\'s Entered listings as enteredValue', async () => {
+    const { rows } = await db.query<{ total: string | null }>(
+      `SELECT coalesce(sum(c.prize_value), 0) AS total
+         FROM competition_tracking t
+         JOIN competitions c ON c.id = t.competition_id
+        WHERE t.user_id = $1 AND t.state = 'entered' AND c.status = 'live'
+          AND (c.end_date IS NULL OR c.end_date >= current_date)`,
+      [DEMO_USER_ID],
+    );
+    const list = await call<ListCompetitionsResponse>('api_list_competitions', { userId: DEMO_USER_ID, limit: 1 });
+    assert.equal(Number(list.enteredValue), Number(rows[0].total));
+    const entered = await call<ListCompetitionsResponse>('api_list_competitions', {
+      userId: DEMO_USER_ID,
+      trackingState: 'entered',
+    });
+    const fromRows = entered.items.reduce((sum, item) => sum + (item.prizeValue ?? 0), 0);
+    assert.equal(Number(list.enteredValue), fromRows);
   });
   it('exposes competition detail with its channels', async () => {
     const detail = await call<{ competition: Competition; channels: Array<{ source: string }> }>(

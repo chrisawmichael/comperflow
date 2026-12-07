@@ -117,6 +117,7 @@ export class FakeCompetitionApi {
     ],
     total: 2,
     counts: { all: 2, neutral: 1, entered: 1, ignored: 0 },
+    enteredValue: 480,
     labelFacets: [],
     routeFacets: [],
   };
@@ -153,8 +154,12 @@ export class FakeCompetitionApi {
     const counts = { all: chipped.length, neutral: 0, entered: 0, ignored: 0 };
     const labelFacets = new Map<string, number>();
     const routeFacets = new Map<string, number>();
+    let enteredValue = 0;
     for (const item of chipped) {
       counts[item.trackingState] += 1;
+      if (item.trackingState === 'entered') {
+        enteredValue += item.prizeValue ?? 0;
+      }
     }
     for (const item of searched) {
       for (const label of item.labels) {
@@ -172,6 +177,7 @@ export class FakeCompetitionApi {
       items,
       total: items.length,
       counts,
+      enteredValue,
       labelFacets: facets,
       routeFacets: [...routeFacets].map(([competitionType, count]) => ({ competitionType, count })),
     };

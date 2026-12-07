@@ -70,6 +70,8 @@ interface CompetitionState {
   total: number;
   /** The tracking tab totals, from the API's `counts`. */
   counts: TrackingCounts;
+  /** Total stated prize value of the Entered listings, from the API's `enteredValue`. */
+  enteredValue: number;
   /** Prize-type counts across the matching listings, from the API's `labelFacets`. */
   labelFacets: readonly LabelFacet[];
   /** Entry-route counts across the matching listings, from the API's `routeFacets`. */
@@ -108,6 +110,7 @@ export const CompetitionStore = signalStore(
     _catalogue: [],
     total: 0,
     counts: { all: 0, neutral: 0, entered: 0, ignored: 0 },
+    enteredValue: 0,
     labelFacets: [],
     routeFacets: [],
     loadTick: 0,
@@ -244,6 +247,8 @@ export const CompetitionStore = signalStore(
                 _catalogue: response.items,
                 total: response.total,
                 counts: response.counts,
+                // An API older than migration 30 sends no enteredValue: show £0, not £NaN.
+                enteredValue: response.enteredValue ?? 0,
                 labelFacets: response.labelFacets,
                 routeFacets: response.routeFacets,
                 lastSyncedAt: new Date(),
@@ -275,6 +280,7 @@ export const CompetitionStore = signalStore(
       patchState(store, {
         total: summary.total,
         counts: summary.counts,
+        enteredValue: summary.enteredValue ?? 0,
         labelFacets: summary.labelFacets,
         routeFacets: summary.routeFacets,
       });

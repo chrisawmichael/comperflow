@@ -194,6 +194,7 @@ describe('CompetitionStore', () => {
       items: api.response.items.slice(0, 1),
       total: 420,
       counts: { all: 420, neutral: 300, entered: 100, ignored: 20 },
+      enteredValue: 12500,
       labelFacets: [{ label: 'food-drink', count: 40 }],
       routeFacets: [{ competitionType: 'instagram', count: 25 }],
     };
@@ -322,6 +323,7 @@ describe('CompetitionStore', () => {
       return of({
         total: 7,
         counts: { all: 9, neutral: 3, entered: 4, ignored: 2 },
+        enteredValue: 32480,
         labelFacets: [{ label: 'cars', count: 5 }],
         routeFacets: [{ competitionType: 'online-form', count: 6 }],
       });
@@ -329,6 +331,7 @@ describe('CompetitionStore', () => {
     store.setTracking('car', 'entered');
     expect(store.total()).toBe(7);
     expect(store.counts()).toEqual({ all: 9, neutral: 3, entered: 4, ignored: 2 });
+    expect(store.enteredValue()).toBe(32480);
     expect(store.labelFacets()).toEqual([{ label: 'cars', count: 5 }]);
     expect(store.routeFacets()).toEqual([{ competitionType: 'online-form', count: 6 }]);
   });

@@ -252,7 +252,7 @@ stateDiagram-v2
 | capture-api → ingest-api | **cross-tier** | `IngestCompetitionPayload` + `embedding: number[768]` + `source`, header `x-service-key`; `forum` rides in the payload | `libs/shared-models/models/ingestion.ts` |
 | ingest-api → Postgres | outbound | one `api_*` function, single `jsonb` argument | `supabase/migrations/` (newest definition wins) |
 | Public → read-api | inbound | list query (`search`, `labels[]`, `competitionTypes[]`, `excludeLabels[]`, `excludeCompetitionTypes[]`, `trackingState`, `sort`, `sortDirection`, `limit`, `offset`) | `api_list_competitions` |
-| Public → read-api | inbound | the same filters without `sort`, `sortDirection`, `limit` or `offset`; returns `total`, `counts`, `labelFacets`, `routeFacets` and no rows | `api_competitions_summary` (shares `directory_rows` and `directory_aggregates` with the list) |
+| Public → read-api | inbound | the same filters without `sort`, `sortDirection`, `limit` or `offset`; returns `total`, `counts`, `enteredValue`, `labelFacets`, `routeFacets` and no rows | `api_competitions_summary` (shares `directory_rows` and `directory_aggregates` with the list) |
 | Public → ingest-api | inbound, token | tracking change `{ competitionId, state }`; the reply is the listing as stored | `api_set_tracking` |
 | Backoffice → ingest-api | inbound, needs authority | review `action` + `overrides` | `api_review_competition` |
 | Browser → ingest-api / read-api (account data) | inbound, token | `GET /api/me/export`, `POST /api/me/delete {confirmEmail}`; `userId` from the token; rate limited; admins cannot delete | `api_export_my_data`, `api_delete_account` |

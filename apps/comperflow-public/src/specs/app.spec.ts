@@ -81,6 +81,7 @@ describe('Public app shell', () => {
     expect(count('[data-testid="competition-row"]')).toBe(2);
     expect(element('[data-testid="stat-entered"]').textContent?.trim()).toBe('1');
     expect(element('[data-testid="stat-neutral"]').textContent?.trim()).toBe('1');
+    expect(element('[data-testid="stat-entered-value"]').textContent?.trim()).toBe('£480');
     expect(element('[data-testid="result-count"]').textContent).toContain('2 of 2 listings');
   });
 

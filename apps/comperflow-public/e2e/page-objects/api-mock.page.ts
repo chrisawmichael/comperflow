@@ -206,6 +206,9 @@ const listCompetitions = (body: string) => {
       entered: countOf('entered'),
       ignored: countOf('ignored'),
     },
+    enteredValue: joined
+      .filter((listing) => listing.trackingState === 'entered')
+      .reduce((sum, listing) => sum + (listing.prizeValue ?? 0), 0),
     labelFacets: tally(base.flatMap((listing) => listing.labels.map((label) => label.slug))).map(([label, count]) => ({
       label,
       count,

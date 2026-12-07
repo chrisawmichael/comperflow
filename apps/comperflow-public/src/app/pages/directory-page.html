@@ -39,6 +39,10 @@
       <span class="stat__value tabular" data-testid="stat-entered">{{ store.counts().entered }}</span>
       <span class="stat__label">Entered</span>
     </div>
+    <div class="stat stat--entered" title="Total stated prize value of the listings you have entered">
+      <span class="stat__value tabular" data-testid="stat-entered-value">{{ enteredValueText() }}</span>
+      <span class="stat__label">Entered value</span>
+    </div>
     <div class="stat stat--ignored">
       <span class="stat__value tabular" data-testid="stat-ignored">{{ store.counts().ignored }}</span>
       <span class="stat__label">Ignored</span>

@@ -99,7 +99,8 @@ comperflow/
 │   │   ├── 20250101002600_capture_page_type.sql # capture_reports keeps the model's page type and reason
 │   │   ├── 20250101002700_capture_page_signals.sql # capture_reports keeps the forum signs the model saw
 │   │   ├── 20250101002800_competition_capture_pages.sql # api_competition_captures: the pages a listing was captured from
-│   │   └── 20250101002900_tracking_server_truth.sql # api_set_tracking returns the stored listing; api_competitions_summary; shared directory filtering
+│   │   ├── 20250101002900_tracking_server_truth.sql # api_set_tracking returns the stored listing; api_competitions_summary; shared directory filtering
+│   │   └── 20250101003000_entered_value.sql # list and summary also return enteredValue
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -496,7 +497,7 @@ Routes by service: read-api serves health, config, me, me/export, stats, label-s
 | GET | `/api/competition-types` | `api_list_competition_types` | Competition type catalogue |
 | GET | `/api/forums` | `api_list_forums` | Forum catalogue |
 | POST | `/api/competitions/list` | `api_list_competitions` | Public directory query |
-| POST | `/api/competitions/summary` | `api_competitions_summary` | The list's `total`, `counts`, `labelFacets` and `routeFacets` for the same filters, no rows |
+| POST | `/api/competitions/summary` | `api_competitions_summary` | The list's `total`, `counts`, `enteredValue`, `labelFacets` and `routeFacets` for the same filters, no rows |
 | GET | `/api/competitions/:id` | `api_get_competition` | One competition with channels, forums and comments |
 | POST | `/api/tracking` | `api_set_tracking` | Set the tri-state tracking value; returns the listing as stored |
 | POST | `/api/comments` | `api_add_comment` | Add a comment or reply |
@@ -588,14 +589,14 @@ The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, r
 
 `sort` is one of `ending-soon`, `newest`, `prize-value`, `title`. `sortDirection` is `asc` or `desc`; when omitted, `ending-soon` and `title` run ascending and `newest` and `prize-value` run descending. Listings with no end date or prize value come last in either direction. The public app sends a new request whenever any filter changes, rather than re-ordering in the browser, and coalesces a burst: typing waits 250 ms (sent on Enter or blur) and rapid chip or tab clicks 150 ms, while the pill's pressed state changes at once. `limit` is clamped to 1–500 and defaults to 100. `search` matches the title, description or a label name. `labels`/`competitionTypes` are OR-ed: a listing needs at least one of them, and one with no entry route is dropped once a route is included. `excludeLabels`/`excludeCompetitionTypes` always win. The single `label` and `competitionType` are still accepted for older callers, and `trackingState` accepts `neutral`, `entered`, `ignored` or `all`.
 
-Response: `{ items, total, counts, labelFacets, routeFacets }`. `total` counts the listings matching every filter, `counts` has `all`/`neutral`/`entered`/`ignored` and ignores only the tracking tab, and `labelFacets`/`routeFacets` count prize types and entry routes across what the search matches, ignoring the chip rows.
+Response: `{ items, total, counts, enteredValue, labelFacets, routeFacets }`. `total` counts the listings matching every filter, `counts` has `all`/`neutral`/`entered`/`ignored` and ignores only the tracking tab, `enteredValue` is the sum of the stated prize values of the caller's Entered listings with the same scope as `counts` (listings with no stated value add nothing; 0 signed out), and `labelFacets`/`routeFacets` count prize types and entry routes across what the search matches, ignoring the chip rows.
 
 Each item carries `entryQuestions`, the ordered list `[{ "question", "answer", "kind" }]` (empty when the listing has none); the public app shows every entry in order, labelling tie-breakers. Each item also carries `siblings`: the other live listings for the same prize entered a different way, as `{ id, title, url, competitionType, competitionTypeName }`. Siblings share the promoter and end date (the Tier 2 key), so a listing missing either has none. The public app shows them as "Also on Instagram · Facebook", using the entry page's host when the type is unknown.
 
 ### POST /api/competitions/summary
 The same filters as the list (`search`, `labels`, `excludeLabels`, `competitionTypes`, `excludeCompetitionTypes`, `label`, `competitionType`, `trackingState`, `includeEnded`), with no `sort`, `limit` or `offset`; any of those sent are ignored. Anonymous callers are allowed and a token adds the user's tracking, exactly as for the list; a client-supplied `userId` is dropped.
 
-Response: `{ total, counts, labelFacets, routeFacets }`, the four values the list returns, with no rows. The list and the summary share one SQL filter (`directory_rows` and `directory_aggregates`, migration 29), so for the same filters they cannot disagree.
+Response: `{ total, counts, enteredValue, labelFacets, routeFacets }`, the five values the list returns, with no rows. The list and the summary share one SQL filter (`directory_rows` and `directory_aggregates`, migration 29), so for the same filters they cannot disagree.
 
 ### GET /api/competitions/:id
 
@@ -791,7 +792,9 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
    * **Purpose:** Adds `api_competition_captures`, which lists the capture pages (from `capture_reports`) that produced a listing, and a GIN index on `capture_reports.competitions` for it. Admin-only through read-api. Safe to re-run.
 30. **`supabase/migrations/20250101002900_tracking_server_truth.sql`**
    * **Purpose:** Moves the directory's filtering and counting into `directory_rows` and `directory_aggregates`, which `api_list_competitions` (output unchanged) and the new `api_competitions_summary` both call. Redefines `api_set_tracking` to return the listing as stored (`competition_json` for the user plus `siblings`) instead of echoing its input. Revokes execute on the new functions from `anon` and `authenticated`. Safe to re-run.
-31. **`supabase/seed.sql`**
+31. **`supabase/migrations/20250101003000_entered_value.sql`**
+   * **Purpose:** Redefines `directory_aggregates` so `api_list_competitions` and `api_competitions_summary` also return `enteredValue`, the sum of the stated prize values of the caller's Entered listings. Safe to re-run.
+32. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
 Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are twenty-seven `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 30 (`api_list_competitions`, `api_competitions_summary`, `api_set_tracking`, plus the helpers `directory_rows` and `directory_aggregates`). The services call twenty-six of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.

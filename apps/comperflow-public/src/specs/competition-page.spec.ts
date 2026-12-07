@@ -59,7 +59,7 @@ async function render(
     imports: [CompetitionPage],
     providers: [
       provideRouter([]),
-      { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => ID } } } },
+      { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => ID } }, fragment: of(null) } },
       { provide: CompetitionApiService, useValue: api },
       { provide: AuthStore, useValue: auth },
     ],

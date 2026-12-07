@@ -42,13 +42,21 @@
               @if (row.competition.entryFrequency) {
                 <span class="frequency">{{ row.competition.entryFrequency }} entry</span>
               }
-              <a
-                class="discuss"
-                [routerLink]="['/competitions', row.competition.id]"
-                data-testid="competition-details"
-                >Details &amp; comments@if (row.competition.commentsCount) {<span class="discuss__count"> ({{ row.competition.commentsCount }})</span>}</a
-              >
             </div>
+            <p class="link-row">
+              <a [routerLink]="['/competitions', row.competition.id]" data-testid="competition-details">Details</a>
+              <span class="link-row__sep" aria-hidden="true">·</span>
+              <a
+                [routerLink]="['/competitions', row.competition.id]"
+                fragment="comments"
+                data-testid="competition-comments"
+                >Comments@if (row.competition.commentsCount) {<span class="link-row__count"> ({{ row.competition.commentsCount }})</span>}</a
+              >
+              <span class="link-row__sep" aria-hidden="true">·</span>
+              <a [routerLink]="['/competitions', row.competition.id]" fragment="report" data-testid="competition-report"
+                >Report</a
+              >
+            </p>
             @if (row.competition.prizeDescription) {
               <p class="prize-line" data-testid="prize-description" [attr.title]="row.competition.prizeDescription"><span class="prize-line__label">Prize:</span> {{ row.competition.prizeDescription }}</p>
             }

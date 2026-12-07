@@ -78,6 +78,15 @@ export const AUTH_PAGE_STYLES = `
     text-align: left;
     text-decoration: underline;
   }
+  /* The way out of the auth pages, above the heading so it is the first thing offered. */
+  .back {
+    align-self: flex-start;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .back:hover {
+    text-decoration: underline;
+  }
   button:disabled {
     opacity: 0.6;
   }

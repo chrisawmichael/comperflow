@@ -117,3 +117,145 @@ a:hover {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Screen transitions, enabled in app.config.ts. Opening a competition pushes the new screen
+   in from the right; the directory (data-view-transition="back") slides back in from the left.
+   Only the root is named, so each screen moves as one piece. */
+:root {
+  --vt-duration: 260ms;
+  --vt-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --vt-old-slide: cf-slide-out-left;
+  --vt-new-slide: cf-slide-in-right;
+}
+
+:root[data-view-transition='back'] {
+  --vt-old-slide: cf-slide-out-right;
+  --vt-new-slide: cf-slide-in-left;
+}
+
+/* Behind both snapshots, so the gap a slide opens shows the page colour, not white. */
+::view-transition {
+  background: var(--color-bg-page);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--vt-duration);
+  animation-timing-function: var(--vt-ease);
+  animation-fill-mode: both;
+}
+
+::view-transition-old(root) {
+  animation-name: var(--vt-old-slide);
+}
+
+::view-transition-new(root) {
+  animation-name: var(--vt-new-slide);
+}
+
+@keyframes cf-slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes cf-slide-out-left {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes cf-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes cf-slide-out-right {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Swapping the results between table and tiles (view-swap.ts). The two views are the same
+   listings in another layout, not a step forward or back, so nothing slides: the old view fades
+   out and the new one fades in while it lifts into place. */
+:root {
+  --vt-swap-duration: 200ms;
+}
+
+:root[data-view-transition='swap'] {
+  --vt-old-slide: none;
+  --vt-new-slide: none;
+}
+
+/* One shared box for both views, so only the results fade and the toolbar above stays put. */
+:root[data-view-transition='swap'] main.results {
+  view-transition-name: results;
+}
+
+:root[data-view-transition='swap']::view-transition-group(results) {
+  animation-duration: var(--vt-swap-duration);
+  animation-timing-function: var(--vt-ease);
+}
+
+:root[data-view-transition='swap']::view-transition-old(results) {
+  animation: cf-swap-out var(--vt-swap-duration) var(--vt-ease) both;
+}
+
+:root[data-view-transition='swap']::view-transition-new(results) {
+  animation: cf-swap-in var(--vt-swap-duration) var(--vt-ease) both;
+}
+
+@keyframes cf-swap-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cf-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Theme change (libs/theme): the new theme spreads as a circle from the toggle button, which
+   passes its middle and the cover radius. The old theme stays put underneath, uncovered. */
+:root[data-theme-wipe] {
+  --vt-old-slide: none;
+  --vt-new-slide: none;
+}
+
+:root[data-theme-wipe]::view-transition-old(root) {
+  animation: none;
+}
+
+:root[data-theme-wipe]::view-transition-new(root) {
+  animation: cf-theme-wipe 350ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes cf-theme-wipe {
+  from {
+    clip-path: circle(0 at var(--theme-wipe-x) var(--theme-wipe-y));
+  }
+  to {
+    clip-path: circle(var(--theme-wipe-radius) at var(--theme-wipe-x) var(--theme-wipe-y));
+  }
+}

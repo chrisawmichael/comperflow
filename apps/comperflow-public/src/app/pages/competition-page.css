@@ -32,6 +32,52 @@
   gap: 0.65rem;
 }
 
+/* Jumps to the same three places the directory links to; sticks so the record stays navigable. */
+.jump {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0;
+  background: var(--color-bg-page);
+}
+
+.jump a {
+  padding: 0.22rem 0.62rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.jump a:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+
+.jump a.is-active {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
+}
+
+.jump__count {
+  color: var(--color-text-tertiary);
+  font-weight: 500;
+}
+
+/* Keep an anchored section clear of the sticky jump row. */
+.card,
+.comments,
+.report {
+  scroll-margin-top: 3rem;
+}
+
 .banner {
   display: flex;
   align-items: center;
@@ -302,6 +348,11 @@
   border: 1px solid transparent;
   background: var(--color-accent);
   color: var(--color-on-accent);
+}
+
+/* The report opener is the same pill as Post comment, sized to its text and on the same right edge. */
+.report__open {
+  align-self: flex-end;
 }
 
 .secondary {

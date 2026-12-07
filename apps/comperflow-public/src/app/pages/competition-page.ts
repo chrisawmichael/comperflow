@@ -1,7 +1,7 @@
 import { AccountMenu, AuthStore } from '@comperflow/auth';
 import { ThemeToggle } from '@comperflow/theme';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   MAX_COMMENT_LENGTH,
@@ -40,6 +40,10 @@ export class CompetitionPage implements OnInit {
   private readonly router = inject(Router);
   private readonly pageMeta = inject(PageMetaService);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** Which section the jump links mark as current; the top of the record when nothing is chosen. */
+  private readonly fragment = toSignal(this.route.fragment, { initialValue: null });
+  protected readonly section = computed(() => this.fragment() ?? 'details');
 
   protected readonly detail = signal<CompetitionDetailResponse | null>(null);
   protected readonly competition = computed(() => this.detail()?.competition ?? null);

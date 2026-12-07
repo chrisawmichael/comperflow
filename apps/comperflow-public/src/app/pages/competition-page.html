@@ -26,7 +26,17 @@
       <span class="visually-hidden">Loading the competition</span>
     </div>
   } @else if (competition(); as item) {
-    <article class="card" data-testid="competition-detail">
+    <nav class="jump" aria-label="On this page">
+      <a routerLink="." fragment="details" [class.is-active]="section() === 'details'" data-testid="jump-details"
+        >Details</a
+      >
+      <a routerLink="." fragment="comments" [class.is-active]="section() === 'comments'" data-testid="jump-comments"
+        >Comments@if (comments().length) {<span class="jump__count"> ({{ comments().length }})</span>}</a
+      >
+      <a routerLink="." fragment="report" [class.is-active]="section() === 'report'" data-testid="jump-report">Report</a>
+    </nav>
+
+    <article class="card" id="details" data-testid="competition-detail">
       <div class="card__top">
         @for (label of item.labels; track label.slug) {
           <span class="category" data-testid="detail-label">{{ label.name }}</span>
@@ -90,7 +100,7 @@
       >
     </article>
 
-    <section class="comments" aria-labelledby="comments-heading">
+    <section class="comments" id="comments" aria-labelledby="comments-heading">
       <h2 id="comments-heading" data-testid="comments-heading">
         Comments <span class="count" data-testid="comment-count">{{ comments().length }}</span>
       </h2>
@@ -172,20 +182,23 @@
       }
     </section>
 
-    <section class="report" aria-labelledby="report-heading">
+    <section class="report" id="report" aria-labelledby="report-heading">
       <h2 id="report-heading">Something wrong with this listing?</h2>
 
       @if (reported()) {
         <p class="empty" data-testid="report-sent">
           Thanks — your report is with us. We check every one before the next capture.
         </p>
-      } @else if (!reporting()) {
-        <p>
-          Wrong prize, a broken entry link or a closing date that has moved?
-          <button type="button" class="link" (click)="reporting.set(true)" data-testid="open-report">
-            Report a problem
-          </button>
+      } @else if (!auth.isAuthenticated()) {
+        <p class="sign-in" data-testid="report-sign-in">
+          Reporting needs an account.
+          <button type="button" class="link" (click)="signIn()">Sign in to report a problem</button>
         </p>
+      } @else if (!reporting()) {
+        <p>Wrong prize, a broken entry link or a closing date that has moved?</p>
+        <button type="button" class="primary report__open" data-testid="open-report" (click)="reporting.set(true)">
+          Report a problem
+        </button>
       } @else {
         <form class="report__form" (submit)="$event.preventDefault(); submitReport()">
           <fieldset>

@@ -111,13 +111,14 @@ thead th.col-track,
 }
 .category {
   display: inline-block;
+  /* Wrap a long prize type inside the cell instead of running past it. */
+  max-width: 100%;
   padding: 0.18rem 0.5rem;
   border-radius: var(--radius-sm);
   background: var(--color-bg-inset);
   border: 1px solid var(--color-border-subtle);
   color: var(--color-text-secondary);
   font-size: 0.72rem;
-  white-space: nowrap;
 }
 
 .cell-date {
@@ -264,19 +265,31 @@ kbd {
   }
 }
 
-.discuss {
-  color: var(--color-accent);
+.link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0 0;
   font-size: 0.72rem;
+}
+
+.link-row a {
+  color: var(--color-accent);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.discuss:hover {
+.link-row a:hover {
   text-decoration: underline;
 }
 
-.discuss__count {
+.link-row__sep {
+  color: var(--color-text-tertiary);
+}
+
+.link-row__count {
   color: var(--color-text-tertiary);
   font-weight: 500;
 }

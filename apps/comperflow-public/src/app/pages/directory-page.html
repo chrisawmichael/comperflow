@@ -25,7 +25,7 @@
       <cf-account-menu accountLink="/account" />
       <span class="sync__label" data-testid="sync-status">{{ store.syncLabel() }}</span>
       <button type="button" class="sync__button" data-testid="refresh" [disabled]="store.loading()" (click)="store.refresh()">
-        {{ store.loading() ? 'Refreshing…' : 'Refresh' }}
+        Refresh
       </button>
     </div>
   </header>
@@ -111,7 +111,7 @@
   </main>
 
   <footer class="footer">
-    <p>ComperFlow · UK competitions, verified before publication.</p>
-    <p class="footer__meta">Prices and closing dates are checked on ingestion. Always read the promoter's terms.</p>
+    <p>ComperFlow · UK competitions.</p>
+    <p class="footer__meta">Always read the promoter's terms.</p>
   </footer>
 </div>

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { THEME_OPTIONS, ThemeService } from './theme.service';
+import { THEME_OPTIONS, ThemeService, type ThemePreference } from './theme.service';
 
 /** System / Light / Dark switch. Styled with semantic tokens only. */
 @Component({
@@ -14,7 +14,7 @@ import { THEME_OPTIONS, ThemeService } from './theme.service';
           [attr.data-testid]="'theme-' + option.value"
           [attr.aria-pressed]="theme.preference() === option.value"
           [class.is-active]="theme.preference() === option.value"
-          (click)="theme.set(option.value)"
+          (click)="pick(option.value, $event)"
         >
           {{ option.label }}
         </button>
@@ -50,4 +50,10 @@ import { THEME_OPTIONS, ThemeService } from './theme.service';
 export class ThemeToggle {
   protected readonly theme = inject(ThemeService);
   protected readonly options = THEME_OPTIONS;
+
+  /** The wipe opens from the middle of the button pressed, keyboard activation included. */
+  protected pick(preference: ThemePreference, event: MouseEvent): void {
+    const rect = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+    this.theme.set(preference, rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined);
+  }
 }

@@ -1,4 +1,4 @@
-import { computed, effect, inject } from '@angular/core';
+import { computed, effect, inject, Injector } from '@angular/core';
 import { AuthStore } from '@comperflow/auth';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
@@ -19,6 +19,7 @@ import {
   type TrackingCounts,
   type TrackingState,
 } from '@comperflow/shared-models';
+import { crossFadeResults } from '../results-cross-fade';
 import { CompetitionApiService } from '../services/competition-api.service';
 import { withReplacedCompetition } from '../signals/tracking-update';
 import {
@@ -184,6 +185,7 @@ export const CompetitionStore = signalStore(
   withMethods((store) => {
     const api = inject(CompetitionApiService);
     const auth = inject(AuthStore);
+    const injector = inject(Injector);
     // The user id is part of the request so a sign-in or sign-out reloads the list. It is not sent to the API.
     // Nothing is requested until a page has called load() and the stored session has been applied.
     // Every filter is part of the request: the API filters, sorts and pages.
@@ -242,18 +244,23 @@ export const CompetitionStore = signalStore(
         tap(() => patchState(store, { loading: true, error: null })),
         switchMap(({ tick: _tick, userId: _userId, ...filters }) =>
           api.listCompetitions({ ...filters, limit: MAX_LIST_LIMIT }).pipe(
+            // The results cross-fade into the new filter's listings rather than snapping.
             tap((response) =>
-              patchState(store, {
-                _catalogue: response.items,
-                total: response.total,
-                counts: response.counts,
-                // An API older than migration 30 sends no enteredValue: show £0, not £NaN.
-                enteredValue: response.enteredValue ?? 0,
-                labelFacets: response.labelFacets,
-                routeFacets: response.routeFacets,
-                lastSyncedAt: new Date(),
-                loading: false,
-              }),
+              crossFadeResults(
+                () =>
+                  patchState(store, {
+                    _catalogue: response.items,
+                    total: response.total,
+                    counts: response.counts,
+                    // An API older than migration 30 sends no enteredValue: show £0, not £NaN.
+                    enteredValue: response.enteredValue ?? 0,
+                    labelFacets: response.labelFacets,
+                    routeFacets: response.routeFacets,
+                    lastSyncedAt: new Date(),
+                    loading: false,
+                  }),
+                injector,
+              ),
             ),
             catchError(() => {
               patchState(store, {

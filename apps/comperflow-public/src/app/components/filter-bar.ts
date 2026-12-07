@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, computed, inject, signal } from '@angular/core';
 import { CompetitionStore, type ChipOption } from '../store/competition-store';
+import { crossFadeResults } from '../results-cross-fade';
 import { FilterChips } from './filter-chips';
 import type { TrackingFilter, ViewMode } from '../models/view';
 
@@ -28,6 +29,7 @@ function joinAnd(items: readonly string[]): string {
 })
 export class FilterBar {
   protected readonly store = inject(CompetitionStore);
+  private readonly injector = inject(Injector);
   protected readonly hintDismissed = signal(globalThis.localStorage?.getItem(CHIP_HINT_KEY) === 'true');
   /** Plain-words summary of the chip filters, e.g. "Showing Cash or Tech, via Gleam · Hiding Instagram". */
   protected readonly chipSummary = computed(() => {
@@ -67,6 +69,9 @@ export class FilterBar {
   }
 
   protected setView(mode: ViewMode): void {
-    this.store.setViewMode(mode);
+    if (mode === this.store.viewMode()) {
+      return;
+    }
+    crossFadeResults(() => this.store.setViewMode(mode), this.injector);
   }
 }

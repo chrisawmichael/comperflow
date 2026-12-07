@@ -12,10 +12,10 @@ import { AuthStore } from './auth-store';
   providers: [AccountStore],
   template: `
     <section class="card" data-testid="account-page">
+      <a class="link back" routerLink="/" data-testid="back-to-directory">← All competitions</a>
       @if (store.deleted()) {
         <h1>Account deleted</h1>
         <p data-testid="account-deleted">Your account and its data have been deleted.</p>
-        <a class="link" routerLink="/">Back to the directory</a>
       } @else {
         <h1>Your account</h1>
         <p data-testid="account-email">{{ auth.email() }}</p>

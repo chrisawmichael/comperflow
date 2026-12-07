@@ -1,4 +1,5 @@
-import { Injectable, effect, signal } from '@angular/core';
+import { Injectable, Injector, inject, signal } from '@angular/core';
+import { startThemeWipe, type WipeOrigin } from './theme-swap';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -28,33 +29,42 @@ function readStored(): ThemePreference {
  * force a theme by setting `data-theme` on <html>, which the stylesheet's
  * `color-scheme` rules and light-dark() tokens respond to. The choice is stored
  * in localStorage under `cf-theme`, and index.html applies it before first paint.
+ *
+ * The write is synchronous so a theme change can be applied inside a view transition.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
   readonly preference = signal<ThemePreference>(readStored());
+  private readonly injector = inject(Injector);
 
   constructor() {
-    effect(() => {
-      const preference = this.preference();
-      const root = document.documentElement;
-      if (preference === 'system') {
-        delete root.dataset['theme'];
-      } else {
-        root.dataset['theme'] = preference;
-      }
-      try {
-        if (preference === 'system') {
-          localStorage.removeItem(THEME_STORAGE_KEY);
-        } else {
-          localStorage.setItem(THEME_STORAGE_KEY, preference);
-        }
-      } catch {
-        // Storage can be blocked; the choice then lasts for this session only.
-      }
-    });
+    this.apply(this.preference());
   }
 
-  set(preference: ThemePreference): void {
+  /** `origin` is the toggle button's middle: the new theme wipes out from it. */
+  set(preference: ThemePreference, origin?: WipeOrigin): void {
+    if (preference === this.preference()) {
+      return;
+    }
+    startThemeWipe(() => this.apply(preference), origin, this.injector);
+  }
+
+  private apply(preference: ThemePreference): void {
     this.preference.set(preference);
+    const root = document.documentElement;
+    if (preference === 'system') {
+      delete root.dataset['theme'];
+    } else {
+      root.dataset['theme'] = preference;
+    }
+    try {
+      if (preference === 'system') {
+        localStorage.removeItem(THEME_STORAGE_KEY);
+      } else {
+        localStorage.setItem(THEME_STORAGE_KEY, preference);
+      }
+    } catch {
+      // Storage can be blocked; the choice then lasts for this session only.
+    }
   }
 }

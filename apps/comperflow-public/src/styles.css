@@ -193,7 +193,7 @@ a:hover {
    listings in another layout, not a step forward or back, so nothing slides: the old view fades
    out and the new one fades in while it lifts into place. */
 :root {
-  --vt-swap-duration: 200ms;
+  --vt-swap-duration: 280ms;
 }
 
 :root[data-view-transition='swap'] {
@@ -220,42 +220,52 @@ a:hover {
 }
 
 @keyframes cf-swap-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
   to {
     opacity: 0;
+    transform: scale(0.985);
   }
 }
 
+/* Opposite scales plus a lift: the outgoing layout settles away while the new one settles in,
+   which is what makes a swap read as a swap when both views hold the same listings. */
 @keyframes cf-swap-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(14px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
-/* Theme change (libs/theme): the new theme spreads as a circle from the toggle button, which
-   passes its middle and the cover radius. The old theme stays put underneath, uncovered. */
-:root[data-theme-wipe] {
+/* Theme change (libs/theme): a soft cross-fade, so the swap costs the eye nothing. The screen
+   slide is cancelled here, otherwise its keyframes would run underneath the fade. */
+:root[data-theme-fade] {
   --vt-old-slide: none;
   --vt-new-slide: none;
 }
 
-:root[data-theme-wipe]::view-transition-old(root) {
-  animation: none;
+:root[data-theme-fade]::view-transition-old(root) {
+  animation: cf-theme-fade-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-:root[data-theme-wipe]::view-transition-new(root) {
-  animation: cf-theme-wipe 350ms cubic-bezier(0.4, 0, 0.2, 1) both;
+:root[data-theme-fade]::view-transition-new(root) {
+  animation: cf-theme-fade-in 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-@keyframes cf-theme-wipe {
-  from {
-    clip-path: circle(0 at var(--theme-wipe-x) var(--theme-wipe-y));
-  }
+@keyframes cf-theme-fade-out {
   to {
-    clip-path: circle(var(--theme-wipe-radius) at var(--theme-wipe-x) var(--theme-wipe-y));
+    opacity: 0;
+  }
+}
+
+@keyframes cf-theme-fade-in {
+  from {
+    opacity: 0;
   }
 }

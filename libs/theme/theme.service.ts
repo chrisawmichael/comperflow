@@ -1,5 +1,5 @@
 import { Injectable, Injector, inject, signal } from '@angular/core';
-import { startThemeWipe, type WipeOrigin } from './theme-swap';
+import { startThemeChange } from './theme-transition';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -41,12 +41,11 @@ export class ThemeService {
     this.apply(this.preference());
   }
 
-  /** `origin` is the toggle button's middle: the new theme wipes out from it. */
-  set(preference: ThemePreference, origin?: WipeOrigin): void {
+  set(preference: ThemePreference): void {
     if (preference === this.preference()) {
       return;
     }
-    startThemeWipe(() => this.apply(preference), origin, this.injector);
+    startThemeChange(() => this.apply(preference), this.injector);
   }
 
   private apply(preference: ThemePreference): void {

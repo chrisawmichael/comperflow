@@ -109,21 +109,23 @@ a {
   }
 }
 
-/* Theme change (libs/theme): the new theme spreads as a circle from the toggle button, which
-   passes its middle and the cover radius. The old theme stays put underneath, uncovered. */
-:root[data-theme-wipe]::view-transition-old(root) {
-  animation: none;
+/* Theme change (libs/theme): a soft cross-fade, so the swap costs the eye nothing. */
+:root[data-theme-fade]::view-transition-old(root) {
+  animation: cf-theme-fade-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-:root[data-theme-wipe]::view-transition-new(root) {
-  animation: cf-theme-wipe 350ms cubic-bezier(0.4, 0, 0.2, 1) both;
+:root[data-theme-fade]::view-transition-new(root) {
+  animation: cf-theme-fade-in 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-@keyframes cf-theme-wipe {
-  from {
-    clip-path: circle(0 at var(--theme-wipe-x) var(--theme-wipe-y));
-  }
+@keyframes cf-theme-fade-out {
   to {
-    clip-path: circle(var(--theme-wipe-radius) at var(--theme-wipe-x) var(--theme-wipe-y));
+    opacity: 0;
+  }
+}
+
+@keyframes cf-theme-fade-in {
+  from {
+    opacity: 0;
   }
 }

@@ -26,16 +26,6 @@
       <span class="visually-hidden">Loading the competition</span>
     </div>
   } @else if (competition(); as item) {
-    <nav class="jump" aria-label="On this page">
-      <a routerLink="." fragment="details" [class.is-active]="section() === 'details'" data-testid="jump-details"
-        >Details</a
-      >
-      <a routerLink="." fragment="comments" [class.is-active]="section() === 'comments'" data-testid="jump-comments"
-        >Comments@if (comments().length) {<span class="jump__count"> ({{ comments().length }})</span>}</a
-      >
-      <a routerLink="." fragment="report" [class.is-active]="section() === 'report'" data-testid="jump-report">Report</a>
-    </nav>
-
     <article class="card" id="details" data-testid="competition-detail">
       <div class="card__top">
         @for (label of item.labels; track label.slug) {

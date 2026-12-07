@@ -133,21 +133,6 @@
   text-transform: uppercase;
 }
 
-.stats__hint {
-  flex: 1 1 16rem;
-  align-self: center;
-  margin: 0;
-  padding-left: 0.5rem;
-  color: var(--color-text-secondary);
-  font-size: 0.76rem;
-  line-height: 1.45;
-}
-
-.stats__hint strong {
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-
 .results {
   display: flex;
   flex-direction: column;
@@ -257,10 +242,6 @@
 }
 
 @media (max-width: 620px) {
-  .stats__hint {
-    display: none;
-  }
-
   .stat {
     min-width: 4.6rem;
     border-right: 0;

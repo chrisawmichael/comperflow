@@ -34,7 +34,7 @@ import {
 
 const VIEW_MODE_KEY = 'comperflow:view-mode';
 /** Typing waits longer than a click. A flush (Enter, blur, Refresh) sends at once. */
-const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_DEBOUNCE_MS = 400;
 const FILTER_DEBOUNCE_MS = 150;
 
 export type ChipKind = 'labels' | 'routes';

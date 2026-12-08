@@ -171,7 +171,8 @@ Rules:
   cars also covers bikes, scooters and other transport; books also covers films, music and magazine subscriptions; fashion covers clothing, accessories and jewellery.
   When no label fits the main prize, use other. Never pick a label because it is the closest; a label that does not describe the prize is wrong.
 - suggestedLabel: only when labels includes other, a short category name (one to three words, for example Weddings or Property) that would have fitted the prize; otherwise null. Do not repeat a name already in the label list.
-- promoter is the brand or organisation running the competition (e.g. "${EXAMPLE_PROMOTER}"), or null when the page does not say. Never use the forum poster's username.
+- promoter is the brand or organisation running the competition (e.g. "${EXAMPLE_PROMOTER}"), or null when the page text does not name it. Never use the forum poster's username.
+  Never work a promoter out from a link's web address or from what you know about a website: a name the page text does not contain is a guess.
 - endDate must be an ISO date (YYYY-MM-DD), or null when the page states none. When the page gives a day and month without a year, use the next time that date occurs on or after today.
 - prizeDescription names the prize itself, as the page describes it (for example "${EXAMPLE_PRIZE}" or "${EXAMPLE_CASH_PRIZE}"), or null when the page does not say.
   When the page lists what the prize includes, keep every item it names, with its quantity and its own name or title, in one or two plain sentences,
@@ -184,7 +185,9 @@ Rules:
 ${DRAFT_EXTRA_PROMPT_RULES}
 - forum is the forum name and slug (lower-case, hyphenated) for "forum" pages, otherwise null.
 - Never invent a prize, date or URL. Copy what the page says.
-- title is the public name of the competition, written as the promoter would: the prize, and the brand when it helps (for example "${EXAMPLE_TITLE}").
+- title is the public name of the competition, written as the promoter would: the prize, and the brand when it helps and the page text names it (for example "${EXAMPLE_TITLE}").
+  Never add a brand, magazine or website name the page text does not contain, and never work one out from a link's web address.
+  When the page has several competitions, take each title from the text about that competition, not from the page title or the thread headline that covers them all.
   For a "forum" page do not copy the thread title. Drop forum conventions such as an "E: 21/12" end-date prefix, tags like (MD), (Daily) or (Weekly),
   poster names, and any mention of the forum, the thread or who posted it. Neither title nor description may reveal that the competition was found on a forum.
 - Some posts offer several ways to enter the same competition (for example "IG/FB" for Instagram and Facebook). Return one item per entry route. Each item has its own
@@ -413,14 +416,16 @@ function toDraft(
     `${title} ${description} ${typeof record['prizeDescription'] === 'string' ? record['prizeDescription'] : ''}`,
   );
   const extras = parseDraftExtras(record);
+  const modelPromoter = withoutExample(nullableText(record['promoter'])?.slice(0, 200) ?? null, [EXAMPLE_PROMOTER], page.text);
+  const promoter = modelPromoter !== null && namedOnPage(modelPromoter, page) ? modelPromoter : null;
   const frequency = normalizeFrequency(
     typeof record['entryFrequency'] === 'string' ? record['entryFrequency'] : '',
   );
 
   return {
     draft: {
-      title,
-      promoter: withoutExample(nullableText(record['promoter'])?.slice(0, 200) ?? null, [EXAMPLE_PROMOTER], page.text),
+      title: withoutUnstatedBracket(title, page),
+      promoter,
       description,
       url: link.url,
       endDate: toIsoDate(record['endDate']),
@@ -491,6 +496,50 @@ function isOffSiteLinkOnPage(candidate: string, page: CapturedPage): boolean {
   const pageSite = siteOf(page.url);
   return site !== null && pageSite !== null && site !== pageSite && page.text.includes(candidate);
 }
+/** Words that say what kind of organisation a promoter is, not which one. */
+const PROMOTER_FILLER = new Set(['the', 'and', 'ltd', 'limited', 'plc', 'llp', 'inc', 'co', 'uk', 'group', 'magazine']);
+
+/** Lower-case words, apostrophes dropped so "Woman's" and "Womans" are one word. */
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/['’‘`]/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 0);
+}
+
+/**
+ * True when the page text or title contains every distinctive word of the promoter as a whole word.
+ * Web addresses do not count, so a brand the model worked out from a link ("Woman & Home" from
+ * womanmagazine.co.uk and womansweekly.com) is not on the page.
+ */
+export function namedOnPage(promoter: string, page: Pick<CapturedPage, 'text' | 'title'>): boolean {
+  const words = wordsOf(promoter).filter((word) => !PROMOTER_FILLER.has(word));
+  if (words.length === 0) {
+    return true;
+  }
+  // Web addresses are left out: a brand in a link's address is exactly the guess this rejects.
+  const text = `${page.title} ${page.text.slice(0, MAX_CAPTURE_TEXT_CHARS)}`.replace(/(?:https?:\/\/|mailto:)[^\s)\]*]+/gi, ' ');
+  const onPage = new Set(wordsOf(text));
+  return words.every((word) => onPage.has(word));
+}
+
+/** Bracketed title endings the capture itself adds for an entry route ("(Instagram)"); the page may only say "IG". */
+const ROUTE_WORDS = new Set(['instagram', 'facebook', 'twitter', 'x', 'tiktok', 'youtube', 'threads', 'gleam', 'rafflecopter', 'email', 'text', 'post', 'postal', 'app', 'website', 'online', 'web']);
+
+/**
+ * The title without a trailing "(…)" whose words the page never states, such as a brand the model
+ * worked out from the entry link's address. An entry-route bracket is kept.
+ */
+function withoutUnstatedBracket(title: string, page: Pick<CapturedPage, 'text' | 'title'>): string {
+  const match = /\s*[(\[]([^()\[\]]+)[)\]]\s*$/.exec(title);
+  if (!match || wordsOf(match[1]).some((word) => ROUTE_WORDS.has(word)) || namedOnPage(match[1], page)) {
+    return title;
+  }
+  const trimmed = title.slice(0, match.index).trim();
+  return trimmed.length >= 3 ? trimmed : title;
+}
+
 /** Null when the value is a prompt example the page does not contain; otherwise the value. */
 function withoutExample(value: string | null, examples: readonly string[], pageText: string): string | null {
   return isCopiedExample(value, examples, pageText) ? null : value;
@@ -657,6 +706,64 @@ export async function keepWorkingEntryUrls(
   );
 }
 
+/** Most entry pages one capture reads for their titles. */
+export const MAX_ENTRY_TITLE_READS = 10;
+
+function titleKey(title: string): string {
+  return title.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Gives listings that share a title the entry page's own title. A forum post that lists one prize
+ * on several websites names it once, so the model gives every link the same name; the pages
+ * themselves say which site's competition each one is. Only those listings are read, at most
+ * MAX_ENTRY_TITLE_READS of them, and a page that cannot be read keeps the title it had.
+ */
+export async function useEntryPageTitles(
+  drafts: readonly ExtractedCompetitionDraft[],
+  read?: (url: string) => Promise<string | null>,
+  onWarning?: (message: string) => void,
+): Promise<ExtractedCompetitionDraft[]> {
+  if (!read || drafts.length < 2) {
+    return [...drafts];
+  }
+  const counts = new Map<string, number>();
+  for (const draft of drafts) {
+    counts.set(titleKey(draft.title), (counts.get(titleKey(draft.title)) ?? 0) + 1);
+  }
+  let reads = 0;
+  const wanted = drafts.map((draft) => {
+    const shared = (counts.get(titleKey(draft.title)) ?? 0) > 1 && /^https?:\/\//i.test(draft.url);
+    if (!shared || reads >= MAX_ENTRY_TITLE_READS) {
+      return false;
+    }
+    reads += 1;
+    return true;
+  });
+  let unread = 0;
+  const out = await Promise.all(
+    drafts.map(async (draft, index) => {
+      if (!wanted[index]) {
+        return draft;
+      }
+      const pageTitle = await read(draft.url).catch(() => null);
+      const title = pageTitle ? cleanListingTitle(pageTitle).slice(0, 300) : '';
+      if (!title) {
+        unread += 1;
+        return draft;
+      }
+      return { ...draft, title };
+    }),
+  );
+  if (unread > 0) {
+    onWarning?.(
+      `${unread} listing${unread === 1 ? '' : 's'} on this page share${unread === 1 ? 's' : ''} a title with another, and ` +
+        `${unread === 1 ? 'its entry page' : 'their entry pages'} could not be read for a better one.`,
+    );
+  }
+  return out;
+}
+
 export interface CaptureDependencies {
   readonly llm: LlmProvider;
   /**
@@ -681,6 +788,11 @@ export interface CaptureDependencies {
    * Only links that lost tracking parameters are checked.
    */
   readonly checkEntryUrl?: (url: string) => Promise<boolean>;
+  /**
+   * Reads an entry page's own title, for listings on the page that would otherwise share one.
+   * Absent means titles are kept as the model wrote them. Resolves null when there is none.
+   */
+  readonly readEntryTitle?: (url: string) => Promise<string | null>;
   readonly onWarning?: (message: string) => void;
   readonly maxCompetitions?: number;
   /** Reply budget for the page analysis call; CAPTURE_MAX_TOKENS by default. */
@@ -736,10 +848,12 @@ export async function capturePage(page: CapturedPage, deps: CaptureDependencies)
     maxCompetitions,
   });
   const warnings = captureWarnings(page, analysis, maxCompetitions);
-  const drafts = await keepWorkingEntryUrls(analysis.competitions, analysis.originalUrls, deps.checkEntryUrl, (message) => {
+  const warn = (message: string): void => {
     warnings.push(message);
     deps.onWarning?.(message);
-  });
+  };
+  const working = await keepWorkingEntryUrls(analysis.competitions, analysis.originalUrls, deps.checkEntryUrl, warn);
+  const drafts = await useEntryPageTitles(working, deps.readEntryTitle, warn);
   const captured: CapturedListing[] = [];
   const errors: string[] = [];
   const source = analysis.pageType === 'forum' ? 'extension-forum' : 'extension';

@@ -29,6 +29,8 @@ interface Case {
   readonly noQuestions?: boolean;
   /** How many listings the page must produce (one entry page with several puzzles is one). */
   readonly listings?: number;
+  /** Lower-case names no listing's title or promoter may contain, because the page never states them. */
+  readonly invented?: readonly string[];
 }
 
 const fixture = (file: string): CapturedPage =>
@@ -87,6 +89,17 @@ const CASES: readonly Case[] = [
     listings: 1,
   },
   {
+    // One prize on six magazine websites, one bare link each: six listings, and no brand worked out from the addresses.
+    name: 'beanbag-sites',
+    page: fixture('mse-beanbag-sites.json'),
+    pageType: 'forum',
+    entryUrl: 'https://comps.womansownmagazine.co.uk/competition/ten_icon_beanbag_kids_cosy_combinations',
+    prizeWords: ['beanbag'],
+    answers: ['polystyrene beads'],
+    listings: 6,
+    invented: ['woman & home', 'woman and home'],
+  },
+  {
     // The promoter's own page: the entry URL is the page itself, and its links stay on its own site.
     name: 'skye',
     page: fixture('food-and-travel-skye.json'),
@@ -138,6 +151,12 @@ for (const item of selected) {
         const missingAnswers = (item.answers ?? []).filter((answer) => !given.some((value) => value.includes(answer)));
         if (missingAnswers.length > 0) {
           problems.push(`answers lack ${missingAnswers.join(', ')}: ${JSON.stringify(first.entryQuestions)}`);
+        }
+        const guessed = analysis.competitions.flatMap((listing) =>
+          (item.invented ?? []).filter((name) => `${listing.title} ${listing.promoter ?? ''}`.toLowerCase().includes(name)),
+        );
+        if (guessed.length > 0) {
+          problems.push(`invented ${[...new Set(guessed)].join(', ')}`);
         }
         const prize = (first.prizeDescription ?? '').toLowerCase();
         const missing = item.prizeWords.filter((word) => !prize.includes(word));

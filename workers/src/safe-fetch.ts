@@ -214,6 +214,11 @@ async function defaultResolve(hostname: string): Promise<readonly ResolvedAddres
   return dnsLookup(hostname, { all: true, verbatim: true });
 }
 
+/**
+ * Names the reader in the usual crawler form. Some publishers answer 403 to a user agent that does
+ * not start with "Mozilla/5.0 (compatible; …)", which blocked both entry titles and terms.
+ */
+const USER_AGENT = 'Mozilla/5.0 (compatible; ComperFlow/1.0)';
 function defaultTransport(hop: HopRequest): Promise<HopResponse> {
   const send = hop.url.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise<HopResponse>((resolve, reject) => {
@@ -223,7 +228,7 @@ function defaultTransport(hop: HopRequest): Promise<HopResponse> {
         port: hop.url.port === '' ? undefined : Number(hop.url.port),
         path: `${hop.url.pathname}${hop.url.search}`,
         method: 'GET',
-        headers: { accept: 'text/html,text/plain;q=0.9', 'user-agent': 'comperflow-terms-reader' },
+        headers: { accept: 'text/html,text/plain;q=0.9', 'user-agent': USER_AGENT },
         signal: hop.signal,
         // Pin the connection to the address that passed the check.
         lookup: (_hostname, lookupOptions, callback) => {

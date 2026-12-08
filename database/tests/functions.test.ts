@@ -273,7 +273,7 @@ describe('api_ingest_competition — dedup funnel', () => {
         title: 'Totally different wording',
         promoter: 'acme foods ltd.',
         endDate: '2099-12-31',
-        url: 'https://other.example.com/promoter-b',
+        url: 'https://www.dbtest.example.com/promoter-b',
       }),
     });
     assert.equal(same.decision, 'merged');
@@ -341,6 +341,72 @@ describe('api_ingest_competition — dedup funnel', () => {
     assert.equal(distinct.tier, null);
   });
 
+  it('never merges listings whose entry links are on different websites (tiers 2 and 3)', async () => {
+    // One prize run by a publisher on several of its sites: each site has its own form and draw.
+    const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-site-a',
+      draft: draft({
+        title: 'Win a kids beanbag',
+        promoter: 'Site Publisher Ltd',
+        endDate: '2099-10-31',
+        url: 'https://comps.site-one.example.com/beanbag/1.php',
+      }),
+      embedding: embedding(3),
+    });
+    const otherSite = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-site-b',
+      draft: draft({
+        title: 'Win a kids beanbag',
+        promoter: 'Site Publisher Ltd',
+        endDate: '2099-10-31',
+        url: 'https://comps.site-two.example.com/beanbag/2.php',
+      }),
+      embedding: embedding(3),
+    });
+    assert.equal(otherSite.decision, 'inserted');
+    assert.notEqual(otherSite.competitionId, first.competitionId);
+    // Subdomains are compared whole: another host on the same domain is another site.
+    const otherHost = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-site-c',
+      draft: draft({
+        title: 'Win a kids beanbag',
+        promoter: 'Site Publisher Ltd',
+        endDate: '2099-10-31',
+        url: 'https://competitions.site-one.example.com/beanbag/3.php',
+      }),
+      embedding: embedding(3),
+    });
+    assert.equal(otherHost.decision, 'inserted');
+    // The same site, ignoring www., still merges.
+    const sameSite = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-site-d',
+      draft: draft({
+        title: 'Win a kids beanbag',
+        promoter: 'Site Publisher Ltd',
+        endDate: '2099-10-31',
+        url: 'https://www.comps.site-one.example.com/beanbag/4.php',
+      }),
+      embedding: embedding(3),
+    });
+    assert.equal(sameSite.decision, 'merged');
+    assert.equal(sameSite.competitionId, first.competitionId);
+  });
+  it('reads the website of http(s) and mailto: links', async () => {
+    const sites = await db.query<{ web: string | null; mail: string | null; same: boolean; differ: boolean }>(
+      `SELECT entry_site('https://www.Example.com/a?b=1') AS web,
+              entry_site('mailto:enter@Prizes.example.com?subject=WIN') AS mail,
+              same_entry_site('https://example.com/a', 'https://www.example.com/b') AS same,
+              same_entry_site('https://a.example.com/x', 'https://b.example.com/x') AS differ`,
+    );
+    assert.equal(sites.rows[0].web, 'example.com');
+    assert.equal(sites.rows[0].mail, 'prizes.example.com');
+    assert.equal(sites.rows[0].same, true);
+    assert.equal(sites.rows[0].differ, false);
+  });
   it('rejects embeddings of the wrong dimension', async () => {
     await assert.rejects(
       call('api_ingest_competition', {

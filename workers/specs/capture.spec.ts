@@ -11,11 +11,14 @@ import {
   captureWarnings,
   capturePage,
   cleanListingTitle,
+  MAX_ENTRY_TITLE_READS,
   enrichDraftFromTerms,
+  namedOnPage,
   parsePageAnalysis,
   parseSuggestedLabel,
   resolveCaptureMaxTokens,
   resolveCaptureTimeoutMs,
+  useEntryPageTitles,
 } from '../src/capture';
 import { LlmTruncatedError } from '../src/llm-types';
 import { DraftQueuedError } from '../src/outbox-flusher';
@@ -1305,5 +1308,132 @@ describe('a poster remark that mentions answers (uDiscover vinyl thread)', () =>
   it('does not use the test page\'s own remark as a prompt example', () => {
     const prompt = buildPageAnalysisPrompt({ url: 'https://example.com/', title: 'T', text: 'x' });
     assert.doesNotMatch(prompt, /white on white/);
+  });
+});
+describe('one prize on several websites (MSE beanbag thread)', () => {
+  const thread = JSON.parse(
+    readFileSync(new URL('./fixtures/mse-beanbag-sites.json', import.meta.url), 'utf8'),
+  ) as { url: string; title: string; text: string };
+  const links = [...thread.text.matchAll(/\*\*(https:\/\/[^*]+)\*\*/g)].map((match) => match[1]);
+  // What the model returned for this thread: the headline for every link, and a brand the page never names.
+  const modelReply = JSON.stringify({
+    pageType: 'forum',
+    reason: 'thread',
+    forum: { name: 'MoneySavingExpert', slug: 'moneysavingexpert' },
+    competitions: links.map((url) => ({
+      title: 'Win Ten icon beanbag kids cosy combinations (Woman & Home)',
+      promoter: 'Woman & Home',
+      description: '',
+      url,
+      endDate: '2027-01-05',
+      labels: ['home-garden'],
+      entryFrequency: 'daily',
+      prizeValue: null,
+      prizeDescription: 'Ten icon beanbag kids cosy combinations',
+      entryQuestions: [{ question: 'What is traditionally found inside a beanbag?', answer: 'Polystyrene beads', kind: 'question' }],
+    })),
+  });
+
+  it('keeps all six links as listings', () => {
+    assert.equal(links.length, 6);
+    assert.equal(parsePageAnalysis(modelReply, thread).competitions.length, 6);
+  });
+  it('drops a promoter the page never names, and the brand bracket made from it', () => {
+    const parsed = parsePageAnalysis(modelReply, thread);
+    for (const draft of parsed.competitions) {
+      assert.equal(draft.promoter, null);
+      assert.equal(draft.title, 'Win Ten icon beanbag kids cosy combinations');
+    }
+  });
+  it('keeps a promoter the page names, however it is punctuated', () => {
+    assert.equal(namedOnPage("Woman's Own", { title: 'T', text: 'Win with Woman’s Own magazine' }), true);
+    assert.equal(namedOnPage('Boots UK Ltd', { title: 'T', text: 'Win a Boots voucher' }), true);
+    assert.equal(namedOnPage('Woman & Home', thread), false);
+    // A brand inside a web address is not named on the page.
+    assert.equal(namedOnPage('Whatsontv', { title: 'T', text: 'https://comps.whatsontv.co.uk/win' }), false);
+  });
+  it('tells the model not to work a brand out from a web address', () => {
+    const prompt = buildPageAnalysisPrompt(thread);
+    assert.match(prompt, /Never work a promoter out from a link's web address/);
+    assert.match(prompt, /take each title from the text about that competition/);
+  });
+  it('gives each listing its entry page title, and sends those titles to ingest', async () => {
+    const titles: string[] = [];
+    const embedded: string[] = [];
+    const read: string[] = [];
+    const result = await capturePage(thread, {
+      llm: {
+        complete: async () => modelReply,
+        embed: async (text: string) => {
+          embedded.push(text);
+          return [];
+        },
+      } as never,
+      readEntryTitle: async (url) => {
+        read.push(url);
+        return `Win a kids beanbag | ${new URL(url).hostname}`;
+      },
+      ingest: (async (payload: { draft: { title: string } }) => {
+        titles.push(payload.draft.title);
+        return { competitionId: 'c', decision: 'inserted', tier: null, similarity: null, channelAppended: false, competition: null };
+      }) as never,
+    });
+    assert.equal(read.length, 6);
+    assert.equal(new Set(titles).size, 6);
+    assert.ok(titles.includes('Win a kids beanbag | comps.whatsontv.co.uk'));
+    assert.ok(embedded.every((text) => !text.includes('Woman & Home')));
+    assert.deepEqual(result.errors, []);
+  });
+});
+
+describe('useEntryPageTitles', () => {
+  const draft = (title: string, url: string) => ({ ...parsePageAnalysis(reply({}), page).competitions[0], title, url });
+
+  it('reads only listings that share a title, and only http(s) links', async () => {
+    const read: string[] = [];
+    const out = await useEntryPageTitles(
+      [
+        draft('Win a car', 'https://a.example/1'),
+        draft('Win a car', 'https://b.example/2'),
+        draft('Win a car', 'mailto:enter@c.example'),
+        draft('Win a bike', 'https://d.example/3'),
+      ],
+      async (url) => {
+        read.push(url);
+        return `Win a car at ${new URL(url).hostname}`;
+      },
+    );
+    assert.deepEqual(read, ['https://a.example/1', 'https://b.example/2']);
+    assert.deepEqual(out.map((item) => item.title), ['Win a car at a.example', 'Win a car at b.example', 'Win a car', 'Win a bike']);
+  });
+  it('keeps the title and warns when a page cannot be read', async () => {
+    const warnings: string[] = [];
+    const out = await useEntryPageTitles(
+      [draft('Win a car', 'https://a.example/1'), draft('Win a car', 'https://b.example/2')],
+      async (url) => (url.includes('a.example') ? 'Win a car from A' : null),
+      (message) => warnings.push(message),
+    );
+    assert.deepEqual(out.map((item) => item.title), ['Win a car from A', 'Win a car']);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /could not be read/);
+  });
+  it('reads nothing for a single listing or without a reader', async () => {
+    let calls = 0;
+    await useEntryPageTitles([draft('Win a car', 'https://a.example/1')], async () => {
+      calls += 1;
+      return 'x';
+    });
+    assert.equal(calls, 0);
+    const out = await useEntryPageTitles([draft('Win a car', 'https://a.example/1'), draft('Win a car', 'https://b.example/2')]);
+    assert.deepEqual(out.map((item) => item.title), ['Win a car', 'Win a car']);
+  });
+  it(`reads at most ${MAX_ENTRY_TITLE_READS} pages`, async () => {
+    let calls = 0;
+    const drafts = Array.from({ length: MAX_ENTRY_TITLE_READS + 3 }, (_, index) => draft('Win a car', `https://s${index}.example/`));
+    await useEntryPageTitles(drafts, async () => {
+      calls += 1;
+      return 'Win a car somewhere';
+    });
+    assert.equal(calls, MAX_ENTRY_TITLE_READS);
   });
 });

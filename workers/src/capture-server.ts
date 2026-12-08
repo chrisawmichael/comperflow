@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { createCaptureApiServer } from './capture-api';
 import { capturePage, enrichDraftFromTerms, resolveCaptureMaxTokens, resolveCaptureTimeoutMs } from './capture';
 import { entryUrlLoads } from './entry-url';
+import { readEntryPageTitle } from './entry-title';
 import { resolvePort, runService } from './http-kit';
 import { createIngestClient } from './ingest-client';
 import { createLlmProvider } from './llm';
@@ -68,6 +69,7 @@ const spoolWorker = createSpoolWorker({
       ingest: (payload) => submitter.submit(payload),
       enrichFromTerms,
       checkEntryUrl: (url) => entryUrlLoads(url),
+      readEntryTitle: (url) => readEntryPageTitle(url),
       onWarning: (message) => log(`Capture warning: ${message}`),
     }),
 });

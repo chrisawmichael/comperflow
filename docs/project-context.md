@@ -63,7 +63,7 @@ comperflow/
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions (31 files, newest definition wins)
+│   ├── migrations/              # Schema + api_* Postgres functions (32 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
@@ -104,6 +104,7 @@ comperflow/
   2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
   3. **Tier 3 (Semantic Clustering):** Converts the normalised `title` into a 768-dimension vector via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
   - **One listing per entry route:** tiers 2 and 3 do not merge two listings whose competition types are both known and different (for example Instagram and Facebook), so each route can be tracked and reviewed on its own. A type of `other` counts as unknown and never blocks a merge.
+  - **One listing per website:** tiers 2 and 3 never merge two listings whose entry links are on different websites (hosts compared whole, ignoring `www.`). A publisher running one prize on several of its sites runs several competitions, each with its own form and draw.
   - **Gap filling:** when a capture merges into an existing listing, `api_fill_competition_gaps` fills only empty fields (such as a missing quiz answer) and adds quiz questions it lacks. Questions live in `competition_questions` (ordered, at most 10 per listing, kind `question` or `tiebreaker`) and are matched by normalised question text, never by position. Entry requirements are topped up rather than only filled: steps the listing lacks are appended after the ones it has, in the capture's order, and an existing step is never reworded, moved or removed. Nothing else is overwritten, including backoffice edits.
 
 ### Human-In-The-Loop Data Lifecycle

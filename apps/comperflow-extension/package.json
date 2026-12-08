@@ -2,6 +2,7 @@
   "name": "comperflow-extension",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Chrome MV3 companion that captures competition pages into ComperFlow",
   "scripts": {

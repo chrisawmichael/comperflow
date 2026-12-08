@@ -2,6 +2,7 @@
   "name": "comperflow-public",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "scripts": {
     "start": "ng serve comperflow-public",
     "build": "ng build comperflow-public",

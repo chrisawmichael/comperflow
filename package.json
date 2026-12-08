@@ -2,6 +2,7 @@
   "name": "comperflow",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "ComperFlow — a modern, high-performance UK competition directory and tracking utility",
   "packageManager": "npm@11.21.1",
   "engines": {

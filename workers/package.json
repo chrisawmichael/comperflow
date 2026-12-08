@@ -2,6 +2,7 @@
   "name": "comperflow-workers",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Local AI processing hub and JSON API for ComperFlow",
   "type": "module",
   "scripts": {

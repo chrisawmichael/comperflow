@@ -2,6 +2,7 @@
   "name": "comperflow-backoffice",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "scripts": {
     "start": "ng serve comperflow-backoffice --port 4300",
     "build": "ng build comperflow-backoffice",

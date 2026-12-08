@@ -17,7 +17,6 @@ ComperFlow is a modern, high-performance competition directory and tracking util
 - [Database Management & SQL Execution](#database-management--sql-execution)
 - [Privacy and data](#privacy-and-data)
 - [npm Scripts](#npm-scripts)
-- [Contributing](#contributing)
 - [License](#license)
 
 ## State management
@@ -50,6 +49,7 @@ comperflow/
 │           ├── background.ts       # Service worker: every API call
 │           ├── content.ts          # Shadow-DOM panel (classic content script)
 │           ├── page-text.ts        # Builds the page text sent for capture (classic script)
+│           ├── frame-text.ts       # Reads the text of every frame on the page, so embedded forms are captured
 │           ├── popup.html / popup.ts # Toolbar popup: enable everywhere / per site
 │           ├── config.ts           # API base URL
 │           └── chrome.d.ts         # Ambient chrome.* declarations
@@ -62,10 +62,13 @@ comperflow/
 │   │       ├── api.ts
 │   │       ├── constants.ts
 │   │       ├── links.ts            # parseMailto, isMailtoLink, entryLinkTarget
+│   │       ├── captures.ts         # capture spool report types (CaptureReport, CompetitionCapturePage)
+│   │       ├── discussion.ts       # comments and reader reports
 │   │       └── tracking.ts
 │   ├── auth/                       # Sign-in: Supabase client, AuthStore, interceptor, guards, login pages, account menu
 │   ├── store-features/             # Shared signalStore features: withMessages, withDraftEditing, withRequestState, apiErrorMessage, readApiError
 │   ├── ingest-core/                # URL canonicalization & Tier-1 dedup engine
+│   ├── loading/                    # Request counter, HTTP interceptor and the loading lightbox for both apps
 │   └── theme/                      # ThemeService + toggle shared by both Angular apps
 ├── supabase/                       # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml                 # Ports, Google OAuth, redirect URLs
@@ -110,7 +113,7 @@ comperflow/
 ├── workers/                        # Local AI processing hub & JSON API
 │   ├── src/
 │   │   ├── capture-api.ts          # capture-api routes (:3100): capture receipt, read-terms, capture retry/clear, outbox depth
-│   │   ├── capture-server.ts       # capture-api wiring: providers, entry settings, outbox flusher, spool worker (no database)
+│   │   ├── capture-server.ts       # capture-api wiring: model providers (CAPTURE_MODEL, analysis role), outbox flusher, spool worker (no database)
 │   │   ├── ingest-api.ts           # ingest-api routes (:3200): the only writer
 │   │   ├── ingest-server.ts        # ingest-api wiring: pool, INGEST_FUNCTIONS allowlist
 │   │   ├── read-api.ts             # read-api routes (:3300): queries only
@@ -129,6 +132,8 @@ comperflow/
 │   │   ├── prompt-examples.ts      # Capture prompt examples & the copied-example guard
 │   │   ├── draft-fields.ts         # Capture schema, prompt rules & validation for entry details
 │   │   ├── entry-questions.ts      # Entry question list: schema, prompt rules, parsing
+│   │   ├── entry-url.ts            # Checks that a cleaned entry link still loads
+│   │   ├── holiday-labels.ts       # Completes UK / foreign holiday labels from the prize text
 │   │   ├── capture.ts              # Page classification & capture service
 │   │   ├── crossword.ts            # ACROSS / DOWN answer detection, appended to descriptions
 │   │   ├── answer-finder.ts        # Second-pass answer lookup with the analysis model
@@ -360,9 +365,9 @@ The classifier returns one of three page types:
 | --- | --- |
 | `competition` | Exactly one `pending` listing for the page, with the page's own address as its entry URL. Only a `mailto:` link for an email entry, or a link to another site that the page text contains, replaces it, so a breadcrumb or menu link on the page's own site is never used; the off-site case catches a forum thread the model read as a competition page. Fields extracted when the page states them: title, promoter, description, prize value and description, start and end dates, labels (including Books; `other` when none fits), a suggested label name (`suggestedLabel`, only on an `other` listing), competition type (form, Gleam, Instagram, …), entry frequency, draw date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, terms link, and every quiz question, tie-breaker and answer the page states, in page order (up to 10, `entryQuestions`). Page controls such as "Entered", "Skipped" or "Next" are not captured. The prize description names the prize and every item the page lists in it, in one or two sentences (up to 600 characters); the table and tiles show its first two lines and the listing page shows it all. The description is one sentence of context that is not the prize (who runs it and why, anything notable about entering), and is empty when the page gives none, so the two fields do not repeat each other. The prize value is a number only when the page states one (never an estimate). The public app shows the prize description above the listing description, lists the page's entry requirements under the description as "How to enter", and the Prize column shows the value or a dash |
 | `forum` | One `pending` listing per competition mentioned, each using its own entry link (never the thread's own address), plus a `competition_forums` row linking the thread. One entry page is one competition: several puzzles answered at one link (a newspaper's crossword, arroword and wordsearch) are one listing with one entry question per puzzle, and a line such as `£100 CROSSWORD- WORD` is that puzzle's answer. If the model still returns several items with the same link, their entry questions are merged into the first (a null question is labelled with the item's title) and a warning says so |
-| `other` | Nothing — the panel reports that it is not a competition page |
+| `other` | Nothing. The capture counts as done, and the Captures view shows the page type and the model's reason |
 
-**Description length.** The model writes one factual sentence of at most 240 characters. Crossword answers (below) are added by code, so a description can be up to 1,200 characters. If an answer list does not fit, it is cut after a whole answer and the panel warns that the last answers were left out.
+**Description length.** The model writes one factual sentence of at most 240 characters. Crossword answers (below) are added by code, so a description can be up to 1,200 characters. If an answer list does not fit, it is cut after a whole answer and the capture's warnings in the Captures view say the last answers were left out.
 
 **Competitions entered by email.** A competition entered by sending an email has no web entry page, so its entry URL is a `mailto:` link: the address plus the subject line the page requires, for example `mailto:crossword@radiotimes.com?subject=CROSSWORD%20WEEK%2049`. The subject makes each week's competition a separate listing. The model is asked to build the link; capture accepts `mailto:` on forum and competition pages and still skips a forum item whose link is neither `http(s)` nor a valid `mailto:` address. What to put in the email (answers, name, address) stays in the description, never in the link. Dedup canonicalization (TypeScript and `canonicalize_url`) lower-cases the address, keeps the subject (decoded, whitespace collapsed, re-encoded) and drops every other `mailto:` field such as `body` or `cc`. A `mailto:` link is never fetched as terms (terms links stay `http(s)`), and the public app and backoffice open it in the mail app.
 
@@ -372,13 +377,13 @@ The classifier returns one of three page types:
 
 **Copied examples.** Small models sometimes copy the example questions in the prompt ("Which planet is closest to the Sun?", "Is Paris the capital of France?", "Which colour is the car?") into `entryQuestions`. An item with one of those questions is dropped unless the page text contains the same question. The same applies to the other distinctive prompt examples, listed in `workers/src/prompt-examples.ts` and interpolated into the prompt from there: a listing titled with an example title is skipped, an example promoter or prize description becomes null, the example requirement (`Follow @brand`) and the example answer-only item (`Blue`) are removed, and the example `mailto:` address is not accepted as an entry link. Each is kept when the page text really contains it. Generic phrases that real pages state, such as "UK residents only", are not checked.
 
-Every listing goes through the normal dedup funnel, so the panel reports one of:
+Every listing goes through the normal dedup funnel, and the Captures view shows its decision, one of:
 
-- **Created** — a new `pending` listing
-- **Merged (tier 2)** — same promoter and end date as an existing listing; the URL was appended as another channel
-- **Merged (tier 3)** — title is at least 85% similar by embedding to an existing listing; the URL was appended as another channel
-- **Already known** — the canonical URL hash already existed
-- **Queued** — ingest-api could not be reached; the draft is in the outbox and is delivered (with gap fill, forum link and terms reading) when ingest-api is back
+- **`inserted`**: a new `pending` listing
+- **`merged`** (tier 2): same promoter and end date as an existing listing; the URL was appended as another channel
+- **`merged`** (tier 3): the normalised title is at least 85% similar by embedding (cosine similarity of the 768-dim title vectors) to an existing listing's; the URL was appended as another channel. Only titles are compared, so two near-identical titles merge even on different sites; the backoffice's Known URLs show the tier and similarity
+- **`duplicate`**: the canonical URL hash already existed
+- **`queued`**: ingest-api could not be reached; the draft is in the outbox and is delivered (with gap fill, forum link and terms reading) when ingest-api is back
 
 **Terms and conditions.** The extension only sends the page it is on, and the T&Cs are usually on another page. After a listing is created or merged (for a queued draft, once it is delivered), capture-api reads its terms link (`termsUrl`) on the server, asks the model for the dates and details the terms state, and fills only fields that are still empty through `api_fill_competition_gaps`. This covers the end date, draw date, start date, winner count, minimum age, eligibility, purchase and account requirements, entry requirements, entry frequency, prize value and promoter. Everything is fill-only except entry requirements, where steps the listing lacks are appended (see the gap fill notes below). It is skipped when the listing was already known (tier 1). It reads each distinct terms link once per capture and at most 10 per capture. A failure is logged as a warning and never fails the capture. The job result names the fields set in `filled`, and the panel logs "Read the terms and conditions". A terms link that is a PDF cannot be read automatically; paste its text into the backoffice instead (see [POST /api/review/read-terms](#post-apireviewread-terms)).
 
@@ -391,7 +396,7 @@ Captured listings land in the backoffice review queue; nothing is published auto
 
 **Backoffice editor.** Under the labels, an `other` listing with a suggestion shows "Suggested label: Beauty" and a Dismiss button; Save then clears it. Unchecking `other` also clears it. A "Suggested labels" panel under the dashboard counts the suggestions (for example Beauty (6)) so you can see which label is worth adding; it is read-only and hides when empty. Every captured field is editable and saves round-trip. Entry requirements sit under the Description as **How to enter (one action per line)**, so the steps a capture found are visible without opening anything. Rarely used fields (start date, draw date, winner count, minimum age, eligibility, purchase and account requirements) sit in a collapsed **More details (N)** section, where N counts the filled ones. Invalid numbers and dates block Save; approving needs only a title and an entry URL. The closing date stays in the main fields and is wanted, but a listing can be published without one; the public app shows it as "No closing date". The terms link opens in a new tab and has a **Read T&Cs** button beside it. It asks the API to read the link, or pasted text from the **Paste T&Cs text** box, and lists suggestions that differ from the current values. Each has Accept, plus Accept all. Accepting only changes the draft; nothing is saved until Save. **Known URLs** lists every URL the listing is known by, each tagged `Original`, `Merged · same promoter and closing date` or `Merged · similar title (91%)`. The queue shows "N known URLs" and the dashboard stat is "Merged URLs". "Captured from" is unchanged.
 
-T&Cs reading uses the capture model and the existing admin and rate limit settings; it has no environment variables of its own.
+T&Cs reading uses the chat model (`LM_STUDIO_CHAT_MODEL`), not `CAPTURE_MODEL`, and the existing admin and rate limit settings; it has no environment variables of its own.
 
 A forum item with no entry link is skipped rather than given a synthetic URL, as is one whose only link is the thread itself: the thread is where the competition was discussed, not where people enter. Both appear as `skipped` in the result.
 
@@ -797,7 +802,7 @@ Files live in `supabase/` and run in this order (`supabase db reset` and `npm ru
 32. **`supabase/seed.sql`**
    * **Purpose:** Reference data only: the label, competition-type and forum catalogues. It has no demo user and no competitions. The sample listings and the fixture user the database tests use live in `database/tests/sample-data.sql`, which only `npm run db:apply` loads into the test database. `database/tools/auth-stub.sql` gives that test database a minimal `auth` schema and roles.
 
-Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are twenty-seven `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_add_comment`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 15 (`api_get_competition`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`) and file 30 (`api_list_competitions`, `api_competitions_summary`, `api_set_tracking`, plus the helpers `directory_rows` and `directory_aggregates`). The services call twenty-six of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
+Later migrations redefine functions with `CREATE OR REPLACE`, so the newest file holds the current version. There are twenty-seven `api_*` functions. Current definitions: file 2 (`api_attach_forum_source`, `api_review_queue`, `api_dashboard_stats`, `api_list_labels`, `api_list_competition_types`, `api_list_forums`), file 5 (`api_delete_competition`), file 11 (`api_auth_identity`), file 12 (`api_export_my_data`, `api_delete_account`), file 19 (`api_review_competition`, `api_label_suggestions`, plus `competition_json`, `ingest_competition_core` and `same_entry_route`), file 21 (`canonicalize_url`), file 22 (`api_ingest_competition`), file 23 (`api_fill_competition_gaps`), file 24 (`api_get_competition`, `api_add_comment`, `api_report_competition`, `api_review_reports`, `api_resolve_report`), file 26 (`api_clear_capture`, `api_get_capture_page`), file 28 (`api_report_capture`, `api_review_captures`), file 29 (`api_competition_captures`), file 30 (`api_list_competitions`, `api_competitions_summary`, `api_set_tracking`, plus the helper `directory_rows`) and file 31 (the helper `directory_aggregates`). The services call twenty-six of them through the `db.ts` allowlists; `api_attach_forum_source` is only called inside `api_ingest_competition`.
 
 `api_attach_forum_source` (called inside `api_ingest_competition` when the draft payload has a `forum`) upserts a forum by slug and links a listing to the thread it was captured from, adding a `competition_forums` row without any manual seeding.
 
@@ -887,26 +892,21 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm run restart` | Stop the three services and both apps, reset the dev database (deletes dev data), empty the capture spool, re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comperflow-extension/dist` |
-| `npm test` | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` because libs have no test target and lib spec globs were not picked up |
+| `npm test` (`test:public` / `test:backoffice` for one app) | Angular unit tests for both apps. Specs for `libs/auth`, `libs/theme` and `libs/store-features` live in `apps/comperflow-public/src/specs` because libs have no test target and lib spec globs were not picked up |
 | `npm run test:core` | `node --test` specs for `libs/ingest-core`, `workers` and the extension page text (`apps/comperflow-extension/specs`) |
 | `npm run eval:capture --workspace comperflow-workers -- [model] [runs] [filter]` | Compare capture models on seven saved pages (six MSE threads, one promoter page): checks the page type, the entry URL, the number of listings, the puzzle answers where a page has them, no answers where a page has no quiz (a poster's remark about the form is not an answer), and that the prize description keeps every item. Stores nothing. The model defaults to `CAPTURE_MODEL`, then `LM_STUDIO_CHAT_MODEL`; `CAPTURE_MAX_TOKENS` and `CAPTURE_TIMEOUT_MS` apply. Prints each page's reason, prize and description |
 | `npm run eval:answers --workspace comperflow-workers -- [analysis\|chat] [runs] [filter]` | Measure the capture answer lookup against the real model: 17 questions over the saved fixture pages, including traps where the page has a related fact but not the answer. Needs LM Studio and the model loaded. Takes about 3 minutes on the analysis model with thinking off (about 30 with it on) |
 | `npm run test:db` | Database function tests |
 | `npm run typecheck:workers` | Typecheck the workers workspace |
-| `npm run e2e` | glassbox journeys for both apps |
+| `npm run e2e` (`e2e:public` / `e2e:backoffice` for one app) | glassbox journeys for both apps; the apps must be running on :4200 and :4300 |
 | `npm run api:read` / `api:ingest` / `api:capture` | Start read-api, ingest-api or capture-api in watch mode: it restarts when a file under `workers/src` or a shared lib changes. A capture that was processing goes back to pending after a capture-api restart; stored listings, the outbox and the capture spool are kept |
 | `npm run read-api:once` / `ingest-api:once` / `capture-api:once --workspace comperflow-workers` | Start one service without watching |
 | `npm run ingest` | Run the CLI ingestion pipeline |
-| `npm run llm:up` | Start the LM Studio server and load the capture and embedding models (`-- --analysis` adds the analysis model) |
+| `npm run llm:up` | Start the LM Studio server and load the chat and embedding models, plus `CAPTURE_MODEL` when set (`-- --analysis` adds the analysis model) |
 | `npm run llm:down` | Unload all LM Studio models |
 | `npm run db:up` / `db:down` | Start / stop the local Supabase stack |
 | `npm run db:reset` | Rebuild the dev database from migrations and reference seed (no sample competitions) |
 | `npm run db:apply` | Apply the auth stub, migrations, seed and `database/tests/sample-data.sql` to the test database |
 
-## Contributing
-
-Contributions are welcome! Please open an issue or submit a pull request.
-
 ## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Proprietary. All rights reserved. This code is not open source and is not licensed for use, copying, modification or distribution without written permission from the owner.

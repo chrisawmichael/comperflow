@@ -15,8 +15,10 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 - [ ] Verify the comma-separated labels and the "How to enter" textarea in the running backoffice.
 
 ## Public directory
-
 - [x] "How to enter" list on both the table row and the tile, hidden when a listing has none.
+- [x] "Entered value" stat: the stated prize value of Entered listings, summed on the server (`enteredValue`, migration 30).
+- [x] Answer copy icon always visible, centred on the right of the answer box, and the only click target.
+- [ ] Verify the Entered value stat and the answer copy icon in the running public app (signed in).
 - [ ] Verify the "How to enter" block in the running public app.
 - [x] Move directory filtering to the server. `api_list_competitions` already takes `search`, `label`, `competitionType`, `trackingState`, `includeEnded`, `sort`, `sortDirection`, `limit` and `offset`, and returns `total`, `counts` and `labelFacets`; `CompetitionStore` only sends `sort`, `sortDirection` and `limit`, then filters the ≤500 rows in memory. That is a correctness problem before it is a speed one: search only ever matches the rows already downloaded, so anything past the cap is invisible. Use the returned `total` for "Showing" and drop the local `filterCompetitions` pass.
 - [x] Extend `api_list_competitions` for the chips as they work today: several included labels/routes plus exclusions in one request (`labels[]`, `competitionTypes[]`, `excludeLabels[]`, `excludeCompetitionTypes[]`), and a route facet so the entry-route counts come from the server like `labelFacets` does.
@@ -75,4 +77,5 @@ Working list for ComperFlow. Check items off as they land; "verify" means it has
 
 ## Housekeeping
 
-- [ ] Commit the outstanding work: queue labels, entry requirements display, loading lightbox, terms-read-on-duplicate, capture spool.
+- [x] Commit the outstanding work: queue labels, entry requirements display, loading lightbox, terms-read-on-duplicate, capture spool.
+- [x] README's License section said MIT and linked to a missing LICENSE file. It now says proprietary, all rights reserved, and the "Contributions welcome" section is gone. Every package.json already has `"private": true`.

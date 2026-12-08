@@ -10,7 +10,7 @@ export const SITE_NAME = 'ComperFlow';
 export const DEFAULT_META: PageMeta = {
   title: `${SITE_NAME} — UK competition directory`,
   description:
-    'A fast, accurate directory of free-to-enter UK competitions, with tri-state tracking that lets you reset any listing back to neutral.',
+    'A fast, accurate directory of free-to-enter UK competitions, with tri-state tracking that lets you reset any listing back to unmarked.',
 };
 
 /**

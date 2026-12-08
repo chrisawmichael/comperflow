@@ -49,7 +49,7 @@ export class FilterBar {
 
   protected readonly tabs = computed<readonly TrackingTab[]>(() => [
     { value: 'all', label: 'All', count: this.store.counts().all },
-    { value: 'neutral', label: 'Neutral', count: this.store.counts().neutral },
+    { value: 'neutral', label: 'Unmarked', count: this.store.counts().neutral },
     { value: 'entered', label: 'Entered', count: this.store.counts().entered },
     { value: 'ignored', label: 'Ignored', count: this.store.counts().ignored },
   ]);

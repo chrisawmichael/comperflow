@@ -448,7 +448,7 @@ Shortcuts never fire while focus is in a text field, and never with Alt held.
 | `J` / `↓` | Focus the next row |
 | `K` / `↑` | Focus the previous row |
 | `O`, or `Enter` on a focused row | Open the entry page in a new tab (`noopener,noreferrer`) |
-| `E` / `I` / `U` | Set the focused row to Entered / Ignored / Not tracked |
+| `E` / `I` / `U` | Set the focused row to Entered / Ignored / Unmarked |
 
 **Backoffice, pending listing selected.** After either action, the next listing in the queue opens (the one above when it was the last).
 

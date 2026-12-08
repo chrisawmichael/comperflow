@@ -25,10 +25,10 @@ describe('tri-state tracking cycle', () => {
   });
 
   it('describes each state and its next action', () => {
-    expect(trackingLabel('neutral')).toBe('Not tracked');
+    expect(trackingLabel('neutral')).toBe('Unmarked');
     expect(trackingLabel('entered')).toBe('Entered');
     expect(trackingLabel('ignored')).toBe('Ignored');
-    expect(trackingActionLabel('ignored')).toMatch(/neutral/i);
+    expect(trackingActionLabel('ignored')).toMatch(/unmarked/i);
   });
 });
 

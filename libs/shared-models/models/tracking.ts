@@ -38,7 +38,7 @@ export function nextTrackingState(state: TrackingState): TrackingState {
 export function trackingLabel(state: TrackingState): string {
   switch (state) {
     case 'neutral':
-      return 'Not tracked';
+      return 'Unmarked';
     case 'entered':
       return 'Entered';
     case 'ignored':
@@ -53,7 +53,7 @@ export function trackingActionLabel(state: TrackingState): string {
     case 'entered':
       return 'Mark as ignored';
     case 'ignored':
-      return 'Reset to neutral';
+      return 'Reset to unmarked';
   }
 }
 

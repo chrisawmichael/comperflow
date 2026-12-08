@@ -67,19 +67,10 @@ describe('captures page', () => {
     expect(api.clearCalls).toEqual(['cap-1']);
   });
 
-  it('shows the failed count in the header badge and per-status counts', () => {
+  it('shows the per-status counts', () => {
     const { root } = setup();
-    expect(root.querySelector('[data-testid="captures-badge"]')?.textContent?.trim()).toBe('1');
     expect(root.querySelector('[data-testid="captures-count-done"]')?.textContent).toBe('4');
     expect(root.querySelector('[data-testid="captures-count-all"]')?.textContent).toBe('6');
-  });
-
-  it('hides the badge at zero failures', () => {
-    const api = new FakeBackofficeApi();
-    api.captureItems = [];
-    api.captureCounts = { pending: 0, processing: 0, done: 2, failed: 0 };
-    const { root } = setup(api);
-    expect(root.querySelector('[data-testid="captures-badge"]')).toBeNull();
   });
 
   it('switches the status filter', () => {

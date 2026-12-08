@@ -209,6 +209,8 @@ export class FakeAuthStore {
   readonly unavailable = signal(false);
   readonly recovery = signal(false);
   readonly userId = signal<string | null>('user-1');
+  readonly avatarUrl = signal<string | null>(null);
+  readonly name = signal<string | null>(null);
   readonly profile = signal<MeResponse | null>({ id: 'user-1', email: 'user@example.com', isAdmin: false });
   readonly isAuthenticated = computed(() => this.userId() !== null);
   readonly isAdmin = computed(() => this.profile()?.isAdmin === true);

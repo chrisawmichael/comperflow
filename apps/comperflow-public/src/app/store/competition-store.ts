@@ -23,7 +23,6 @@ import { crossFadeResults } from '../results-cross-fade';
 import { CompetitionApiService } from '../services/competition-api.service';
 import { withReplacedCompetition } from '../signals/tracking-update';
 import {
-  formatRelativeTime,
   nextChipState,
   type ChipFilter,
   type ChipGesture,
@@ -85,7 +84,6 @@ interface CompetitionState {
   trackingPending: readonly string[];
   loading: boolean;
   error: string | null;
-  lastSyncedAt: Date | null;
   search: string;
   /** Prize type chips (label slugs). */
   labelChips: ChipFilter;
@@ -119,7 +117,6 @@ export const CompetitionStore = signalStore(
     trackingPending: [],
     loading: false,
     error: null,
-    lastSyncedAt: null,
     search: '',
     labelChips: new Map(),
     routeChips: new Map(),
@@ -180,7 +177,6 @@ export const CompetitionStore = signalStore(
         store.trackingFilter() !== 'all';
       return filtered || store.total() > 0;
     }),
-    syncLabel: computed(() => formatRelativeTime(store.lastSyncedAt())),
   })),
   withMethods((store) => {
     const api = inject(CompetitionApiService);
@@ -256,7 +252,6 @@ export const CompetitionStore = signalStore(
                     enteredValue: response.enteredValue ?? 0,
                     labelFacets: response.labelFacets,
                     routeFacets: response.routeFacets,
-                    lastSyncedAt: new Date(),
                     loading: false,
                   }),
                 injector,

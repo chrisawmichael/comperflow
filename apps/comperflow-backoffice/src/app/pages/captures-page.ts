@@ -1,7 +1,4 @@
-import { AccountMenu } from '@comperflow/auth';
-import { ThemeToggle } from '@comperflow/theme';
 import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import type { CaptureReport } from '@comperflow/shared-models';
 import { CapturesStore, type CaptureFilter } from '../store/captures-store';
 
@@ -13,7 +10,6 @@ import { CapturesStore, type CaptureFilter } from '../store/captures-store';
 @Component({
   selector: 'cf-captures',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ThemeToggle, AccountMenu],
   templateUrl: './captures-page.html',
   styleUrl: './captures-page.css',
 })

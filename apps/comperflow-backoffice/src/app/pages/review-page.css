@@ -1,94 +1,29 @@
-.shell {
-  width: min(100%, 86rem);
-  margin: 0 auto;
-  padding: 1.3rem clamp(0.9rem, 2.5vw, 1.8rem) 2.5rem;
+/* The routed page fills what the shared shell leaves below the header. */
+:host {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 0.9rem;
-  /* The window is the frame: the masthead, stats, banners and footer keep their own height and the
-     workspace takes what is left, so both columns fill the available vertical space instead of
-     growing the page. dvh ignores a mobile browser's collapsing toolbars. */
-  height: 100vh;
-  height: 100dvh;
-  /* A window shorter than this scrolls the page instead of squashing the columns to nothing. */
-  min-height: 32rem;
 }
 
-.masthead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
 
-.brand {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.2rem;
-}
 
-.brand__lockup {
-  margin: 0;
-  line-height: 0;
-}
 
-.brand__logo {
-  display: block;
-  height: clamp(2rem, 4.4vw, 2.4rem);
-  width: auto;
-  overflow: visible;
-}
 
-/* "Comper" follows the text colour, "Flow" the brand accent. */
-.brand__logo .cf-wordmark {
-  font-family: var(--font-sans);
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: -0.69px;
-}
 
-.brand__logo .cf-accent {
-  fill: var(--brand-accent);
-}
 
-.brand__suffix {
-  color: var(--color-text-tertiary);
-  font-weight: 500;
-}
 
-.tagline {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 0.78rem;
-}
 
-.head-tools {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 
-.refresh {
-  padding: 0.36rem 0.75rem;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
 
-.refresh:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
 
-.refresh:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
 
 .stats {
   display: flex;
@@ -198,9 +133,6 @@
 
 @media (max-width: 900px) {
   /* One column: the page scrolls again, and each panel is as tall as its own content. */
-  .shell {
-    height: auto;
-  }
 
   .workspace {
     grid-template-columns: minmax(0, 1fr);

@@ -1,21 +1,4 @@
-<div class="shell">
-  <header class="masthead">
-    <h1 class="title">ComperFlow <span class="title__suffix">Backoffice / captures</span></h1>
-    <nav class="head-tools" aria-label="Backoffice">
-      <a routerLink="/" class="nav" data-testid="nav-review">Review</a>
-      <a routerLink="/captures" class="nav is-active" aria-current="page" data-testid="nav-captures">
-        Captures
-        @if (store.failedCount() > 0) {
-          <span class="badge" data-testid="captures-badge" [attr.aria-label]="store.failedCount() + ' failed captures'">{{ store.failedCount() }}</span>
-        }
-      </a>
-      <cf-theme-toggle />
-      <cf-account-menu signOutTo="/login" />
-      <button type="button" class="refresh" data-testid="captures-refresh" [disabled]="store.loading()" (click)="store.load()">
-        {{ store.loading() ? 'Syncing…' : 'Refresh' }}
-      </button>
-    </nav>
-  </header>
+<div class="page">
 
   <section class="captures" aria-labelledby="captures-heading" data-testid="captures">
     <header class="captures__head">

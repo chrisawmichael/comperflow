@@ -13,6 +13,8 @@ interface AuthState {
   status: 'starting' | 'ready' | 'unavailable';
   accessToken: string | null;
   userId: string | null;
+  avatarUrl: string | null;
+  name: string | null;
   profile: MeResponse | null;
   profileLoading: boolean;
   /** True after a password-recovery link was opened. */
@@ -28,6 +30,8 @@ export const AuthStore = signalStore(
     status: 'starting',
     accessToken: null,
     userId: null,
+    avatarUrl: null,
+    name: null,
     profile: null,
     profileLoading: false,
     recovery: false,
@@ -73,7 +77,7 @@ export const AuthStore = signalStore(
 
     const applySession = (session: AuthSessionInfo | null): void => {
       if (!session) {
-        patchState(store, { accessToken: null, userId: null });
+        patchState(store, { accessToken: null, userId: null, avatarUrl: null, name: null });
         loadProfile(null);
         return;
       }
@@ -81,6 +85,8 @@ export const AuthStore = signalStore(
       patchState(store, {
         accessToken: session.accessToken,
         userId: session.userId,
+        avatarUrl: session.avatarUrl ?? null,
+        name: session.name ?? null,
         ...(needsProfile ? { profile: null, profileLoading: true } : {}),
       });
       if (needsProfile) {

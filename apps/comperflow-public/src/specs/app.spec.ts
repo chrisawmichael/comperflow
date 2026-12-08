@@ -66,7 +66,10 @@ function clickAndSettle(selector: string): void {
 }
 
 describe('Public app shell', () => {
-  it('shows the signed-in email and signs out from the masthead', async () => {
+  it('opens the account menu from the avatar and signs out', async () => {
+    expect(count('[data-testid="account-panel"]')).toBe(0);
+    element<HTMLButtonElement>('[data-testid="account-menu-button"]').click();
+    fixture.detectChanges();
     expect(element('[data-testid="account-email"]').textContent).toContain('user@example.com');
     element<HTMLButtonElement>('[data-testid="sign-out"]').click();
     await fixture.whenStable();
@@ -75,6 +78,21 @@ describe('Public app shell', () => {
     expect(count('[data-testid="sign-in"]')).toBe(1);
   });
 
+  it('shows the Google picture when there is one, else the initial', () => {
+    expect(element('[data-testid="account-initial"]').textContent).toContain('u');
+    expect(count('[data-testid="account-avatar"]')).toBe(0);
+    auth.avatarUrl.set('https://lh3.googleusercontent.com/a/photo');
+    fixture.detectChanges();
+    expect(element<HTMLImageElement>('[data-testid="account-avatar"]').src).toContain('googleusercontent.com');
+  });
+  it('closes the account menu on an outside click', () => {
+    element<HTMLButtonElement>('[data-testid="account-menu-button"]').click();
+    fixture.detectChanges();
+    expect(count('[data-testid="account-panel"]')).toBe(1);
+    document.body.click();
+    fixture.detectChanges();
+    expect(count('[data-testid="account-panel"]')).toBe(0);
+  });
   it('renders the catalogue and tracking totals', () => {
     expect(api.listCalls).toHaveLength(1);
     expect(element('[data-testid="competition-table"]')).toBeTruthy();

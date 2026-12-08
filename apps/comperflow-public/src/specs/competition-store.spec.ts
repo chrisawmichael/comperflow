@@ -113,7 +113,6 @@ describe('CompetitionStore', () => {
     expect(store.total()).toBe(2);
     expect(store.counts()).toEqual({ all: 2, neutral: 1, entered: 1, ignored: 0 });
     expect(store.error()).toBeNull();
-    expect(store.lastSyncedAt()).toBeInstanceOf(Date);
   });
 
   it('sends every filter to the API and shows the rows it returns', () => {

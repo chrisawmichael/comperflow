@@ -22,11 +22,10 @@
 
     <div class="sync">
       <cf-theme-toggle />
-      <cf-account-menu accountLink="/account" />
-      <span class="sync__label" data-testid="sync-status">{{ store.syncLabel() }}</span>
       <button type="button" class="sync__button" data-testid="refresh" [disabled]="store.loading()" (click)="store.refresh()">
         Refresh
       </button>
+      <cf-account-menu accountLink="/account" />
     </div>
   </header>
 

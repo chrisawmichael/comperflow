@@ -5,7 +5,6 @@ import {
   endDateLabel,
   formatDate,
   formatPrize,
-  formatRelativeTime,
   nextChipState,
 } from '../app/models/view';
 
@@ -52,14 +51,6 @@ describe('formatting', () => {
     expect(formatPrize(null)).toBe('—');
   });
 
-  it('describes sync freshness', () => {
-    const now = new Date('2026-11-02T12:00:00.000Z');
-    expect(formatRelativeTime(null, now)).toBe('Not synced yet');
-    expect(formatRelativeTime(new Date('2026-11-02T11:59:55.000Z'), now)).toBe('Synced just now');
-    expect(formatRelativeTime(new Date('2026-11-02T11:59:20.000Z'), now)).toBe('Synced 40s ago');
-    expect(formatRelativeTime(new Date('2026-11-02T11:30:00.000Z'), now)).toBe('Synced 30 min ago');
-    expect(formatRelativeTime(new Date('2026-11-02T09:00:00.000Z'), now)).toBe('Synced 3h ago');
-  });
 
 });
 

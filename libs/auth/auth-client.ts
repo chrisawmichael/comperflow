@@ -5,6 +5,10 @@ import type { AuthConfigResponse } from '@comperflow/shared-models';
 export interface AuthSessionInfo {
   readonly accessToken: string;
   readonly userId: string;
+  /** Profile picture the identity provider supplied (Google sets one). Absent for email sign-ups. */
+  readonly avatarUrl?: string | null;
+  /** Display name the identity provider supplied. */
+  readonly name?: string | null;
 }
 
 export type AuthEvent =
@@ -57,8 +61,30 @@ export interface AuthProviderOption {
 /** Adding a provider is one entry here plus `[auth.external.<id>]` in config.toml. */
 export const AUTH_PROVIDERS: readonly AuthProviderOption[] = [{ id: 'google', label: 'Continue with Google' }];
 
-function toSession(session: { access_token: string; user: { id: string } } | null): AuthSessionInfo | null {
-  return session ? { accessToken: session.access_token, userId: session.user.id } : null;
+function metaString(meta: Record<string, unknown> | undefined, ...keys: string[]): string | null {
+  for (const key of keys) {
+    const value = meta?.[key];
+    if (typeof value === 'string' && value.trim() !== '') {
+      return value;
+    }
+  }
+  return null;
+}
+function toSession(
+  session: { access_token: string; user: { id: string; user_metadata?: Record<string, unknown> } } | null,
+): AuthSessionInfo | null {
+  if (!session) {
+    return null;
+  }
+  const meta = session.user.user_metadata;
+  const avatarUrl = metaString(meta, 'avatar_url', 'picture');
+  return {
+    accessToken: session.access_token,
+    userId: session.user.id,
+    // Only https images are used, so a crafted metadata value cannot load anything else.
+    avatarUrl: avatarUrl?.startsWith('https://') ? avatarUrl : null,
+    name: metaString(meta, 'full_name', 'name'),
+  };
 }
 
 function toError(error: { message: string; code?: string } | null): AuthClientError | null {

@@ -70,6 +70,10 @@ function metaString(meta: Record<string, unknown> | undefined, ...keys: string[]
   }
   return null;
 }
+/** Google serves 96 px pictures by default. The menu shows 32 px (64 px for high-DPI screens), so ask for 64. */
+function smallAvatar(url: string): string {
+  return url.includes('googleusercontent.com') ? url.replace(/=s\d+(-c)?$/, '=s64-c') : url;
+}
 function toSession(
   session: { access_token: string; user: { id: string; user_metadata?: Record<string, unknown> } } | null,
 ): AuthSessionInfo | null {
@@ -82,7 +86,7 @@ function toSession(
     accessToken: session.access_token,
     userId: session.user.id,
     // Only https images are used, so a crafted metadata value cannot load anything else.
-    avatarUrl: avatarUrl?.startsWith('https://') ? avatarUrl : null,
+    avatarUrl: avatarUrl?.startsWith('https://') ? smallAvatar(avatarUrl) : null,
     name: metaString(meta, 'full_name', 'name'),
   };
 }

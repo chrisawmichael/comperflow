@@ -34,6 +34,8 @@ import { AuthStore } from './auth-store';
                 data-testid="account-avatar"
                 [src]="auth.avatarUrl()"
                 alt=""
+                width="32"
+                height="32"
                 referrerpolicy="no-referrer"
                 (error)="imageFailed.set(true)"
               />
@@ -156,13 +158,16 @@ import { AuthStore } from './auth-store';
       background: var(--color-border-strong);
       outline: none;
     }
+    /* Same box as the masthead Refresh button: padding, font size and line height match (the global button font: inherit rule gives the button 1.5). */
     .action {
-      padding: 0.25rem 0.65rem;
+      display: inline-block;
+      padding: 0.4rem 0.8rem;
+      line-height: 1.5;
       border: 1px solid var(--color-border-strong);
       border-radius: 999px;
       background: var(--color-bg-surface);
       color: var(--color-text-primary);
-      font-size: 0.74rem;
+      font-size: 0.78rem;
       font-weight: 600;
       text-decoration: none;
     }

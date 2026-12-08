@@ -28,8 +28,8 @@
 .stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  padding: 0.7rem;
+  gap: 0.55rem;
+  padding: 0.8rem;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: linear-gradient(120deg, color-mix(in srgb, var(--color-accent) 4.5%, transparent), transparent 45%), var(--color-bg-surface);
@@ -40,7 +40,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 0.25rem 0.6rem;
+  padding: 0.3rem 0.7rem;
   border-right: 1px solid color-mix(in srgb, var(--color-border-subtle) 80%, transparent);
 }
 
@@ -53,7 +53,7 @@
 }
 
 .stat__value {
-  font-size: 1.25rem;
+  font-size: 1.35rem;
   font-weight: 700;
   line-height: 1.1;
 }
@@ -66,7 +66,7 @@
 .stat__label {
   margin-top: 0.1rem;
   color: var(--color-text-tertiary);
-  font-size: 0.62rem;
+  font-size: 0.68rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }

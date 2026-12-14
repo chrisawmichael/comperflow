@@ -18,6 +18,7 @@
     "start:public": "ng serve comperflow-public",
     "start:backoffice": "ng serve comperflow-backoffice --port 4300",
     "dev": "node scripts/dev.mjs",
+    "start:all": "node scripts/start.mjs",
     "restart": "node scripts/restart.mjs",
     "build": "ng build comperflow-public && ng build comperflow-backoffice",
     "build:extension": "npm run build --workspace comperflow-extension",

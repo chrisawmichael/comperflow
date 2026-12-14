@@ -12,6 +12,10 @@ export const routes: Routes = [
     path: 'competitions/:id',
     loadComponent: () => import('./pages/competition-page').then((m) => m.CompetitionPage),
   },
+  {
+    path: 'privacy',
+    loadComponent: () => import('./pages/privacy-page').then((m) => m.PrivacyPage),
+  },
   ...AUTH_ROUTES,
   {
     path: 'account',

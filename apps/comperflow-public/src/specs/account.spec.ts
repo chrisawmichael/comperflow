@@ -17,6 +17,7 @@ const EXPORT: MyDataExport = {
   signIn: { emailConfirmedAt: null, lastSignInAt: null, methods: [] },
   tracking: [],
   comments: [],
+  reports: [],
 };
 
 describe('account data', () => {

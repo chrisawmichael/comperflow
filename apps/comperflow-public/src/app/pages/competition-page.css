@@ -1,6 +1,9 @@
 .shell {
   width: min(100%, 62rem);
   margin: 0 auto;
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
   padding: 1.4rem clamp(0.9rem, 3vw, 2rem) 3rem;
   display: flex;
   flex-direction: column;
@@ -450,4 +453,17 @@
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+.footer {
+  margin-top: auto;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--color-border-subtle) 70%, transparent);
+  color: var(--color-text-tertiary);
+  font-size: 0.74rem;
+}
+
+.footer a {
+  color: inherit;
+  text-decoration: underline;
 }

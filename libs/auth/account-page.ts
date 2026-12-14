@@ -21,7 +21,7 @@ import { AuthStore } from './auth-store';
         <p data-testid="account-email">{{ auth.email() }}</p>
 
         <h2>Your data</h2>
-        <p>Download a JSON file with your profile, sign-in details, tracking choices and comments.</p>
+        <p>Download a JSON file with your profile, sign-in details, tracking choices, comments and reports.</p>
         <button type="button" class="secondary" data-testid="export-data" [disabled]="store.busy()" (click)="store.exportData()">
           Download my data
         </button>
@@ -33,6 +33,9 @@ import { AuthStore } from './auth-store';
         <p>
           This permanently removes your login, profile, tracking choices and all your comments. Replies other people wrote
           under your comments are deleted too. This cannot be undone.
+        </p>
+        <p>
+          <a class="link" routerLink="/privacy" data-testid="privacy-link">Read the privacy policy</a>
         </p>
         @if (auth.isAdmin()) {
           <p class="notice" data-testid="delete-admin-note">

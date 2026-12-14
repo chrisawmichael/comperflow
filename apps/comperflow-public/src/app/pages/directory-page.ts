@@ -1,7 +1,7 @@
 import { AccountMenu } from '@comperflow/auth';
 import { ThemeToggle } from '@comperflow/theme';
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import type { TrackingState } from '@comperflow/shared-models';
 import { CompetitionTable } from '../components/competition-table';
 import { CompetitionTiles } from '../components/competition-tiles';
@@ -13,7 +13,7 @@ import { CompetitionStore } from '../store/competition-store';
 @Component({
   selector: 'cf-directory',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FilterBar, CompetitionTable, CompetitionTiles, ThemeToggle, AccountMenu],
+  imports: [FilterBar, CompetitionTable, CompetitionTiles, ThemeToggle, AccountMenu, RouterLink],
   templateUrl: './directory-page.html',
   styleUrl: './directory-page.css',
 })

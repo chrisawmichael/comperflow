@@ -264,6 +264,16 @@ export interface MyDataExport {
     readonly createdAt: string;
     readonly updatedAt: string;
   }[];
+  readonly reports: readonly {
+    readonly id: string;
+    readonly competitionId: string;
+    readonly competitionTitle: string;
+    readonly reason: string;
+    readonly note: string | null;
+    readonly status: string;
+    readonly createdAt: string;
+    readonly resolvedAt: string | null;
+  }[];
 }
 
 /** Body of POST /api/me/delete. `confirmEmail` must match the account's email. */

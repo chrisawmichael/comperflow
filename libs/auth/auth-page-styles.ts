@@ -79,6 +79,9 @@ export const AUTH_PAGE_STYLES = `
     text-decoration: underline;
   }
   /* The way out of the auth pages, above the heading so it is the first thing offered. */
+  .legal a {
+    color: var(--color-accent);
+  }
   .back {
     align-self: flex-start;
     font-weight: 600;

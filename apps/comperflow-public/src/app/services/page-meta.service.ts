@@ -48,3 +48,11 @@ export function directoryMeta(includedPrizeTypes: readonly string[]): PageMeta {
     description: `Free-to-enter UK ${names.toLowerCase()} competitions, checked before publication and trackable in one click.`,
   };
 }
+
+/** Title and description for the privacy policy. */
+export function privacyMeta(): PageMeta {
+  return {
+    title: `Privacy policy — ${SITE_NAME}`,
+    description: 'What personal data ComperFlow collects, why, how long it is kept and how to export or delete it.',
+  };
+}

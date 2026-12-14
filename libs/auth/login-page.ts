@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { Observable } from 'rxjs';
 import { AUTH_PROVIDERS, type AuthProviderId } from './auth-client';
 import { AUTH_PAGE_STYLES } from './auth-page-styles';
@@ -15,7 +15,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 @Component({
   selector: 'cf-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProviderIcon],
+  imports: [ProviderIcon, RouterLink],
   providers: [AuthFormStore],
   template: `
     <section class="card" aria-labelledby="login-title">
@@ -80,6 +80,12 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             {{ mode() === 'sign-in' ? 'Sign in' : 'Create account' }}
           </button>
         </form>
+        @if (mode() === 'sign-up') {
+          <p class="legal" data-testid="privacy-notice">
+            See how we use your details in our
+            <a routerLink="/privacy" target="_blank" data-testid="privacy-notice-link">privacy policy</a>.
+          </p>
+        }
         @if (form.canResend()) {
           <button
             type="button"

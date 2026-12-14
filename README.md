@@ -104,7 +104,9 @@ comperflow/
 │   │   ├── 20250101002800_competition_capture_pages.sql # api_competition_captures: the pages a listing was captured from
 │   │   ├── 20250101002900_tracking_server_truth.sql # api_set_tracking returns the stored listing; api_competitions_summary; shared directory filtering
 │   │   ├── 20250101003000_entered_value.sql # list and summary also return enteredValue
-│   │   └── 20250101003100_entry_sites.sql # tiers 2 and 3 never merge listings on different websites
+│   │   ├── 20250101003100_entry_sites.sql # tiers 2 and 3 never merge listings on different websites
+│   │   ├── 20250101003200_export_reports.sql # personal-data export includes the user's reports
+│   │   └── 20250101003300_tier2_title_check.sql # tier 2 also needs a title at least 75% similar
 │   └── seed.sql                    # Reference data only: labels, types, forums (no demo user)
 ├── database/
 │   ├── tests/                      # Database function tests
@@ -381,7 +383,7 @@ The classifier returns one of three page types:
 Every listing goes through the normal dedup funnel, and the Captures view shows its decision, one of:
 
 - **`inserted`**: a new `pending` listing
-- **`merged`** (tier 2): same promoter and end date as an existing listing; the URL was appended as another channel
+- **`merged`** (tier 2): same promoter, end date, entry route and website as an existing listing, and a title at least 75% similar by embedding (different prizes score about 0.55 to 0.65, the same prize reworded 0.8 and up); the URL was appended as another channel. A magazine's two prizes closing the same day stay separate. A draft sent without an embedding never merges in tier 2. When unsure, the funnel keeps listings apart: a missed duplicate costs one review, a wrong merge hides a prize
 - **`merged`** (tier 3): the normalised title is at least 85% similar by embedding (cosine similarity of the 768-dim title vectors) to an existing listing's; the URL was appended as another channel. Only titles are compared, so two near-identical titles merge even on different sites; the backoffice's Known URLs show the tier and similarity
 - **`duplicate`**: the canonical URL hash already existed
 - **`queued`**: ingest-api could not be reached; the draft is in the outbox and is delivered (with gap fill, forum link and terms reading) when ingest-api is back
@@ -575,7 +577,7 @@ The worker runs inside capture-api and lists `pending/` every `SPOOL_POLL_MS`, r
 | `page_text` | The page text (up to 60,000 characters), kept for failed captures only and dropped on `done`. It is returned only by `/api/review/capture-page`, never in the list |
 | `captured_at`, `created_at`, `updated_at` | Timestamps |
 
-`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its token limit (`CAPTURE_MAX_TOKENS`, 4,000 by default) the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter and end date match (`merged`) and 3 an embedding match (`merged`).
+`decision` is `inserted`, `merged`, `duplicate` or `queued` (ingest-api unreachable: `competitionId` is null and the outbox delivers it later). `warnings` lists, in plain words, anything the capture did not take in: page text cut at the 60,000-character limit, frames the extension could not read, or more competitions than one capture keeps (40; the rest are counted and left out). When the model's reply is cut off at its token limit (`CAPTURE_MAX_TOKENS`, 4,000 by default) the capture fails with a message saying so and nothing is saved. A merge adds the new URL as a channel, then the same `api_ingest_competition` call runs `api_fill_competition_gaps`, which never overwrites a value that is already set, except that entry requirements the listing lacks are appended. `tier` 1 is a canonical URL hash match (`duplicate`), 2 a promoter, end date and title-embedding match (`merged`) and 3 an embedding match (`merged`).
 
 **Captures view.** `/captures` in the backoffice (admin) lists reports with Failed, Pending, Processing, Done and All tabs and counts. Each row shows the page title, the page URL and the competition link(s) as separate links (a failed capture with no entry URL shows the page URL only), the status, attempts, time, how the model read the page, why, and the forum signs it saw, error, warnings and listing decisions. "Show page text" loads the saved text of a failed capture on request. Retry and Clear (with a confirmation) act on failed captures only. Retry resets attempts to 0 and sends the file back to `pending/`.
 
@@ -887,7 +889,9 @@ The data is not sold and is not used for anything other than running the app (si
 - **Deletion.** Account, then type your email and choose "Delete my account" (`POST /api/me/delete`). Your login, profile, tracking and comments are removed, and so are other people's replies beneath your comments. An address in `ADMIN_EMAILS` must be removed from the list first. The browser's old token works until it expires but finds no user.
 - **To confirm for the hosted project:** backup retention (deleted rows can remain in Supabase backups until they expire), logs kept by the host, and the email provider's records.
 
-This section describes the code. It is not a legal privacy policy; write one before going public.
+The public app serves the policy at `/privacy` (`pages/privacy-page.ts`), linked from the directory and listing footers, the sign-up form and the Account page. It sets no cookies and has no analytics, so it shows no consent banner; the only browser storage is the sign-in session, `cf-theme`, `comperflow:view-mode`, `cf-chip-hint-dismissed` and a session-storage return URL. The export includes reader reports as well as comments (migration `20250101003200_export_reports.sql`).
+
+**Before going public**, set the controller name (your own name, since you run the site as an individual), privacy contact mailbox and policy date in `apps/comperflow-public/src/app/models/legal.ts`, register with the ICO and pay the data protection fee unless you are exempt (running a public website that stores user accounts is not covered by the personal-use exemption; check the ICO's self-assessment), and have the policy checked against the real providers (Supabase region and backups, web host logs, email provider). Update `privacy-page.ts` and `lastUpdated` whenever the app starts collecting something new.
 
 ## npm Scripts
 
@@ -896,6 +900,7 @@ This section describes the code. It is not a legal privacy policy; write one bef
 | `npm start` / `start:public` | Serve the public app on :4200 |
 | `npm run start:backoffice` | Serve the backoffice on :4300 |
 | `npm run dev` | Start read-api, ingest-api, capture-api, the public app and the backoffice together, after warning about a missing Supabase or LM Studio. Generates an `INGEST_SERVICE_KEY` for the run when `.env` has none |
+| `npm run start:all` | Stop anything on the API and app ports, start Supabase if it is down, apply new migrations without resetting, load the LM Studio models, then run `npm run dev`. Keeps all data and the capture spool |
 | `npm run restart` | Stop the three services and both apps, reset the dev database (deletes dev data), empty the capture spool, re-apply the test database, load the models, rebuild the extension, then run `npm run dev` |
 | `npm run build` | Build both Angular apps |
 | `npm run build:extension` | Build the Chrome extension into `apps/comperflow-extension/dist` |

@@ -230,7 +230,7 @@ export function moreDetailsCount(draft: ReviewDraft): number {
 /** The tag shown beside a Known URL: why it belongs to the listing. */
 export function channelOrigin(channel: CompetitionChannel): string {
   if (channel.mergeTier === 2) {
-    return 'Merged · same promoter and closing date';
+    return 'Merged · same promoter, closing date and similar title';
   }
   if (channel.mergeTier === 3) {
     return channel.mergeSimilarity === null

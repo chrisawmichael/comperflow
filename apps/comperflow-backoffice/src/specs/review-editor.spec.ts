@@ -176,7 +176,7 @@ describe('ReviewEditor', () => {
     expect(root.querySelector('.channels h3')?.textContent?.trim()).toBe('Known URLs');
     expect(root.textContent).not.toContain('Merged entry routes');
     const tags = Array.from(root.querySelectorAll('[data-testid="channel-origin"]')).map((node) => node.textContent?.trim());
-    expect(tags).toEqual(['Original', 'Merged · same promoter and closing date', 'Merged · similar title (91%)']);
+    expect(tags).toEqual(['Original', 'Merged · same promoter, closing date and similar title', 'Merged · similar title (91%)']);
     expect(fixture.nativeElement.textContent).toContain('Known URLs');
   });
 

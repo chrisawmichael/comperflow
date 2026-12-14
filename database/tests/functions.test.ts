@@ -255,7 +255,7 @@ describe('api_ingest_competition — dedup funnel', () => {
     assert.equal(counts.rows[0].channels, '1');
   });
 
-  it('Tier 2: merges listings from the same promoter closing on the same date', async () => {
+  it('Tier 2: merges listings from the same promoter, date and website with alike titles', async () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-t2p-a',
@@ -265,6 +265,7 @@ describe('api_ingest_competition — dedup funnel', () => {
         endDate: '2099-12-31',
         url: 'https://dbtest.example.com/promoter-a',
       }),
+      embedding: embedding(4),
     });
     const same = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
@@ -275,12 +276,39 @@ describe('api_ingest_competition — dedup funnel', () => {
         endDate: '2099-12-31',
         url: 'https://www.dbtest.example.com/promoter-b',
       }),
+      embedding: embedding(4),
     });
     assert.equal(same.decision, 'merged');
     assert.equal(same.tier, 2);
     assert.equal(same.competitionId, first.competitionId);
     assert.equal(same.channelAppended, true);
-    assert.equal(same.similarity, null);
+    assert.equal(same.similarity, 1);
+    // The same promoter and closing date with an unrelated title is a different prize.
+    const differentPrize = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2p-e',
+      draft: draft({
+        title: 'Win a cosy night candle',
+        promoter: 'Acme Foods Ltd',
+        endDate: '2099-12-31',
+        url: 'https://dbtest.example.com/promoter-e',
+      }),
+      embedding: embedding(5),
+    });
+    assert.equal(differentPrize.decision, 'inserted');
+    assert.notEqual(differentPrize.competitionId, first.competitionId);
+    // Without an embedding the titles cannot be compared, so tier 2 never merges.
+    const noEmbedding = await call<IngestCompetitionResponse>('api_ingest_competition', {
+      source: 'dbtest',
+      sourceId: 'dbtest-t2p-f',
+      draft: draft({
+        title: 'Win a Hampers Galore voucher',
+        promoter: 'Acme Foods Ltd',
+        endDate: '2099-12-31',
+        url: 'https://dbtest.example.com/promoter-f',
+      }),
+    });
+    assert.equal(noEmbedding.decision, 'inserted');
     const otherDate = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-t2p-c',
@@ -700,11 +728,14 @@ describe('account data', () => {
     await call('api_set_tracking', { userId: b, competitionId: SEEDED_GAMING_ID, state: 'ignored' });
     const own = await addComment(a, 'dbtest export own comment');
     await addComment(b, 'dbtest export other comment');
+    await call('api_report_competition', { competitionId: SEEDED_GAMING_ID, userId: a, reason: 'dead-link', note: 'dbtest export own report' });
+    await call('api_report_competition', { competitionId: SEEDED_GAMING_ID, userId: b, reason: 'spam', note: 'dbtest export other report' });
     const data = await call<{
       profile: { id: string; email: string; displayName: string };
       signIn: { methods: { provider: string; providerId: string }[] };
       tracking: { competitionId: string; state: string }[];
       comments: { id: string; content: string }[];
+      reports: { reason: string; note: string | null }[];
     }>('api_export_my_data', { userId: a });
     assert.equal(data.profile.id, a);
     assert.equal(data.profile.email, 'dbtest-exp-a@example.com');
@@ -712,9 +743,11 @@ describe('account data', () => {
     assert.deepEqual(data.signIn.methods.map((m) => [m.provider, m.providerId]), [['google', 'google-sub-a']]);
     assert.deepEqual(data.tracking.map((t) => t.state), ['entered']);
     assert.deepEqual(data.comments.map((c) => c.id), [own]);
+    assert.deepEqual(data.reports.map((r) => [r.reason, r.note]), [['dead-link', 'dbtest export own report']]);
     const text = JSON.stringify(data);
     assert.ok(!text.includes('dbtest-exp-b'));
     assert.ok(!text.includes('dbtest export other comment'));
+    assert.ok(!text.includes('dbtest export other report'));
     assert.ok(!text.includes('encrypted_password'));
   });
   it('returns null when exporting an unknown user', async () => {
@@ -897,11 +930,13 @@ describe('backoffice review workflow', () => {
       source: 'dbtest',
       sourceId: 'dbtest-route-ig',
       draft: draft({ ...common, title: 'DBTest Ornaments (Instagram)', competitionType: 'instagram' }),
+      embedding: embedding(6),
     });
     const face = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-route-fb',
       draft: draft({ ...common, title: 'DBTest Ornaments (Facebook)', competitionType: 'facebook' }),
+      embedding: embedding(6),
     });
     assert.equal(insta.decision, 'inserted');
     assert.equal(face.decision, 'inserted');
@@ -911,6 +946,7 @@ describe('backoffice review workflow', () => {
       source: 'dbtest',
       sourceId: 'dbtest-route-ig-2',
       draft: draft({ ...common, title: 'DBTest Ornaments (Instagram)', competitionType: 'instagram' }),
+      embedding: embedding(6),
     });
     assert.equal(again.decision, 'merged');
     assert.equal(again.tier, 2);
@@ -923,11 +959,13 @@ describe('backoffice review workflow', () => {
       source: 'dbtest',
       sourceId: 'dbtest-route-other',
       draft: draft({ ...common, title: 'DBTest Winter Day Out', competitionType: 'other' }),
+      embedding: embedding(7),
     });
     const second = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       sourceId: 'dbtest-route-form',
       draft: draft({ ...common, title: 'DBTest Winter Day Out', competitionType: 'simple-form' }),
+      embedding: embedding(7),
     });
     assert.equal(first.decision, 'inserted');
     assert.equal(second.decision, 'merged');
@@ -1308,20 +1346,22 @@ describe('channel merge reason', () => {
     assert.equal(list[0].mergeTier, null);
     assert.equal(list[0].mergeSimilarity, null);
   });
-  it('records tier 2 with no similarity', async () => {
+  it('records tier 2 with the similarity', async () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       draft: draft({ promoter: 'Reason Foods Ltd', endDate: '2099-10-10', url: 'https://dbtest.example.com/reason-t2-a' }),
+      embedding: embedding(8),
     });
     const merged = await call<IngestCompetitionResponse>('api_ingest_competition', {
       source: 'dbtest',
       draft: draft({ promoter: 'Reason Foods Ltd', endDate: '2099-10-10', url: 'https://dbtest.example.com/reason-t2-b' }),
+      embedding: embedding(8),
     });
     assert.equal(merged.tier, 2);
     const byUrl = new Map((await channels(first.competitionId)).map((channel) => [channel.url, channel]));
     assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-a')?.mergeTier, null);
     assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-b')?.mergeTier, 2);
-    assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-b')?.mergeSimilarity, null);
+    assert.equal(byUrl.get('https://dbtest.example.com/reason-t2-b')?.mergeSimilarity, 1);
   });
   it('records tier 3 with the similarity, and a tier 1 repeat adds no channel', async () => {
     const first = await call<IngestCompetitionResponse>('api_ingest_competition', {

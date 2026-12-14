@@ -298,7 +298,7 @@ describe('channelOrigin', () => {
   };
   it('words the original and each merge reason', () => {
     expect(channelOrigin(channel)).toBe('Original');
-    expect(channelOrigin({ ...channel, mergeTier: 2 })).toBe('Merged · same promoter and closing date');
+    expect(channelOrigin({ ...channel, mergeTier: 2 })).toBe('Merged · same promoter, closing date and similar title');
     expect(channelOrigin({ ...channel, mergeTier: 3, mergeSimilarity: 0.9136 })).toBe('Merged · similar title (91%)');
     expect(channelOrigin({ ...channel, mergeTier: 3 })).toBe('Merged · similar title');
   });

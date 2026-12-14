@@ -156,7 +156,7 @@ export interface CompetitionChannel {
   readonly canonicalUrl: string;
   readonly source: string;
   readonly discoveredAt: string;
-  /** Why the URL was merged into the listing: 2 same promoter and closing date, 3 similar title. Null for the original. */
+  /** Why the URL was merged into the listing: 2 same promoter, closing date and a similar title, 3 similar title. Null for the original. */
   readonly mergeTier: 2 | 3 | null;
   /** Title similarity (0 to 1) for a tier 3 merge, otherwise null. */
   readonly mergeSimilarity: number | null;

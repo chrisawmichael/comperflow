@@ -63,7 +63,7 @@ comperflow/
 │
 ├── supabase/                    # Local Supabase stack (Postgres 17 + pgvector, Auth)
 │   ├── config.toml
-│   ├── migrations/              # Schema + api_* Postgres functions (32 files, newest definition wins)
+│   ├── migrations/              # Schema + api_* Postgres functions (34 files, newest definition wins)
 │   └── seed.sql
 ├── database/                    # DB tests and tooling (tests/, tools/apply.ts)
 │
@@ -101,7 +101,7 @@ comperflow/
 - **API Exposure Strategy:** Expose tables, views, and core business intelligence actions directly from **PostgreSQL Functions (Stored Procedures)**, which map directly to lean endpoints.
 - **Three-Tier Ingestion Deduplication Funnel:**
   1. **Tier 1 (Deterministic Hash):** Cleans incoming raw strings (http, https or `mailto:` links) down to a canonical base URL by strictly dropping analytical tracking variables (`utm_*`, `fbclid`, `gclid`, `affiliate`, `ref`, etc.). Computes a unique `SHA-256` string hash. Existing hashes immediately drop or append alternative tracking data without cloning records. The stored entry `url` is the page's own address with those parameters removed too, so the public app never shows a campaign link; it keeps the rest of the address and is checked for reachability before the capture uses it.
-  2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (e.g., `promoter` + `end_date`).
+  2. **Tier 2 (Composite Constraints):** Enforces rigid layout rules on compound relational attributes (`promoter` + `end_date`, same entry route and website) and also requires the title embeddings to be at least 75% similar, because one promoter often runs several different prizes that close on the same day. Without an embedding it never merges.
   3. **Tier 3 (Semantic Clustering):** Converts the normalised `title` into a 768-dimension vector via `nomic-embed-text`. Evaluates closeness using cosine distance (`<=>`). Matches scoring within an 85%+ threshold append secondary entry channels directly onto the master listing rather than duplicating the view card.
   - **One listing per entry route:** tiers 2 and 3 do not merge two listings whose competition types are both known and different (for example Instagram and Facebook), so each route can be tracked and reviewed on its own. A type of `other` counts as unknown and never blocks a merge.
   - **One listing per website:** tiers 2 and 3 never merge two listings whose entry links are on different websites (hosts compared whole, ignoring `www.`). A publisher running one prize on several of its sites runs several competitions, each with its own form and draw.
